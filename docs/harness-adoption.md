@@ -12,7 +12,7 @@ Este archivo guarda el estado entre sesiones de la adopción de los principios c
 | Plugin | `craft-backend@ai-harness` 0.12.0 en la auditoría; `tools/architecture` de `v1.0.0-rc.4` desde S4 |
 | Commit auditado | `d0b0eeb` (rama `ci/sync-development`); P1: `bab68c5` (`main`, después de R10b); P2: `0eaab25` (`main`, después de R19) |
 | Revisor | `craft-backend:architecture-reviewer`, auditoría completa en solo lectura |
-| Hallazgos | 131: 26 de severidad alta, 55 media, 50 baja. Desglose por auditoría y revisión en [`archive.md`](harness-adoption/archive.md#cabecera-y-prioridades-lo-resuelto). |
+| Hallazgos | 132: 26 de severidad alta, 55 media, 51 baja. Desglose por auditoría y revisión en [`archive.md`](harness-adoption/archive.md#cabecera-y-prioridades-lo-resuelto). |
 
 ## Cómo mantener este archivo
 
@@ -45,23 +45,20 @@ En [`archive.md`](harness-adoption/archive.md#1-resumen): es la foto de la audit
 | HEX-2.6 | HEX-2 Núcleo sin framework | contexts/communities/src/domain/model/community/community_id.rs:2 | El dominio usa `uuid`. | media | `IdGenerator` + value object sobre `String`. | abierto: R22. *(P2)* `owner_id.rs` también lo usa: HEX-2.7. *(S4)* Entrada `hex_2_core_imports_…` del archivo: R22 −1 |
 | HEX-2.7 | HEX-2 Núcleo sin framework | contexts/communities/src/domain/model/community/owner_id.rs:2 | `OwnerId` valida con `uuid` (`Uuid::parse_str`, `is_nil`). Entró en R16 (3646f25) sin que fallara nada: en legacy, la entrada `hex_2_core … communities#dependencies.uuid` es por manifiesto y ya existía (VER-1.8). HEX-2.6 solo nombraba `community_id.rs`, así que `uuid` habría seguido en el dominio después de R22 y R27 habría creado `communities-domain` con una violación nueva. Hallado en P2. | media | `OwnerId(String)`, validado a mano con std (forma con guiones, hexadecimal, sin nil), con `InvalidOwnerId { Nil, WrongFormat }` (D2 a) e `impl FromStr` (RS-2.6). | abierto: R22. *(S4)* Entrada `hex_2_core_imports_…` del archivo: R22 −1 |
 | HEX-6.1 | HEX-6 Transporte | iam/…/requests/sign_up.rs:5, sign_in.rs:5, verify.rs:5, identify.rs:5; responses/signed_up.rs:5, signed_in.rs:5, identified.rs:5; communities/…/requests/create.rs:5, responses/created.rs:5 | Los DTOs HTTP no son `{Caso}HttpRequest`/`{Caso}HttpResponse`, y `CreateRequest` colisiona con el vocabulario de puerto saliente. | baja | `RegisterAccountHttpRequest`, `CreateCommunityHttpResponse` y demás. | abierto: R27 (communities) y R28 (iam) |
-| HEX-7.3 | HEX-7 Inmutabilidad | contexts/iam/src/domain/model/account/mod.rs *(R20b; antes account.rs:94-140)* | El agregado es mutable (`&mut self`): `change_password`, `change_email`, `deactivate`, `confirm_registration`… | media | `fn confirm(&self, …) -> Result<Self, …>`, que devuelve el estado nuevo. | abierto: R21b. *(P2)* Con HEX-7.13, solo `confirm_registration` tiene llamador de producción: los demás se borran en lugar de volverse inmutables |
 | HEX-7.6 | HEX-7 Identificador | contexts/iam/src/domain/model/account/account_factory.rs:63 (y `CodeValidation::generate` en la l.59); contexts/communities/src/application/commands/create_community/handler.rs:72 *(P2; antes account_factory.rs:21 y create_community.rs:48)* | El id se genera en el dominio (`AccountId::generate`, `CommunityId::generate`) en vez de recibirse de `IdGenerator`. | media | Inyectar `Arc<dyn IdGenerator>` en el handler y pasar el id. | abierto: R22 (communities). iam resuelto en R20a (d461bbc): `RegisterAccountHandler` recibe el `IdGenerator` y `AccountFactory::create`, el id; el composition root cablea `UuidIdGeneratorAdapter` (5b49e36). *(R20b)* `CodeValidation::generate` se borró (8976a8e): el código llega de `VerificationCodeService`, y `Account::create` recibe el id y el código |
 | HEX-7.8 | HEX-7 Servicio de dominio | contexts/communities/src/domain/services/membership_policy.rs:2 | `MembershipPolicy` es un enum de opciones (value object) archivado en `services/`. | baja | Moverlo a `model/community/`. | abierto: R22 (D4: se retira) |
 | HEX-7.9 | HEX-7 Comportamiento | contexts/communities/src/domain/model/community/community.rs:19-56 | Agregado anémico: `membership_policy` siempre es `None` y `MembershipPolicyChanged` (membership_policy_changed.rs:4) no se usa. | baja | Agregar el comportamiento con su evento, o retirar lo muerto. | abierto: R22 (D4: se retira) |
-| HEX-7.13 | HEX-7 Comportamiento | contexts/iam/src/domain/model/account/mod.rs *(R20b; antes account.rs:94-124)* | `activate`, `deactivate`, `suspend`, `change_password`, `change_email` y `change_username` no tienen llamador de producción; solo los usan sus tests. Además, `activate` decide con `self.status.as_str() == "registered"` (l.116), comparando la representación de texto, que es también el formato de identify. Hallado en P2. | baja | Criterio de D4 (sin comportamiento ni uso): borrarlos con sus tests en R21. Si alguno se conserva, que decida con `matches!(self.status, AccountStatus::Registered { .. })`. | abierto: R21b |
 | HEX-7.14 | HEX-7 Identificador | contexts/iam/src/domain/model/account/account_id.rs:26-39; contexts/communities/src/domain/model/community/community_id.rs:12-25 | `AccountId::from_uuid`/`from_str` y `AccountIdError` (errors/account_id.rs:4) no tienen llamador de producción desde f6bc1fd (R16), y `CommunityId::from_uuid`/`from_str` e `InvalidCommunityId` (errors/invalid_community_id.rs:4) nunca lo tuvieron. Sostienen el `uuid` de HEX-2.2 y HEX-2.6 y los `#[allow(clippy::should_implement_trait)]` de account_id.rs:35 y community_id.rs:21. Hallado en P2. | baja | Borrarlos con sus tests, en lugar de convertirlos en `FromStr`: los ids nacen del `IdGenerator`. | abierto: R22 (communities). iam resuelto en R20a (bae89e9): `from_uuid`, `from_str` con su `allow`, `as_uuid` y `AccountIdError` borrados con sus 4 tests |
+| HEX-7.15 | HEX-7 Comportamiento | contexts/iam/src/domain/model/account/account_status.rs:21-48; contexts/iam/src/domain/errors/account_status.rs:4 | Después de HEX-7.13, la máquina de estados (`can_transition_to`, `transition_to`, `is_terminal`) tiene un solo llamador de producción, `Account::confirm`, y solo para Registered → Active; las demás transiciones y `AccountStatusError` viven solo por sus tests. `AccountStatusError` no llega a ningún caso de uso: su único productor lo convierte en `expect`. Hallado en la revisión de R21b. | baja | Criterio de D4: borrar las transiciones sin llamador y `AccountStatusError`, o que `confirm` construya `AccountStatus::Active` sin pasar por `transition_to`. | abierto: sin rebanada; se asigna en P3 |
 | HEX-8.1 | HEX-8 Kernel sin dependencias | shared/Cargo.toml:7-8 | El kernel depende de `chrono` y `serde`. | alta | Kernel solo `std`. | abierto: R25 (`serde`). *(R21a)* `chrono` salió (a93bb86) |
 | HEX-8.6 | HEX-8 Sin modelos | shared/src/domain/model/verified_identity.rs:2; shared/src/application/auth_context.rs:2 | Tipos de identidad en el kernel. | media | `AuthenticatedAccount` en `edge/http`. | abierto: R18 (a603969) borró `AuthContext` (sin usos tras quitar `ListPublicCommunities`); queda `VerifiedIdentity` (R27) |
 | HEX-8.8 | HEX-8 Kernel | shared/src/infrastructure/http/api_error_response.rs:4 | Un tipo de transporte HTTP (con `serde`) en el kernel. | media | `edge/http` con `Problem`. | abierto: R25 *(P2; antes R30)*: sale del kernel como una copia por contexto, y R30 borra las copias. *(S4)* Entrada `hex_2_core_imports_…` del archivo (`serde`): R25 −1 |
-| VER-1.7 | VER-1 Lints | Cargo.toml:40 (`[workspace.lints.clippy]`; `unwrap_used` en la l.43) *(P2; antes :41)* | `[workspace.lints.clippy]` solo prohíbe `unwrap_used`. Nada impide un `todo!()` (RS-2.2) o un `dbg!` (ERR-4.2) nuevo. Hallado en P1. | baja | `todo = "deny"` y `dbg_macro = "deny"`. | abierto: R21b. *(R21a)* Ya no queda ningún `todo!()` en producción (78a7776, RS-2.2 resuelto): la condición se cumple |
 
 ### ERR (error-handling)
 
 | ID | Regla | archivo:línea | Violación | Sev. | Corrección | Estado |
 |---|---|---|---|---|---|---|
 | ERR-1.8 | ERR-1 Canal declarado | app/src/config/app.rs:11 | `AppConfig::load()` declara `Result<_, ConfigError>` pero termina el proceso dentro con `process::exit(1)`: la rama `Err` de main.rs:5 nunca corre. Hallado en P1. | baja | `let jwt = JwtConfig::from_env()?;`. | abierto: R26 |
-| ERR-2.12 | ERR-2 Error por regla | contexts/iam/src/domain/errors/account.rs:4 | `AccountError`, un error con nombre de agregado, tiene una sola variante (`InvalidVerification`) y un solo productor (`confirm_registration`). Es el patrón de error global de dominio que ERR-2.11 propuso reemplazar: una variante nueva obliga a cada `match` del handler a traducir variantes que esa operación no produce. Hallado en P2. | baja | Un error propio de la transición (`InvalidVerification`, como `CannotAuthenticate`), que devuelve el nuevo `confirm(&self, …) -> Result<Self, InvalidVerification>`. | abierto: R21b |
 | ERR-3.4 | ERR-3 Error declarado | contexts/iam/src/application/ports/outbound/account_repository.rs (`save`); register_account/handler.rs:92 *(P2; antes :88)* | `save -> Result<(), Fault>` no declara el duplicado: con una carrera entre `find_*` y `save`, un adaptador con índice único respondería un 500 en lugar del `Conflict`. Hoy no pasa: el adaptador en memoria no tiene índices. Hallado en la revisión de R11. | baja | Al llegar la persistencia real, `AccountRepositoryError::Duplicate { resource }` declarado en el puerto, con su caso en la batería, traducido a la hoja `Conflict`. | abierto: sin rebanada (con el primer adaptador persistente) |
 | ERR-4.1 | ERR-4 Secretos | .env:1 | `JWT_SECRET` está versionado; `.gitignore:1-2` no excluye `.env`. | alta | Sacar `.env` del índice y rotar el secreto; `.env.example` sin valores. | en curso (0df9baa): fuera del índice; falta rotar el secreto |
 | ERR-4.6 | ERR-4 Problem Details | shared/src/infrastructure/http/api_error_response.rs:4; app/src/middleware/auth.rs:29, 42 | Las respuestas de error usan `{code,message}` y el 401 va con cuerpo vacío, no en RFC 9457. | media | `edge_http::Problem` con un helper por hoja. | abierto: R30 (D5 decidida) |
@@ -146,22 +143,21 @@ En [`archive.md`](harness-adoption/archive.md#52-errores-y-estructura-recomendac
 
 Tamaños: XS (<50 líneas), S (<200), M (<500), L (>500 o muchos archivos).
 
-Las fases 0 a 3, R20a, S4, R20b y R21a están hechas (el resultado de R21a está en [`slices/R21.md`](harness-adoption/slices/R21.md), que pasa a `archive/` con R21b): su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas).
+Las fases 0 a 3, R20a, S4, R20b, R21a y R21b están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas), y el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md).
 
 Una línea por rebanada pendiente, en el orden del plan. El detalle (alcance, IDs, línea base, rojos, riesgos, contrato, tamaño y notas) está en `harness-adoption/slices/<Rn>.md`. *Lista* quiere decir que sus dependencias (§5.4) ya están hechas.
 
 | Rebanada | Estado | Depende de | Detalle |
 |---|---|---|---|
-| R21b. Agregado inmutable (R21a: hecha) | lista | R20b y R21a (hechas) | [`R21.md`](harness-adoption/slices/R21.md) |
 | R22. Dominio de `communities` | lista | R20a (hecha) | [`R22.md`](harness-adoption/slices/R22.md) |
 | R22b. `Field` cerrado en las hojas | pendiente | R20b (hecha), R22 | [`R22b.md`](harness-adoption/slices/R22b.md) |
-| R23. iam async | pendiente | R21b; paralela a R24 | [`R23.md`](harness-adoption/slices/R23.md) |
+| R23. iam async | lista | R21b (hecha); paralela a R24 | [`R23.md`](harness-adoption/slices/R23.md) |
 | R24. communities async | pendiente | R22; paralela a R23 | [`R24.md`](harness-adoption/slices/R24.md) |
 | R25. `shared` sin dependencias | lista | R21a (hecha) | [`R25.md`](harness-adoption/slices/R25.md) |
 | R26. `edge/http` e `infrastructure/stderr` | lista | R5 (hecha); paralela a las fases 3 a 5 | [`R26.md`](harness-adoption/slices/R26.md) |
 | **P3.** Punto de replanificación (§5.9) | pendiente | R22, R22b, R24, R25 y R26 | aquí, abajo |
 | R27. Separar `communities` en crates por capa | pendiente | P3 (R22, R22b, R24, R25, R26) | [`R27.md`](harness-adoption/slices/R27.md) |
-| R28. Separar `iam` y crear `IamApi::protect` | pendiente | R27, R20b (hecha), R21a (hecha), R21b, R22b, R23, R25, R26 | [`R28.md`](harness-adoption/slices/R28.md) |
+| R28. Separar `iam` y crear `IamApi::protect` | pendiente | R27, R20b (hecha), R21a (hecha), R21b (hecha), R22b, R23, R25, R26 | [`R28.md`](harness-adoption/slices/R28.md) |
 | R29. `shared` pasa a ser `kernel/` | pendiente | R28 (y `shared/` sin entradas, desde R25) | [`R29.md`](harness-adoption/slices/R29.md) |
 | R29b. `app/` pasa a `apps/server` (D9) | pendiente | R29 | [`R29b.md`](harness-adoption/slices/R29b.md) |
 | R30. Problem Details (D5) | pendiente | R28 (y R26); paralela a R29 | [`R30.md`](harness-adoption/slices/R30.md) |
@@ -174,7 +170,7 @@ Una línea por rebanada pendiente, en el orden del plan. El detalle (alcance, ID
 Las dependencias de cada rebanada pendiente están en el índice de §5.3. El diagrama completo, con las rebanadas hechas, y las notas de paralelismo están en [`archive.md`](harness-adoption/archive.md#54-dependencias-y-paralelismo-diagrama-completo). Siguen rigiendo:
 
 - `[P1]`, `[P2]` y `[P3]` son los puntos de replanificación de §5.9. No se arranca la rebanada siguiente sin cerrar el punto.
-- R21 se partió (R21a, #60): R21b queda después, y R25 solo dependía de R21a.
+- R21 se partió en R21a (#60) y R21b: las dos están hechas.
 
 ### 5.5 Cambios de contrato HTTP (todos explícitos)
 
@@ -229,6 +225,7 @@ Todas decididas; el texto completo, con su planteo, está en [`archive.md`](harn
 - **D13** (R31, P2), opción b): la unicidad del username no distingue mayúsculas, y se conserva la forma registrada.
 - **D14** (R30, 2026-11-27): el 500 usa `unexpected(&fault, reporter).with_code(codes::INTERNAL_ERROR)` y va sin `detail`.
 - **D15** (R22b, 2026-11-27): R22b confirmada, después de R20b y R22 y antes de R27.
+- **D16** (R21b, 2026-11-30): `todo` en deny también en los tests; `dbg!` sí se admite en ellos (`allow-dbg-in-tests`).
 
 ### 5.8 Registro de rebanadas
 
@@ -262,6 +259,7 @@ Lo que el harness no cubrió o cubrió mal durante la adopción. Cada fricción 
 | 2026-11-26 | S4 | Comando del plugin: el paso de sincronización no corre `ARCH_REQUIRE_MATERIAL=1`: queda fuera de los pasos de `sincronizar`, aunque una plantilla nueva puede dejar vacío un conjunto o hacer innecesaria una exención. | S4 lo corrió a mano. Sin eso, una exención de más o un conjunto vacío nuevo se habrían visto recién en CI. | sin reportar |
 | 2026-11-26 | S4 | Comando del plugin: la comparación de la plantilla con lo copiado solo cubre `tools/architecture`. Lo que el proyecto copió de otras partes de la plantilla (`infrastructure/uuid`, `kernel/src/model.rs`, `edge/http`) no se compara. | S4 lo comparó a mano (§5.3 del archivo, S4): `infrastructure/uuid` sin cambios, `model.rs` admite `Entity` e `Identifier`, `edge/http` trae `UnexpectedProblem`. Sin eso, R21, R26 y R30 habrían seguido con la plantilla de rc.3. | sin reportar |
 | 2026-11-27 | R20b | VER-1: ningún test de `tools/architecture` exige que cada puerto de `ports/outbound` tenga su batería en `testing/contracts/`, que cada doble la invoque, ni que el doble de un puerto falible tenga `failing()` (TDD-2). Lo propuso el revisor de R20b. | Hoy se cumple, revisado a mano en cada rebanada. | sin reportar |
+| 2026-11-30 | R21b | Plantilla del stack: `[workspace.lints.clippy]` de la plantilla solo prohíbe `unwrap_used`, como este proyecto antes de VER-1.7. No trae `todo` ni `dbg_macro` en deny, aunque RS-2 y ERR-4 los excluyen de producción. Además, clippy no tiene `allow-todo-in-tests`, así que no hay forma de permitir `todo!` solo en los tests desde `clippy.toml`, como `unwrap`. | R21b agregó los dos lints y `allow-dbg-in-tests`; para `todo` decidió el usuario (D16). | sin reportar |
 
 ### Propuestas para reportar
 
@@ -273,3 +271,4 @@ La descripción de cada fricción está en la tabla de arriba; aquí, lo que se 
 13. **`ARCH_REQUIRE_MATERIAL` fuera del paso de sincronización (S4).** Sumarlo a los pasos de `sincronizar`, después del llenado de la línea base.
 14. **La comparación fuera de `tools/architecture` (S4).** Comparar también los crates de la plantilla que el proyecto copió (`kernel`, `edge/http`, `infrastructure/*`) y listar sus cambios entre versiones.
 15. **Baterías y dobles sin test (R20b).** Un test de `tools/architecture` que exija que cada puerto de `ports/outbound` tenga su batería en `testing/contracts/`, que cada doble la invoque y que el doble de un puerto falible tenga `failing()`.
+16. **Lints de `todo` y `dbg_macro` en la plantilla (R21b).** Que el `Cargo.toml` de la plantilla traiga `todo = "deny"` y `dbg_macro = "deny"`, y su `clippy.toml`, `allow-dbg-in-tests = true`; y que la guía diga que `todo!` queda en deny también en los tests, porque clippy no trae `allow-todo-in-tests`.
