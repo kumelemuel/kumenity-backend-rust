@@ -70,7 +70,7 @@ impl AuthenticateAccountUseCase for AuthenticateAccountHandler {
                 // dropping the call); a `Fault` propagates like the real one.
                 std::hint::black_box(
                     self.password_hasher
-                        .verify(cmd.password.as_str(), self.decoy_hash.value())
+                        .verify(cmd.password.as_str(), &self.decoy_hash)
                         .await?,
                 );
                 return Err(Failure::expected(LoginFailed));
@@ -78,7 +78,7 @@ impl AuthenticateAccountUseCase for AuthenticateAccountHandler {
 
             if !self
                 .password_hasher
-                .verify(cmd.password.as_str(), account.password().value())
+                .verify(cmd.password.as_str(), account.password())
                 .await?
             {
                 return Err(Failure::expected(LoginFailed));

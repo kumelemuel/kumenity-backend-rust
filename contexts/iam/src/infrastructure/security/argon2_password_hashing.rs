@@ -52,10 +52,10 @@ impl PasswordHashingService for Argon2PasswordHashingAdapter {
     fn verify<'a>(
         &'a self,
         password: &'a str,
-        hashed_password: &'a str,
+        hashed_password: &'a HashedPassword,
     ) -> BoxFuture<'a, Result<bool, Fault>> {
         Box::pin(async move {
-            let parsed_hash = PasswordHash::new(hashed_password)
+            let parsed_hash = PasswordHash::new(hashed_password.value())
                 .map_err(|e| fault("stored hash is unreadable", e))?;
             // `verify_password` answers `Error::Password` also when the salt or
             // the output is missing: that is corrupt data, not a wrong password.

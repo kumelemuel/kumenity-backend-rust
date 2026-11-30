@@ -223,11 +223,12 @@ impl PasswordHashingService for FixedPasswordHashingAdapter {
     fn verify<'a>(
         &'a self,
         password: &'a str,
-        hashed_password: &'a str,
+        hashed_password: &'a HashedPassword,
     ) -> BoxFuture<'a, Result<bool, Fault>> {
         Box::pin(async move {
             self.check(PasswordHashingOperation::Verify)?;
             let hashed = hashed_password
+                .value()
                 .strip_prefix(FIXED_HASH_PREFIX)
                 .ok_or_else(|| Fault::new("fixed password hashing: unreadable hash"))?;
             Ok(hashed == password)
@@ -265,13 +266,13 @@ impl PasswordHashingService for SpyPasswordHashingAdapter {
     fn verify<'a>(
         &'a self,
         password: &'a str,
-        hashed_password: &'a str,
+        hashed_password: &'a HashedPassword,
     ) -> BoxFuture<'a, Result<bool, Fault>> {
         Box::pin(async move {
             self.verify_calls
                 .lock()
                 .expect("invariante: mutex sin envenenar")
-                .push((password.to_string(), hashed_password.to_string()));
+                .push((password.to_string(), hashed_password.value().clone()));
             self.hasher.verify(password, hashed_password).await
         })
     }

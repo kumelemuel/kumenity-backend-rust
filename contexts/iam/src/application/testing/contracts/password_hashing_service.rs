@@ -24,7 +24,11 @@ async fn hash(service: &impl PasswordHashingService, password: &str) -> HashedPa
         .expect("contrato: hash no falla con el adaptador sano")
 }
 
-async fn verify(service: &impl PasswordHashingService, password: &str, hashed: &str) -> bool {
+async fn verify(
+    service: &impl PasswordHashingService,
+    password: &str,
+    hashed: &HashedPassword,
+) -> bool {
     service
         .verify(password, hashed)
         .await
@@ -39,11 +43,11 @@ pub async fn verify_accepts_the_hashed_password_and_rejects_another<S: PasswordH
     let hashed = hash(&service, PASSWORD).await;
 
     assert!(
-        verify(&service, PASSWORD, hashed.value()).await,
+        verify(&service, PASSWORD, &hashed).await,
         "rechazó su contraseña"
     );
     assert!(
-        !verify(&service, ANOTHER, hashed.value()).await,
+        !verify(&service, ANOTHER, &hashed).await,
         "aceptó otra contraseña"
     );
 }
@@ -57,10 +61,15 @@ pub async fn hash_is_not_the_password<S: PasswordHashingService>(new_service: im
 
 /// Un hash que el adaptador no puede leer es una falla técnica (un dato
 /// persistido corrupto), no una contraseña incorrecta.
+///
+/// Desde R23, `verify` recibe un `HashedPassword`: el dato corrupto tiene el
+/// largo que pide el tipo, pero no es el formato de ningún adaptador.
 pub async fn corrupt_hash_is_a_fault<S: PasswordHashingService>(new_service: impl Fn() -> S) {
     let service = new_service();
+    let corrupt = HashedPassword::new("not-a-hash".repeat(6))
+        .expect("contrato: un texto de 60 caracteres es un HashedPassword");
 
-    let result = service.verify(PASSWORD, "not-a-hash").await;
+    let result = service.verify(PASSWORD, &corrupt).await;
 
     assert!(result.is_err(), "{result:?}");
 }
@@ -76,9 +85,12 @@ pub async fn truncated_hash_is_a_fault<S: PasswordHashingService>(new_service: i
         .rsplit_once('$')
         .expect("contrato: el hash tiene secciones separadas por `$`");
 
-    let result = service.verify(PASSWORD, truncated).await;
+    let truncated = HashedPassword::new(truncated.to_string())
+        .expect("contrato: el hash truncado sigue teniendo el largo de un HashedPassword");
 
-    assert!(result.is_err(), "{truncated}: {result:?}");
+    let result = service.verify(PASSWORD, &truncated).await;
+
+    assert!(result.is_err(), "{}: {result:?}", truncated.value());
 }
 
 /// Genera un `#[test]` por caso del contrato para un adaptador.
