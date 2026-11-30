@@ -11,7 +11,7 @@ use crate::{
     application::ports::outbound::community_repository::CommunityRepository,
     domain::model::community::Community,
 };
-use shared::Fault;
+use shared::{Fault, IdGenerator};
 use std::{
     future::Future,
     pin::pin,
@@ -118,6 +118,15 @@ impl CommunityRepository for FakeCommunityAdapter {
     }
 }
 
+/// Answers always the same id (TDD-2: `Fixed`, fixed answer).
+pub struct FixedIdGeneratorAdapter(pub &'static str);
+
+impl IdGenerator for FixedIdGeneratorAdapter {
+    fn next_id(&self) -> String {
+        self.0.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,7 +142,7 @@ mod tests {
             community_slug::CommunitySlug, owner_id::OwnerId,
         };
         Community::create(
-            CommunityId::generate(),
+            CommunityId::new(format!("id-{slug}")),
             OwnerId::from_str("6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60")
                 .expect("invariante: dueño de prueba válido"),
             CommunitySlug::new(slug.into()).expect("invariante: slug de prueba válido"),

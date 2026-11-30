@@ -8,6 +8,7 @@ use communities::{
         persistence::in_memory::in_memory_community::InMemoryCommunityAdapter,
     },
 };
+use infrastructure_uuid::UuidIdGeneratorAdapter;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -19,7 +20,10 @@ impl CommunitiesContainer {
     pub fn initialize() -> Self {
         let community_repository = Arc::new(InMemoryCommunityAdapter::new());
 
-        let create_community = CreateCommunityHandler::new(community_repository.clone());
+        let create_community = CreateCommunityHandler::new(
+            community_repository.clone(),
+            Arc::new(UuidIdGeneratorAdapter),
+        );
 
         Self {
             create_community: Arc::new(create_community),

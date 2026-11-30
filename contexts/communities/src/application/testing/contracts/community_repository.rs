@@ -37,7 +37,7 @@ fn community_with_id(id: CommunityId, slug_value: &str) -> Community {
 }
 
 fn community(slug_value: &str) -> Community {
-    community_with_id(CommunityId::generate(), slug_value)
+    community_with_id(CommunityId::new(format!("id-{slug_value}")), slug_value)
 }
 
 /// `Community` no implementa `PartialEq`: se compara por lo que expone.
@@ -117,7 +117,7 @@ pub async fn save_replaces_the_community_with_the_same_id<R: CommunityRepository
     new_adapter: impl Fn() -> R,
 ) {
     let adapter = new_adapter();
-    let id = CommunityId::generate();
+    let id = CommunityId::new("com-1".into());
     save(&adapter, &community_with_id(id.clone(), "first")).await;
     let second = community_with_id(id, "second");
     save(&adapter, &second).await;
