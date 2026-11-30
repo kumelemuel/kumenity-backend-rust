@@ -1,3 +1,4 @@
+use super::api_error_http_response::ApiErrorHttpResponse;
 use crate::{
     application::{
         commands::authenticate_account::{AuthenticateAccountCommand, AuthenticateAccountError},
@@ -15,7 +16,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use shared::{Failure, infrastructure::http::api_error_response::ApiErrorResponse};
+use shared::Failure;
 use std::sync::Arc;
 
 /// `POST /auth/authenticate`.
@@ -56,7 +57,7 @@ fn cannot_authenticate(_leaf: CannotAuthenticate) -> Response {
 
 /// Body `{code, message}` of today (until Problem Details, R30).
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
-    let body = ApiErrorResponse {
+    let body = ApiErrorHttpResponse {
         code: code.to_string(),
         message: message.to_string(),
     };

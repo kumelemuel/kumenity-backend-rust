@@ -1,3 +1,4 @@
+use super::api_error_http_response::ApiErrorHttpResponse;
 use crate::{
     application::{
         errors::not_found::NotFound,
@@ -15,7 +16,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use shared::{Failure, Fault, infrastructure::http::api_error_response::ApiErrorResponse};
+use shared::{Failure, Fault};
 use std::sync::Arc;
 
 /// `POST /auth/identify`.
@@ -50,7 +51,7 @@ fn not_found(leaf: NotFound) -> Response {
 
 /// Body `{code, message}` of today (until Problem Details, R30).
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
-    let body = ApiErrorResponse {
+    let body = ApiErrorHttpResponse {
         code: code.to_string(),
         message: message.to_string(),
     };

@@ -1,3 +1,4 @@
+mod api_error_http_response;
 pub mod codes;
 pub mod create_community;
 pub mod requests;

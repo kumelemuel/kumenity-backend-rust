@@ -1,5 +1,4 @@
 pub mod domain;
-pub mod infrastructure;
 
 mod failure;
 mod fault;
