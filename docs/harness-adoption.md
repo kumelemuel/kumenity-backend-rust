@@ -25,7 +25,7 @@ Este archivo guarda el estado entre sesiones de la adopción de los principios c
 ## Prioridades inmediatas
 
 1. **ERR-4.1:** `.env` ya no se versiona (0df9baa), pero `JWT_SECRET` sigue en el historial: **rotar el secreto** en cada entorno donde se haya usado.
-2. **HEX-2 / HEX-7 (fase 4):** sacar `uuid`, `rand` y `chrono` del núcleo (R20a, R20b y R21a hechas; queda R22 para `uuid`, y `rand` sale con la separación de R28), la condición para separar crates («Precondiciones (P2)» de `slices/R27.md` y `slices/R28.md`).
+2. **HEX-2 / HEX-7 (fase 4):** sacar `uuid`, `rand` y `chrono` del núcleo (R20a, R20b, R21a y R22 hechas; `rand` sale con la separación de R28), la condición para separar crates («Precondiciones (P2)» de `slices/R27.md` y `slices/R28.md`).
 3. **RS-1 / HEX-1 / HEX-2:** separar cada contexto en crates por capa, empezando por `communities` (R27). HEX-1.1 ya está resuelto (f6bc1fd).
 
 ## 1. Resumen
@@ -41,14 +41,8 @@ En [`archive.md`](harness-adoption/archive.md#1-resumen): es la foto de la audit
 | HEX-1.6 | HEX-1 Autenticación | app/src/middleware/auth.rs:17 | El middleware vive en el composition root, no en el `api` de `iam`. Inyecta `VerifiedIdentity` (de `shared::domain`, línea 36) en vez de un tipo del borde. Desde R10b consume `VerifyAccessTokenUseCase`, pero importa `iam::infrastructure::http::errors::error_mapper` (línea 12), un detalle del `api` de iam. | alta | `IamApi::protect(routes)` en `iam-api`, que inserta `edge_http::AuthenticatedAccount`. | abierto: desde R11 (7655856) el middleware importa `iam::infrastructure::http::unexpected` en lugar del mapper; sigue siendo un detalle del HTTP de iam (R28) |
 | HEX-1.9 | HEX-1 Dependencias | contexts/iam/src/infrastructure/mod.rs:1; contexts/communities/src/infrastructure/mod.rs:1 | El adaptador driving (`http`) es un submódulo de `infrastructure`: `api` e `infrastructure` no están separados y pueden importarse entre sí. | alta | Crate `{ctx}-api` separado (RS-1). | abierto: R27 (communities) y R28 (iam) |
 | HEX-2.1 | HEX-2 Núcleo sin framework | contexts/iam/Cargo.toml:11-17 | `domain` y `application` comparten crate con `uuid`, `argon2`, `rand`, `jsonwebtoken`, `serde`, `chrono` y `axum`, así que todos están disponibles en el núcleo. | alta | Crates `iam-domain` e `iam-application` con solo el kernel. | abierto: R28. *(P2)* Antes salen `uuid` (R20a, hecho en d461bbc) y `chrono` (R21); quedan `argon2`, `axum`, `jsonwebtoken`, `rand` y `serde`, que la separación deja fuera de domain y application. *(R20b)* `rand` ya no se usa en el dominio (8976a8e): solo en `infrastructure/security` (Argon2 y `RandVerificationCodeAdapter`). *(R21a)* `chrono` salió (a93bb86) |
-| HEX-2.5 | HEX-2 Núcleo sin framework | contexts/communities/Cargo.toml:11-14 | `uuid`, `axum`, `serde` y `http` (este último, visto en S1) están disponibles en `domain` y `application`. | alta | Separar crates por capa. | abierto: R27. *(P2)* Antes salen `uuid` (R22, con HEX-2.7) y `http` (R22, RS-1.5); quedan `axum` y `serde`, que la separación deja en `communities-api` |
-| HEX-2.6 | HEX-2 Núcleo sin framework | contexts/communities/src/domain/model/community/community_id.rs:2 | El dominio usa `uuid`. | media | `IdGenerator` + value object sobre `String`. | abierto: R22. *(P2)* `owner_id.rs` también lo usa: HEX-2.7. *(S4)* Entrada `hex_2_core_imports_…` del archivo: R22 −1 |
-| HEX-2.7 | HEX-2 Núcleo sin framework | contexts/communities/src/domain/model/community/owner_id.rs:2 | `OwnerId` valida con `uuid` (`Uuid::parse_str`, `is_nil`). Entró en R16 (3646f25) sin que fallara nada: en legacy, la entrada `hex_2_core … communities#dependencies.uuid` es por manifiesto y ya existía (VER-1.8). HEX-2.6 solo nombraba `community_id.rs`, así que `uuid` habría seguido en el dominio después de R22 y R27 habría creado `communities-domain` con una violación nueva. Hallado en P2. | media | `OwnerId(String)`, validado a mano con std (forma con guiones, hexadecimal, sin nil), con `InvalidOwnerId { Nil, WrongFormat }` (D2 a) e `impl FromStr` (RS-2.6). | abierto: R22. *(S4)* Entrada `hex_2_core_imports_…` del archivo: R22 −1 |
+| HEX-2.5 | HEX-2 Núcleo sin framework | contexts/communities/Cargo.toml:11-14 | `uuid`, `axum`, `serde` y `http` (este último, visto en S1) están disponibles en `domain` y `application`. | alta | Separar crates por capa. | abierto: R27. *(R22)* `uuid` (c73cebe) y `http` (5dff186) salieron; quedan `axum` y `serde`, que la separación deja en `communities-api` |
 | HEX-6.1 | HEX-6 Transporte | iam/…/requests/sign_up.rs:5, sign_in.rs:5, verify.rs:5, identify.rs:5; responses/signed_up.rs:5, signed_in.rs:5, identified.rs:5; communities/…/requests/create.rs:5, responses/created.rs:5 | Los DTOs HTTP no son `{Caso}HttpRequest`/`{Caso}HttpResponse`, y `CreateRequest` colisiona con el vocabulario de puerto saliente. | baja | `RegisterAccountHttpRequest`, `CreateCommunityHttpResponse` y demás. | abierto: R27 (communities) y R28 (iam) |
-| HEX-7.6 | HEX-7 Identificador | contexts/iam/src/domain/model/account/account_factory.rs:63 (y `CodeValidation::generate` en la l.59); contexts/communities/src/application/commands/create_community/handler.rs:72 *(P2; antes account_factory.rs:21 y create_community.rs:48)* | El id se genera en el dominio (`AccountId::generate`, `CommunityId::generate`) en vez de recibirse de `IdGenerator`. | media | Inyectar `Arc<dyn IdGenerator>` en el handler y pasar el id. | abierto: R22 (communities). iam resuelto en R20a (d461bbc): `RegisterAccountHandler` recibe el `IdGenerator` y `AccountFactory::create`, el id; el composition root cablea `UuidIdGeneratorAdapter` (5b49e36). *(R20b)* `CodeValidation::generate` se borró (8976a8e): el código llega de `VerificationCodeService`, y `Account::create` recibe el id y el código |
-| HEX-7.8 | HEX-7 Servicio de dominio | contexts/communities/src/domain/services/membership_policy.rs:2 | `MembershipPolicy` es un enum de opciones (value object) archivado en `services/`. | baja | Moverlo a `model/community/`. | abierto: R22 (D4: se retira) |
-| HEX-7.9 | HEX-7 Comportamiento | contexts/communities/src/domain/model/community/community.rs:19-56 | Agregado anémico: `membership_policy` siempre es `None` y `MembershipPolicyChanged` (membership_policy_changed.rs:4) no se usa. | baja | Agregar el comportamiento con su evento, o retirar lo muerto. | abierto: R22 (D4: se retira) |
-| HEX-7.14 | HEX-7 Identificador | contexts/iam/src/domain/model/account/account_id.rs:26-39; contexts/communities/src/domain/model/community/community_id.rs:12-25 | `AccountId::from_uuid`/`from_str` y `AccountIdError` (errors/account_id.rs:4) no tienen llamador de producción desde f6bc1fd (R16), y `CommunityId::from_uuid`/`from_str` e `InvalidCommunityId` (errors/invalid_community_id.rs:4) nunca lo tuvieron. Sostienen el `uuid` de HEX-2.2 y HEX-2.6 y los `#[allow(clippy::should_implement_trait)]` de account_id.rs:35 y community_id.rs:21. Hallado en P2. | baja | Borrarlos con sus tests, en lugar de convertirlos en `FromStr`: los ids nacen del `IdGenerator`. | abierto: R22 (communities). iam resuelto en R20a (bae89e9): `from_uuid`, `from_str` con su `allow`, `as_uuid` y `AccountIdError` borrados con sus 4 tests |
 | HEX-7.15 | HEX-7 Comportamiento | contexts/iam/src/domain/model/account/account_status.rs:21-48; contexts/iam/src/domain/errors/account_status.rs:4 | Después de HEX-7.13, la máquina de estados (`can_transition_to`, `transition_to`, `is_terminal`) tiene un solo llamador de producción, `Account::confirm`, y solo para Registered → Active; las demás transiciones y `AccountStatusError` viven solo por sus tests. `AccountStatusError` no llega a ningún caso de uso: su único productor lo convierte en `expect`. Hallado en la revisión de R21b. | baja | Criterio de D4: borrar las transiciones sin llamador y `AccountStatusError`, o que `confirm` construya `AccountStatus::Active` sin pasar por `transition_to`. | abierto: sin rebanada; se asigna en P3 |
 | HEX-8.1 | HEX-8 Kernel sin dependencias | shared/Cargo.toml:7-8 | El kernel depende de `chrono` y `serde`. | alta | Kernel solo `std`. | abierto: R25 (`serde`). *(R21a)* `chrono` salió (a93bb86) |
 | HEX-8.6 | HEX-8 Sin modelos | shared/src/domain/model/verified_identity.rs:2; shared/src/application/auth_context.rs:2 | Tipos de identidad en el kernel. | media | `AuthenticatedAccount` en `edge/http`. | abierto: R18 (a603969) borró `AuthContext` (sin usos tras quitar `ListPublicCommunities`); queda `VerifiedIdentity` (R27) |
@@ -72,7 +66,6 @@ En [`archive.md`](harness-adoption/archive.md#1-resumen): es la foto de la audit
 | ID | Regla | archivo:línea | Violación | Sev. | Corrección | Estado |
 |---|---|---|---|---|---|---|
 | TDD-1.8 | TDD-1 Test que lo exija | app/src/containers/iam.rs | La propagación del `Fault` del hash del señuelo al arrancar (R9) no tiene test: `IamContainer::initialize` construye Argon2 por dentro y no admite un doble que falle. Hallado en R9 y registrado en P1. | baja | Test de arranque con un hasher que falla, cuando `IamApi` reciba sus adaptadores. | abierto: R28 |
-| TDD-2.9 | TDD-2 Batería completa | contexts/communities/src/application/testing/contracts/community_repository.rs:44 | `snapshot` compara `id`, `slug`, `name` e `is_public`, pero no el dueño: `Community` no expone `owner_id()` (el campo es `_owner_id`, community.rs:12). Un adaptador que pierda o confunda el dueño pasa la batería, y ningún test de handler puede afirmar que la comunidad se guardó con el `owner_id` del comando. Hallado en P2. | media | `Community::owner_id() -> &OwnerId`, el dueño en `snapshot`, y afirmarlo en `create_community_successfully`. | abierto: R22 |
 | TDD-2.10 | TDD-2 Doble completo | contexts/iam/src/application/testing.rs:214 | `SpyPasswordHashingAdapter` no tiene `failing()` ni `failing_on`, aunque su puerto puede fallar. Hallado en P2. | baja | Delegar en el `FixedPasswordHashingAdapter` interno: `failing()`/`failing_on(op)`. | abierto: R23 |
 
 ### RS (rust-stack)
@@ -81,9 +74,7 @@ En [`archive.md`](harness-adoption/archive.md#1-resumen): es la foto de la audit
 |---|---|---|---|---|---|---|
 | RS-1.1 | RS-1 Crate por capa | Cargo.toml:2-5 | Un crate por contexto (`contexts/*`), con las capas como módulos; no hay `kernel/` ni `edge/http`. | alta | `contexts/{ctx}/{domain,application,infrastructure,api}` (migración incremental). | abierto: R27 y R28 |
 | RS-1.2 | RS-1 Kernel | shared/Cargo.toml:2 | El kernel se llama `shared` y tiene capas propias (`application`, `infrastructure/http`). | media | `kernel/` (solo std) + `edge/http`. | abierto: R29 |
-| RS-1.5 | RS-1 Dependencias | contexts/communities/Cargo.toml:12 | `http` está declarado y no se usa: desde 58958bc (R17), los `StatusCode` de communities vienen de `axum::http`. Sostiene la entrada `hex_2_core … communities#dependencies.http 2` sin ningún uso. Hallado en P2. | baja | Quitarlo del manifiesto y borrar su entrada en el mismo PR (§5.1, "Una dependencia, una entrada"). | abierto: R22 |
 | RS-1.6 | RS-1 Dependencias | app/Cargo.toml:10, 12 | `serde` y `tower` están en `[dependencies]` de `app`, y ningún archivo de producción los usa: `tower::ServiceExt` solo aparece en el `mod tests` de `middleware/auth.rs:57`, y `tower` ya está en `[dev-dependencies]` con `util`. Como `anyhow` (RS-1.4). Hallado en P2. | baja | Quitar los dos de `[dependencies]`; `tower` sigue en `[dev-dependencies]`. | abierto: R26 |
-| RS-2.6 | RS-2 Lints | contexts/communities/src/domain/model/community/owner_id.rs:12 | `OwnerId::from_str` es un método inherente bajo `#[allow(clippy::should_implement_trait)]`, copiado de `AccountId` en R16 (3646f25). Silencia el lint en lugar de implementar `FromStr`. R20 quita los de `model/account` y R22 los de `CommunityId`, pero ninguna rebanada nombraba el de `OwnerId`. Hallado en la revisión de R16. | baja | `impl FromStr for OwnerId` (`type Err = InvalidOwnerId`) y quitar el `allow`; los llamadores pasan a `.parse()` o `OwnerId::from_str` por el trait. | abierto: R22 |
 | RS-3.1 | RS-3 Puertos async | iam/…/ports/outbound/*.rs; communities/…/community_repository.rs:6; los 5 `ports/inbound/*.rs` (`list_public_communities_use_case.rs` se borró en R18 y `verify_access_token_use_case.rs` llegó en R10b) | Todos los puertos son síncronos: un adaptador con E/S real (Postgres) no cabe. Además, Argon2 bloquea el runtime dentro de handlers async. | media | `BoxFuture<'a, Result<…>>` del kernel. | abierto: R16b (d3ab538, fdc1941) dio a las 4 baterías de contrato la forma async, con `run: block_on`; los puertos pasan a `BoxFuture` en R23 y R24. *(P2)* `spawn_blocking` para Argon2 pasa a R28: en legacy, `tokio` en `contexts/iam/Cargo.toml` sería una entrada nueva de `hex_2_core` |
 
 ## 3. Reglas que se cumplen
@@ -143,20 +134,19 @@ En [`archive.md`](harness-adoption/archive.md#52-errores-y-estructura-recomendac
 
 Tamaños: XS (<50 líneas), S (<200), M (<500), L (>500 o muchos archivos).
 
-Las fases 0 a 3, R20a, S4, R20b, R21a y R21b están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas), y el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md).
+Las fases 0 a 3, R20a, S4, R20b, R21a, R21b y R22 están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas); el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md), y el de R22, en [`archive/R22.md`](harness-adoption/archive/R22.md).
 
 Una línea por rebanada pendiente, en el orden del plan. El detalle (alcance, IDs, línea base, rojos, riesgos, contrato, tamaño y notas) está en `harness-adoption/slices/<Rn>.md`. *Lista* quiere decir que sus dependencias (§5.4) ya están hechas.
 
 | Rebanada | Estado | Depende de | Detalle |
 |---|---|---|---|
-| R22. Dominio de `communities` | lista | R20a (hecha) | [`R22.md`](harness-adoption/slices/R22.md) |
-| R22b. `Field` cerrado en las hojas | pendiente | R20b (hecha), R22 | [`R22b.md`](harness-adoption/slices/R22b.md) |
+| R22b. `Field` cerrado en las hojas | lista | R20b (hecha), R22 (hecha) | [`R22b.md`](harness-adoption/slices/R22b.md) |
 | R23. iam async | lista | R21b (hecha); paralela a R24 | [`R23.md`](harness-adoption/slices/R23.md) |
-| R24. communities async | pendiente | R22; paralela a R23 | [`R24.md`](harness-adoption/slices/R24.md) |
+| R24. communities async | lista | R22 (hecha); paralela a R23 | [`R24.md`](harness-adoption/slices/R24.md) |
 | R25. `shared` sin dependencias | lista | R21a (hecha) | [`R25.md`](harness-adoption/slices/R25.md) |
 | R26. `edge/http` e `infrastructure/stderr` | lista | R5 (hecha); paralela a las fases 3 a 5 | [`R26.md`](harness-adoption/slices/R26.md) |
-| **P3.** Punto de replanificación (§5.9) | pendiente | R22, R22b, R24, R25 y R26 | aquí, abajo |
-| R27. Separar `communities` en crates por capa | pendiente | P3 (R22, R22b, R24, R25, R26) | [`R27.md`](harness-adoption/slices/R27.md) |
+| **P3.** Punto de replanificación (§5.9) | pendiente | R22 (hecha), R22b, R24, R25 y R26 | aquí, abajo |
+| R27. Separar `communities` en crates por capa | pendiente | P3 (R22 hecha, R22b, R24, R25, R26) | [`R27.md`](harness-adoption/slices/R27.md) |
 | R28. Separar `iam` y crear `IamApi::protect` | pendiente | R27, R20b (hecha), R21a (hecha), R21b (hecha), R22b, R23, R25, R26 | [`R28.md`](harness-adoption/slices/R28.md) |
 | R29. `shared` pasa a ser `kernel/` | pendiente | R28 (y `shared/` sin entradas, desde R25) | [`R29.md`](harness-adoption/slices/R29.md) |
 | R29b. `app/` pasa a `apps/server` (D9) | pendiente | R29 | [`R29b.md`](harness-adoption/slices/R29b.md) |
@@ -174,6 +164,8 @@ Las dependencias de cada rebanada pendiente están en el índice de §5.3. El di
 
 ### 5.5 Cambios de contrato HTTP (todos explícitos)
 
+Aquí, las filas pendientes. Las hechas están en [`archive.md`](harness-adoption/archive.md#55-cambios-de-contrato-http-filas-hechas); la última es la de R22 (D17: `OwnerId` solo en la forma canónica, de 200 a 400 `IAM_INVALID_ACCOUNT_ID_FORMAT` para las formas sin guiones, con llaves y `urn:uuid:`).
+
 | Rebanada | Cambio | Tests de caracterización que cambian |
 |---|---|---|
 | R26 | Panic: 500 en lugar de conexión cortada | ninguno |
@@ -190,17 +182,17 @@ Desde S1 la columna cuenta entradas con el formato nuevo (una por dependencia en
 
 Aquí, solo los tests con entradas abiertas. Los tests en cero, la conciliación de P2 (las entradas, por número), las de R1, P1, S2, S3 y S4 y las sumas por rebanada anteriores están en [`archive.md`](harness-adoption/archive.md#56-cierre-de-cada-test-de-arquitectura-historia).
 
-| Test | Entradas hoy (después de R21a) | Justo antes de S1 | Queda en cero en |
+| Test | Entradas hoy (después de R22) | Justo antes de S1 | Queda en cero en |
 |---|---|---|---|
 | `hex_8_kernel_depends_only_on_std` | 1 | 1 | R25 (R21a −1 `chrono`, a93bb86; R25 −1 `serde`) |
-| `hex_2_core_depends_only_on_std_and_the_kernel` | 10 (19) | 3 | R28 *(P2)*: R20a −1 (`uuid` de iam; d461bbc), R21a −2 (`chrono`; a93bb86), R22 −2 (`uuid` y `http` de communities), R25 −1 (`serde` de `shared`), R27 −2 (`axum`, `serde`), R28 −5 (`argon2`, `axum`, `jsonwebtoken`, `rand`, `serde`). Antes de P2: R21 −2, R25 −1, R27 −4, R28 −6 |
+| `hex_2_core_depends_only_on_std_and_the_kernel` | 8 (15) | 3 | R28 *(P2)*: R20a −1 (`uuid` de iam; d461bbc), R21a −2 (`chrono`; a93bb86), R22 −2 (`uuid`, c73cebe, y `http`, 5dff186, de communities), R25 −1 (`serde` de `shared`), R27 −2 (`axum`, `serde`), R28 −5 (`argon2`, `axum`, `jsonwebtoken`, `rand`, `serde`). Antes de P2: R21 −2, R25 −1, R27 −4, R28 −6 |
 | `hex_2_server_frameworks_only_at_the_edge` | 2 (6) | 2 | R28 (R27, R28) |
 | `hex_6_transport_types_carry_the_transport_name` | 9 | 9 | R28 (R27, R28) |
-| `hex_2_core_imports_only_std_and_the_kernel` | 3 | — (nuevo en S4) | R20b: −1 (`code_validation.rs`; 8976a8e), R21a (−2: `account_event.rs`, 78a7776, y `shared/src/domain/domain_event.rs`, 464dc52), R22 (−2, `community_id.rs` y `owner_id.rs`) y R25 (−1, `api_error_response.rs`). Con el orden del plan, R25 |
+| `hex_2_core_imports_only_std_and_the_kernel` | 1 | — (nuevo en S4) | R20b: −1 (`code_validation.rs`; 8976a8e), R21a (−2: `account_event.rs`, 78a7776, y `shared/src/domain/domain_event.rs`, 464dc52), R22 (−2: `community_id.rs`, 6f89569, y `owner_id.rs`, c73cebe) y R25 (−1, `api_error_response.rs`). Con el orden del plan, R25 |
 
 **Precondiciones de R27, R28 y R29 (P2).** Están en el archivo de cada rebanada (`slices/R27.md`, `slices/R28.md` y `slices/R29.md`, «Precondiciones (P2)»).
 
-**Suma por rebanada desde S4 (35, después de R20a):** R20b −1, R21 −9, R22 −4, R25 −3, R27 −5 y R28 −13. La fila #11 ya se borró en R20a; las #31 a #36 son de S4. *(R20b)* R20b borró la #33 (8976a8e): quedan 34 entradas (48 violaciones). *(R21a)* R21a borró 9 (78a7776, 464dc52, a93bb86, d3d984b y 8b63dd4): quedan 25 entradas (38 violaciones), y `hex_8_model_markers_have_no_items` queda en cero. Las precondiciones de R27 y R28 no cambian: R22 deja `communities-domain` sin `uuid` también por archivo, y R20b y R21 dejan `iam-domain` sin `rand` ni `chrono`.
+**Suma por rebanada desde S4 (35, después de R20a):** R20b −1, R21 −9, R22 −4, R25 −3, R27 −5 y R28 −13. La fila #11 ya se borró en R20a; las #31 a #36 son de S4. *(R20b)* R20b borró la #33 (8976a8e): quedan 34 entradas (48 violaciones). *(R21a)* R21a borró 9 (78a7776, 464dc52, a93bb86, d3d984b y 8b63dd4): quedan 25 entradas (38 violaciones), y `hex_8_model_markers_have_no_items` queda en cero. *(R22)* R22 borró 4 (6f89569, c73cebe y 5dff186): quedan 21 entradas (32 violaciones). Las precondiciones de R27 y R28 no cambian: R22 deja `communities-domain` sin `uuid` también por archivo, y R20b y R21 dejan `iam-domain` sin `rand` ni `chrono`.
 
 Los hallazgos que no son de código no tienen rebanada:
 - ERR-4.1: rotar el secreto, una acción del usuario.
@@ -226,6 +218,7 @@ Todas decididas; el texto completo, con su planteo, está en [`archive.md`](harn
 - **D14** (R30, 2026-11-27): el 500 usa `unexpected(&fault, reporter).with_code(codes::INTERNAL_ERROR)` y va sin `detail`.
 - **D15** (R22b, 2026-11-27): R22b confirmada, después de R20b y R22 y antes de R27.
 - **D16** (R21b, 2026-11-30): `todo` en deny también en los tests; `dbg!` sí se admite en ellos (`allow-dbg-in-tests`).
+- **D17** (R22, 2026-11-30): `OwnerId` acepta solo la forma canónica del UUID (8-4-4-4-12 con guiones, en minúsculas o mayúsculas), la que emite iam, y rechaza el nil; las formas sin guiones, con llaves y `urn:uuid:` pasan a 400 `IAM_INVALID_ACCOUNT_ID_FORMAT` (§5.5).
 
 ### 5.8 Registro de rebanadas
 

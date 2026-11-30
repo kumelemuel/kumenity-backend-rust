@@ -13,12 +13,12 @@ use crate::{
             invalid_community_slug::InvalidCommunitySlug, invalid_owner_id::InvalidOwnerId,
         },
         model::community::{
-            community::Community, community_id::CommunityId, community_name::CommunityName,
+            Community, community_id::CommunityId, community_name::CommunityName,
             community_slug::CommunitySlug, owner_id::OwnerId,
         },
     },
 };
-use shared::Failure;
+use shared::{Failure, IdGenerator};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): builds the value objects, checks the slug for a
@@ -29,12 +29,17 @@ use std::sync::Arc;
 /// then the name.
 pub struct CreateCommunityHandler {
     community_repository: Arc<dyn CommunityRepository>,
+    id_generator: Arc<dyn IdGenerator>,
 }
 
 impl CreateCommunityHandler {
-    pub fn new(community_repository: Arc<dyn CommunityRepository>) -> Self {
+    pub fn new(
+        community_repository: Arc<dyn CommunityRepository>,
+        id_generator: Arc<dyn IdGenerator>,
+    ) -> Self {
         Self {
             community_repository,
+            id_generator,
         }
     }
 }
@@ -59,7 +64,7 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
             return Err(Failure::expected(Conflict { resource: "slug" }));
         }
 
-        let owner_id = OwnerId::from_str(&command.owner_id).map_err(|error| {
+        let owner_id = command.owner_id.parse::<OwnerId>().map_err(|error| {
             Failure::expected(match error {
                 InvalidOwnerId::Nil => InvalidOwner::Nil,
                 InvalidOwnerId::WrongFormat => InvalidOwner::WrongFormat,
@@ -69,7 +74,7 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
             .map_err(|InvalidCommunityName| Failure::expected(Validation { field: "name" }))?;
 
         let community = Community::create(
-            CommunityId::generate(),
+            CommunityId::new(self.id_generator.next_id()),
             owner_id,
             slug,
             name,
@@ -79,7 +84,7 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
         self.community_repository.save(&community)?;
 
         Ok(CreateCommunityResponse {
-            id: community.id().as_uuid().to_string(),
+            id: community.id().as_str().to_string(),
             name: community.name().as_str().to_string(),
             slug: community.slug().as_str().to_string(),
         })
@@ -89,11 +94,14 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::testing::{CommunityOperation, FakeCommunityAdapter};
+    use crate::application::testing::{
+        CommunityOperation, FakeCommunityAdapter, FixedIdGeneratorAdapter,
+    };
 
     type Outcome = Result<CreateCommunityResponse, Failure<CreateCommunityError>>;
 
     const OWNER: &str = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
+    const ID: &str = "com-1";
 
     fn valid_input() -> CreateCommunityCommand {
         with(OWNER, "Community-Test", "Community Test")
@@ -109,16 +117,37 @@ mod tests {
     }
 
     fn create_with(repo: Arc<FakeCommunityAdapter>, input: CreateCommunityCommand) -> Outcome {
-        CreateCommunityHandler::new(repo).execute(input)
+        CreateCommunityHandler::new(repo, Arc::new(FixedIdGeneratorAdapter(ID))).execute(input)
     }
 
     #[test]
     fn create_community_successfully() {
-        let result = create_with(Arc::new(FakeCommunityAdapter::empty()), valid_input());
+        let repo = Arc::new(FakeCommunityAdapter::empty());
+
+        let result = create_with(repo.clone(), valid_input());
 
         let response = result.expect("the community is created");
         assert_eq!(response.slug, "community-test");
         assert_eq!(response.name, "Community Test");
+        let saved = repo
+            .find_by_slug("community-test")
+            .expect("invariante: el doble sano no falla")
+            .expect("the community is saved");
+        assert_eq!(saved.owner_id().as_str(), OWNER);
+    }
+
+    #[test]
+    fn creates_with_the_generated_id() {
+        let repo = Arc::new(FakeCommunityAdapter::empty());
+
+        let response = create_with(repo.clone(), valid_input()).expect("the community is created");
+
+        assert_eq!(response.id, ID);
+        let saved = repo
+            .find_by_slug("community-test")
+            .expect("invariante: el doble sano no falla")
+            .expect("the community is saved");
+        assert_eq!(saved.id().as_str(), ID);
     }
 
     #[test]

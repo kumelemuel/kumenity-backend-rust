@@ -1,6 +1,7 @@
 use std::fmt;
 
-/// Why a value is not an `OwnerId` (D2 a): not a UUID, or the nil UUID.
+/// Why a value is not an `OwnerId` (D2 a, D17): not a UUID in its
+/// canonical form, or the nil UUID.
 #[derive(Debug, PartialEq, Eq)]
 pub enum InvalidOwnerId {
     Nil,

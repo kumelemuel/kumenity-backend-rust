@@ -1,6 +1,6 @@
 use crate::{
     application::ports::outbound::community_repository::CommunityRepository,
-    domain::model::community::{community::Community, community_id::CommunityId},
+    domain::model::community::{Community, community_id::CommunityId},
 };
 use shared::Fault;
 use std::{

@@ -16,7 +16,7 @@
 use crate::{
     application::ports::outbound::community_repository::CommunityRepository,
     domain::model::community::{
-        community::Community, community_id::CommunityId, community_name::CommunityName,
+        Community, community_id::CommunityId, community_name::CommunityName,
         community_slug::CommunitySlug, owner_id::OwnerId,
     },
 };
@@ -28,7 +28,8 @@ fn slug(value: &str) -> CommunitySlug {
 fn community_with_id(id: CommunityId, slug_value: &str) -> Community {
     Community::create(
         id,
-        OwnerId::from_str("6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60")
+        "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60"
+            .parse::<OwnerId>()
             .expect("invariante: dueño de prueba válido"),
         slug(slug_value),
         CommunityName::new("Rust Chile".into()).expect("invariante: nombre de prueba válido"),
@@ -37,13 +38,17 @@ fn community_with_id(id: CommunityId, slug_value: &str) -> Community {
 }
 
 fn community(slug_value: &str) -> Community {
-    community_with_id(CommunityId::generate(), slug_value)
+    community_with_id(CommunityId::new(format!("id-{slug_value}")), slug_value)
 }
 
+/// Lo que expone una comunidad, dueño incluido.
+type Snapshot = (CommunityId, OwnerId, CommunitySlug, CommunityName, bool);
+
 /// `Community` no implementa `PartialEq`: se compara por lo que expone.
-fn snapshot(community: &Community) -> (CommunityId, CommunitySlug, CommunityName, bool) {
+fn snapshot(community: &Community) -> Snapshot {
     (
         community.id().clone(),
+        community.owner_id().clone(),
         community.slug().clone(),
         community.name().clone(),
         community.is_public(),
@@ -56,10 +61,7 @@ async fn save(adapter: &impl CommunityRepository, community: &Community) {
         .expect("contrato: save no falla con el adaptador sano");
 }
 
-async fn find(
-    adapter: &impl CommunityRepository,
-    value: &str,
-) -> Option<(CommunityId, CommunitySlug, CommunityName, bool)> {
+async fn find(adapter: &impl CommunityRepository, value: &str) -> Option<Snapshot> {
     adapter
         .find_by_slug(value)
         .expect("contrato: find_by_slug no falla con el adaptador sano")
@@ -117,7 +119,7 @@ pub async fn save_replaces_the_community_with_the_same_id<R: CommunityRepository
     new_adapter: impl Fn() -> R,
 ) {
     let adapter = new_adapter();
-    let id = CommunityId::generate();
+    let id = CommunityId::new("com-1".into());
     save(&adapter, &community_with_id(id.clone(), "first")).await;
     let second = community_with_id(id, "second");
     save(&adapter, &second).await;
