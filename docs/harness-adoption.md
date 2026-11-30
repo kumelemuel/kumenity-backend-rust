@@ -12,7 +12,7 @@ Este archivo guarda el estado entre sesiones de la adopción de los principios c
 | Plugin | `craft-backend@ai-harness` 0.12.0 en la auditoría; `tools/architecture` de `v1.0.0-rc.4` desde S4 |
 | Commit auditado | `d0b0eeb` (rama `ci/sync-development`); P1: `bab68c5` (`main`, después de R10b); P2: `0eaab25` (`main`, después de R19) |
 | Revisor | `craft-backend:architecture-reviewer`, auditoría completa en solo lectura |
-| Hallazgos | 132: 26 de severidad alta, 55 media, 51 baja. Desglose por auditoría y revisión en [`archive.md`](harness-adoption/archive.md#cabecera-y-prioridades-lo-resuelto). |
+| Hallazgos | 133: 26 de severidad alta, 56 media, 51 baja. Desglose por auditoría y revisión en [`archive.md`](harness-adoption/archive.md#cabecera-y-prioridades-lo-resuelto). |
 
 ## Cómo mantener este archivo
 
@@ -53,6 +53,7 @@ En [`archive.md`](harness-adoption/archive.md#1-resumen): es la foto de la audit
 | ID | Regla | archivo:línea | Violación | Sev. | Corrección | Estado |
 |---|---|---|---|---|---|---|
 | ERR-1.8 | ERR-1 Canal declarado | app/src/config/app.rs:11 | `AppConfig::load()` declara `Result<_, ConfigError>` pero termina el proceso dentro con `process::exit(1)`: la rama `Err` de main.rs:5 nunca corre. Hallado en P1. | baja | `let jwt = JwtConfig::from_env()?;`. | abierto: R26 |
+| ERR-2.13 | ERR-2 Contrato cerrado | contexts/iam/src/application/errors/field.rs:11; iam/…/http/register_account.rs:59, verify_account.rs:66; iam/…/errors/not_found.rs:5, conflict.rs:5; communities/…/errors/conflict.rs:5; los brazos `resource =>` de iam/…/http/register_account.rs:77, verify_account.rs:53, identify_account.rs:45 y communities/…/http/create_community.rs:85 | `Field` es del contexto, no del caso de uso: `RegisterAccountError::Validation` admite `Field::Code`, que solo emite verify, y `VerifyAccountError::Validation` admite los campos de register. Cada `fold` nombra campos que su caso de uso no produce y los responde como árbol B (500), con tests que fijan esos brazos (`a_code_validation_is_not_emitted_by_register_and_returns_500`, `the_fields_of_register_are_not_emitted_by_verify_and_return_500`): el contrato admite variantes que el caso de uso no puede producir. Igual con `resource: &'static str` en `NotFound` y `Conflict` (iam y communities), un texto y no un enum cerrado, con su brazo `resource => unexpected(…)` y sus `an_unmapped_…_resource_returns_500`; la plantilla rc.4 tiene la misma forma. Hallado en R22b (desviación de iam y nota del revisor); inventariado en R23. | media | Se decide en P3: un `Field` por caso de uso (o el subconjunto que emite cada contrato) y `resource` como enum cerrado del contexto. La plantilla no tiene un ejemplo de dos casos de uso que compartan hojas (§6). | abierto: sin rebanada; se decide en P3 |
 | ERR-3.4 | ERR-3 Error declarado | contexts/iam/src/application/ports/outbound/account_repository.rs (`save`); register_account/handler.rs:92 *(P2; antes :88)* | `save -> Result<(), Fault>` no declara el duplicado: con una carrera entre `find_*` y `save`, un adaptador con índice único respondería un 500 en lugar del `Conflict`. Hoy no pasa: el adaptador en memoria no tiene índices. Hallado en la revisión de R11. | baja | Al llegar la persistencia real, `AccountRepositoryError::Duplicate { resource }` declarado en el puerto, con su caso en la batería, traducido a la hoja `Conflict`. | abierto: sin rebanada (con el primer adaptador persistente) |
 | ERR-4.1 | ERR-4 Secretos | .env:1 | `JWT_SECRET` está versionado; `.gitignore:1-2` no excluye `.env`. | alta | Sacar `.env` del índice y rotar el secreto; `.env.example` sin valores. | en curso (0df9baa): fuera del índice; falta rotar el secreto |
 | ERR-4.6 | ERR-4 Problem Details | shared/src/infrastructure/http/api_error_response.rs:4; app/src/middleware/auth.rs:29, 42 | Las respuestas de error usan `{code,message}` y el 401 va con cuerpo vacío, no en RFC 9457. | media | `edge_http::Problem` con un helper por hoja. | abierto: R30 (D5 decidida) |
@@ -65,7 +66,6 @@ En [`archive.md`](harness-adoption/archive.md#1-resumen): es la foto de la audit
 | ID | Regla | archivo:línea | Violación | Sev. | Corrección | Estado |
 |---|---|---|---|---|---|---|
 | TDD-1.8 | TDD-1 Test que lo exija | app/src/containers/iam.rs | La propagación del `Fault` del hash del señuelo al arrancar (R9) no tiene test: `IamContainer::initialize` construye Argon2 por dentro y no admite un doble que falle. Hallado en R9 y registrado en P1. | baja | Test de arranque con un hasher que falla, cuando `IamApi` reciba sus adaptadores. | abierto: R28 |
-| TDD-2.10 | TDD-2 Doble completo | contexts/iam/src/application/testing.rs:214 | `SpyPasswordHashingAdapter` no tiene `failing()` ni `failing_on`, aunque su puerto puede fallar. Hallado en P2. | baja | Delegar en el `FixedPasswordHashingAdapter` interno: `failing()`/`failing_on(op)`. | abierto: R23 |
 
 ### RS (rust-stack)
 
@@ -74,7 +74,7 @@ En [`archive.md`](harness-adoption/archive.md#1-resumen): es la foto de la audit
 | RS-1.1 | RS-1 Crate por capa | Cargo.toml:2-5 | Un crate por contexto (`contexts/*`), con las capas como módulos; no hay `kernel/` ni `edge/http`. | alta | `contexts/{ctx}/{domain,application,infrastructure,api}` (migración incremental). | abierto: R27 y R28 |
 | RS-1.2 | RS-1 Kernel | shared/Cargo.toml:2 | El kernel se llama `shared` y tiene capas propias (`application`, `infrastructure/http`). | media | `kernel/` (solo std) + `edge/http`. | abierto: R29 |
 | RS-1.6 | RS-1 Dependencias | app/Cargo.toml:10, 12 | `serde` y `tower` están en `[dependencies]` de `app`, y ningún archivo de producción los usa: `tower::ServiceExt` solo aparece en el `mod tests` de `middleware/auth.rs:57`, y `tower` ya está en `[dev-dependencies]` con `util`. Como `anyhow` (RS-1.4). Hallado en P2. | baja | Quitar los dos de `[dependencies]`; `tower` sigue en `[dev-dependencies]`. | abierto: R26 |
-| RS-3.1 | RS-3 Puertos async | iam/…/ports/outbound/*.rs; communities/…/community_repository.rs:6; los 5 `ports/inbound/*.rs` (`list_public_communities_use_case.rs` se borró en R18 y `verify_access_token_use_case.rs` llegó en R10b) | Todos los puertos son síncronos: un adaptador con E/S real (Postgres) no cabe. Además, Argon2 bloquea el runtime dentro de handlers async. | media | `BoxFuture<'a, Result<…>>` del kernel. | abierto: R16b (d3ab538, fdc1941) dio a las 4 baterías de contrato la forma async, con `run: block_on`; los puertos pasan a `BoxFuture` en R23 y R24. *(P2)* `spawn_blocking` para Argon2 pasa a R28: en legacy, `tokio` en `contexts/iam/Cargo.toml` sería una entrada nueva de `hex_2_core` |
+| RS-3.1 | RS-3 Puertos async | iam/…/ports/outbound/*.rs; communities/…/community_repository.rs:6; los 5 `ports/inbound/*.rs` (`list_public_communities_use_case.rs` se borró en R18 y `verify_access_token_use_case.rs` llegó en R10b) | Todos los puertos son síncronos: un adaptador con E/S real (Postgres) no cabe. Además, Argon2 bloquea el runtime dentro de handlers async. | media | `BoxFuture<'a, Result<…>>` del kernel. | abierto: R16b (d3ab538, fdc1941) dio a las 4 baterías de contrato la forma async, con `run: block_on`; los puertos pasan a `BoxFuture` en R23 y R24. *(P2)* `spawn_blocking` para Argon2 pasa a R28: en legacy, `tokio` en `contexts/iam/Cargo.toml` sería una entrada nueva de `hex_2_core`. *(R23)* iam hecho: `BoxFuture` en `shared` (22b6880), sus 5 puertos entrantes (dbb653d) y sus 4 salientes (47a44da) lo devuelven, y `verify` recibe `&HashedPassword` (836c883); Argon2 sigue bloqueando dentro del future hasta R28. Queda communities (R24) |
 
 ## 3. Reglas que se cumplen
 
@@ -93,7 +93,6 @@ No cuentan en el inventario. Si se confirman, pasan a él con el siguiente ID li
 - **Enumeración por `identify` y `verify` (P1).** `/auth/identify` (público) y `/auth/verify` responden 404 o 200 según exista la cuenta, e `identify` además expone el estado. Queda la enumeración que D6 cerró en el login.
 - **Código de verificación sin límite de intentos (P1).** Son 6 dígitos y nada limita los intentos.
 - **Nadie entrega el código de verificación (P1).** Ningún puerto lo envía al usuario, así que la verificación solo se completa en los tests.
-- **`PasswordHashingService::verify` recibe `&str` (R20b).** Desde R20b, `hash` responde un `HashedPassword`, pero `verify` sigue recibiendo el hash como `&str`. No viola ninguna regla: el hash guardado ya es un `HashedPassword` en la cuenta, y el señuelo también. Lo vio el revisor de R20b. Si se decide simetría, cabe en R23, que cambia la firma del puerto.
 - **`HashedPasswordError` como respuesta de cliente (400).** Solo se produce si el hasher devuelve algo raro, así que sería árbol B. Queda dentro de ERR-1.1 y no aparte.
 
 ## 5. Plan de rebanadas
@@ -133,19 +132,18 @@ En [`archive.md`](harness-adoption/archive.md#52-errores-y-estructura-recomendac
 
 Tamaños: XS (<50 líneas), S (<200), M (<500), L (>500 o muchos archivos).
 
-Las fases 0 a 3, R20a, S4, R20b, R21a, R21b, R22 y R22b están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas); el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md); el de R22, en [`archive/R22.md`](harness-adoption/archive/R22.md), y el de R22b, en [`archive/R22b.md`](harness-adoption/archive/R22b.md).
+Las fases 0 a 3, R20a, S4, R20b, R21a, R21b, R22, R22b y R23 están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas); el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md); el de R22, en [`archive/R22.md`](harness-adoption/archive/R22.md), el de R22b, en [`archive/R22b.md`](harness-adoption/archive/R22b.md), y el de R23, en [`archive/R23.md`](harness-adoption/archive/R23.md).
 
 Una línea por rebanada pendiente, en el orden del plan. El detalle (alcance, IDs, línea base, rojos, riesgos, contrato, tamaño y notas) está en `harness-adoption/slices/<Rn>.md`. *Lista* quiere decir que sus dependencias (§5.4) ya están hechas.
 
 | Rebanada | Estado | Depende de | Detalle |
 |---|---|---|---|
-| R23. iam async | lista | R21b (hecha); paralela a R24 | [`R23.md`](harness-adoption/slices/R23.md) |
-| R24. communities async | lista | R22 (hecha); paralela a R23 | [`R24.md`](harness-adoption/slices/R24.md) |
+| R24. communities async | lista | R22 (hecha); paralela a R23 (hecha) | [`R24.md`](harness-adoption/slices/R24.md) |
 | R25. `shared` sin dependencias | lista | R21a (hecha) | [`R25.md`](harness-adoption/slices/R25.md) |
 | R26. `edge/http` e `infrastructure/stderr` | lista | R5 (hecha); paralela a las fases 3 a 5 | [`R26.md`](harness-adoption/slices/R26.md) |
 | **P3.** Punto de replanificación (§5.9) | pendiente | R22 (hecha), R22b (hecha), R24, R25 y R26 | aquí, abajo |
 | R27. Separar `communities` en crates por capa | pendiente | P3 (R22 y R22b hechas, R24, R25, R26) | [`R27.md`](harness-adoption/slices/R27.md) |
-| R28. Separar `iam` y crear `IamApi::protect` | pendiente | R27, R20b (hecha), R21a (hecha), R21b (hecha), R22b (hecha), R23, R25, R26 | [`R28.md`](harness-adoption/slices/R28.md) |
+| R28. Separar `iam` y crear `IamApi::protect` | pendiente | R27, R20b (hecha), R21a (hecha), R21b (hecha), R22b (hecha), R23 (hecha), R25, R26 | [`R28.md`](harness-adoption/slices/R28.md) |
 | R29. `shared` pasa a ser `kernel/` | pendiente | R28 (y `shared/` sin entradas, desde R25) | [`R29.md`](harness-adoption/slices/R29.md) |
 | R29b. `app/` pasa a `apps/server` (D9) | pendiente | R29 | [`R29b.md`](harness-adoption/slices/R29b.md) |
 | R30. Problem Details (D5) | pendiente | R28 (y R26); paralela a R29 | [`R30.md`](harness-adoption/slices/R30.md) |
@@ -162,7 +160,7 @@ Las dependencias de cada rebanada pendiente están en el índice de §5.3. El di
 
 ### 5.5 Cambios de contrato HTTP (todos explícitos)
 
-Aquí, las filas pendientes. Las hechas están en [`archive.md`](harness-adoption/archive.md#55-cambios-de-contrato-http-filas-hechas); la última es la de R22b (ninguno: `Field` cerrado cambia los tipos de las hojas, no las respuestas); antes, la de R22 (D17: `OwnerId` solo en la forma canónica, de 200 a 400 `IAM_INVALID_ACCOUNT_ID_FORMAT` para las formas sin guiones, con llaves y `urn:uuid:`).
+Aquí, las filas pendientes. Las hechas están en [`archive.md`](harness-adoption/archive.md#55-cambios-de-contrato-http-filas-hechas); la última es la de R23 (ninguno: los puertos de iam pasan a `BoxFuture` sin cambiar las respuestas); antes, la de R22b (ninguno: `Field` cerrado cambia los tipos de las hojas, no las respuestas) y la de R22 (D17: `OwnerId` solo en la forma canónica, de 200 a 400 `IAM_INVALID_ACCOUNT_ID_FORMAT` para las formas sin guiones, con llaves y `urn:uuid:`).
 
 | Rebanada | Cambio | Tests de caracterización que cambian |
 |---|---|---|
@@ -179,7 +177,7 @@ Desde S1 la columna cuenta entradas con el formato nuevo (una por dependencia en
 
 Aquí, solo los tests con entradas abiertas. Los tests en cero, la conciliación de P2 (las entradas, por número), las de R1, P1, S2, S3 y S4 y las sumas por rebanada anteriores están en [`archive.md`](harness-adoption/archive.md#56-cierre-de-cada-test-de-arquitectura-historia).
 
-| Test | Entradas hoy (después de R22b) | Justo antes de S1 | Queda en cero en |
+| Test | Entradas hoy (después de R23) | Justo antes de S1 | Queda en cero en |
 |---|---|---|---|
 | `hex_8_kernel_depends_only_on_std` | 1 | 1 | R25 (R21a −1 `chrono`, a93bb86; R25 −1 `serde`) |
 | `hex_2_core_depends_only_on_std_and_the_kernel` | 8 (15) | 3 | R28 *(P2)*: R20a −1 (`uuid` de iam; d461bbc), R21a −2 (`chrono`; a93bb86), R22 −2 (`uuid`, c73cebe, y `http`, 5dff186, de communities), R25 −1 (`serde` de `shared`), R27 −2 (`axum`, `serde`), R28 −5 (`argon2`, `axum`, `jsonwebtoken`, `rand`, `serde`). Antes de P2: R21 −2, R25 −1, R27 −4, R28 −6 |
@@ -250,6 +248,8 @@ Lo que el harness no cubrió o cubrió mal durante la adopción. Cada fricción 
 | 2026-11-26 | S4 | Comando del plugin: la comparación de la plantilla con lo copiado solo cubre `tools/architecture`. Lo que el proyecto copió de otras partes de la plantilla (`infrastructure/uuid`, `kernel/src/model.rs`, `edge/http`) no se compara. | S4 lo comparó a mano (§5.3 del archivo, S4): `infrastructure/uuid` sin cambios, `model.rs` admite `Entity` e `Identifier`, `edge/http` trae `UnexpectedProblem`. Sin eso, R21, R26 y R30 habrían seguido con la plantilla de rc.3. | sin reportar |
 | 2026-11-27 | R20b | VER-1: ningún test de `tools/architecture` exige que cada puerto de `ports/outbound` tenga su batería en `testing/contracts/`, que cada doble la invoque, ni que el doble de un puerto falible tenga `failing()` (TDD-2). Lo propuso el revisor de R20b. | Hoy se cumple, revisado a mano en cada rebanada. | sin reportar |
 | 2026-11-30 | R21b | Plantilla del stack: `[workspace.lints.clippy]` de la plantilla solo prohíbe `unwrap_used`, como este proyecto antes de VER-1.7. No trae `todo` ni `dbg_macro` en deny, aunque RS-2 y ERR-4 los excluyen de producción. Además, clippy no tiene `allow-todo-in-tests`, así que no hay forma de permitir `todo!` solo en los tests desde `clippy.toml`, como `unwrap`. | R21b agregó los dos lints y `allow-dbg-in-tests`; para `todo` decidió el usuario (D16). | sin reportar |
+| 2026-11-30 | R23 | Plantilla del stack: no tiene un ejemplo con dos casos de uso que compartan hojas. En `v1.0.0-rc.4`, el único caso de uso con `Validation` y `Conflict` es `CreateCommunity`; el de iam (`VerifyAccessToken`) no usa ninguna de las dos. Así que no muestra si `Field` es del contexto o de cada contrato, ni qué hace el `fold` de un caso de uso con los campos que no emite. `resource: &'static str` en `Conflict` tampoco tiene un segundo productor que obligue a cerrarlo. | R22b resolvió iam con un `Field` del contexto y brazos 500 para los campos que cada caso de uso no emite. R23 lo inventarió como ERR-2.13, junto con `resource`, y lo deja para P3. | sin reportar |
+| 2026-11-30 | R23 | VER-1: ningún test de `tools/architecture` exige la forma de RS-3 (puertos que devuelven `BoxFuture`, con un único lifetime para `self`, los argumentos prestados y el future). Lo propuso el revisor de R23. | Hoy lo garantizan la revisión y el compilador, que también aceptaría lifetimes distintos. | sin reportar |
 
 ### Propuestas para reportar
 
@@ -262,3 +262,5 @@ La descripción de cada fricción está en la tabla de arriba; aquí, lo que se 
 14. **La comparación fuera de `tools/architecture` (S4).** Comparar también los crates de la plantilla que el proyecto copió (`kernel`, `edge/http`, `infrastructure/*`) y listar sus cambios entre versiones.
 15. **Baterías y dobles sin test (R20b).** Un test de `tools/architecture` que exija que cada puerto de `ports/outbound` tenga su batería en `testing/contracts/`, que cada doble la invoque y que el doble de un puerto falible tenga `failing()`.
 16. **Lints de `todo` y `dbg_macro` en la plantilla (R21b).** Que el `Cargo.toml` de la plantilla traiga `todo = "deny"` y `dbg_macro = "deny"`, y su `clippy.toml`, `allow-dbg-in-tests = true`; y que la guía diga que `todo!` queda en deny también en los tests, porque clippy no trae `allow-todo-in-tests`.
+17. **Dos casos de uso que comparten hojas (R23).** Que la plantilla traiga un contexto con dos casos de uso que produzcan `Validation` y `Conflict`/`NotFound`, y que muestre la forma: un `Field` por contrato (o el subconjunto que emite cada caso de uso) y `resource` como enum cerrado. Sin ese ejemplo, el `fold` de cada caso de uso termina con brazos 500 para variantes que su caso de uso no produce (ERR-2.13).
+18. **Forma de los puertos async (R23).** Un test `rs_3_ports_return_box_future_with_a_single_lifetime` que recorra los métodos de `application/ports/{inbound,outbound}` y exija `BoxFuture` y, si hay argumentos prestados, un único lifetime en `&'a self`, en cada `&'a T` y en `BoxFuture<'a, …>`, con las capacidades del kernel (`IdGenerator`, `Clock`, `FaultReporter`) exentas.
