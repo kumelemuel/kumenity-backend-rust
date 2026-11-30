@@ -12,10 +12,10 @@ use shared::Fault;
 /// Tree B (ERR-1): generic 500 (D7), without exposing the `Fault` detail to
 /// the client. Used by every `fold` and by the auth middleware of `app`.
 pub fn unexpected(fault: &Fault) -> Response {
-    // INTERIM until R26 (ERR-4.7): there is no `FaultReporter` wired yet. So
-    // that the 500 is not silent (ERR-1.4), the detail goes to stderr, where
-    // errors are recorded today. R26/R30 replace it with
-    // `unexpected(fault, reporter)` and `StderrFaultReporterAdapter`.
+    // INTERIM until R30 (ERR-4.7): the contexts do not receive the
+    // `FaultReporter` yet (since R26 it is wired only in `app`). So that the
+    // 500 is not silent (ERR-1.4), the detail goes to stderr. R30 replaces it
+    // with `edge_http::unexpected(fault, reporter)`.
     eprintln!("iam: unexpected fault: {}", fault.detail());
 
     let body = ApiErrorHttpResponse {

@@ -32,12 +32,11 @@ impl Server {
                 auth_middleware,
             ));
 
-        let app = Router::new()
-            .merge(public)
-            .merge(protected)
-            .layer(TraceLayer::new_for_http());
+        let app = Router::new().merge(public).merge(protected);
 
-        catch_panics(app, container.fault_reporter.clone())
+        // `CatchPanicLayer` goes inside `TraceLayer`, so the trace records
+        // the 500 of a panic.
+        catch_panics(app, container.fault_reporter.clone()).layer(TraceLayer::new_for_http())
     }
 }
 

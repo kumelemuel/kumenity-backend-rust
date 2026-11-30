@@ -13,7 +13,6 @@ async fn main() {
         // `Display` of a `Fault` is opaque on purpose (ERR-4): the reporter
         // is what shows the cause to the operator (ERR-4.12).
         StderrFaultReporterAdapter.report(&fault);
-        eprintln!("Startup error: {fault}");
         std::process::exit(1);
     });
 
