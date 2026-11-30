@@ -5,7 +5,7 @@ use jsonwebtoken::{
     Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode, errors::ErrorKind,
 };
 use serde::{Deserialize, Serialize};
-use shared::Fault;
+use shared::{BoxFuture, Fault};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// `AccessTokenService` with JWTs signed with HS256: `sub` is the account id
@@ -41,23 +41,25 @@ struct Claims {
 }
 
 impl AccessTokenService for JwtAccessTokenAdapter {
-    fn issue(&self, account_id: &str) -> Result<String, Fault> {
-        let exp = SystemTime::now()
-            .checked_add(Duration::from_secs(self.ttl_seconds))
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .ok_or_else(|| Fault::new("jwt: unable to calculate expiration time"))?;
+    fn issue<'a>(&'a self, account_id: &'a str) -> BoxFuture<'a, Result<String, Fault>> {
+        Box::pin(async move {
+            let exp = SystemTime::now()
+                .checked_add(Duration::from_secs(self.ttl_seconds))
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .ok_or_else(|| Fault::new("jwt: unable to calculate expiration time"))?;
 
-        let claims = Claims {
-            sub: account_id.to_string(),
-            exp,
-        };
+            let claims = Claims {
+                sub: account_id.to_string(),
+                exp,
+            };
 
-        Ok(encode(
-            &Header::new(Algorithm::HS256),
-            &claims,
-            &self.encoding_key,
-        )?)
+            Ok(encode(
+                &Header::new(Algorithm::HS256),
+                &claims,
+                &self.encoding_key,
+            )?)
+        })
     }
 
     /// A token `decode` rejects is `Invalid` (ERR-3.1): malformed, with
@@ -66,14 +68,16 @@ impl AccessTokenService for JwtAccessTokenAdapter {
     ///
     /// Any other error is about the key or the validation, not the token: a
     /// `Fault`, so a misconfiguration is a 500 and not a 401 for everyone.
-    fn verify(&self, token: &str) -> Result<AccessTokenVerdict, Fault> {
-        match decode::<Claims>(token, &self.decoding_key, &self.validation) {
-            Ok(data) => Ok(AccessTokenVerdict::Valid {
-                account_id: data.claims.sub,
-            }),
-            Err(error) if is_about_the_token(error.kind()) => Ok(AccessTokenVerdict::Invalid),
-            Err(error) => Err(error.into()),
-        }
+    fn verify<'a>(&'a self, token: &'a str) -> BoxFuture<'a, Result<AccessTokenVerdict, Fault>> {
+        Box::pin(async move {
+            match decode::<Claims>(token, &self.decoding_key, &self.validation) {
+                Ok(data) => Ok(AccessTokenVerdict::Valid {
+                    account_id: data.claims.sub,
+                }),
+                Err(error) if is_about_the_token(error.kind()) => Ok(AccessTokenVerdict::Invalid),
+                Err(error) => Err(error.into()),
+            }
+        })
     }
 }
 
@@ -121,7 +125,7 @@ mod tests {
     fn issue_is_a_fault_when_the_expiry_overflows_the_clock() {
         let service = JwtAccessTokenAdapter::new(SECRET.into(), u64::MAX);
 
-        let result = service.issue("alice");
+        let result = block_on(service.issue("alice"));
 
         assert!(result.is_err(), "{result:?}");
     }
@@ -129,10 +133,10 @@ mod tests {
     #[test]
     fn a_misconfigured_validation_is_a_fault_not_an_invalid_verdict() {
         let mut service = JwtAccessTokenAdapter::new(SECRET.into(), 3600);
-        let token = service.issue("alice").expect("issue");
+        let token = block_on(service.issue("alice")).expect("issue");
         service.validation.algorithms.clear();
 
-        let result = service.verify(&token);
+        let result = block_on(service.verify(&token));
 
         assert!(result.is_err(), "{result:?}");
     }

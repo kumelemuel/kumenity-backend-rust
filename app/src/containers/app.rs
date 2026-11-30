@@ -19,7 +19,7 @@ impl AppContainer {
             config.jwt.expiration_time,
         ));
 
-        let iam = IamContainer::initialize(access_tokens)?;
+        let iam = IamContainer::initialize(access_tokens).await?;
         let communities = CommunitiesContainer::initialize();
 
         Ok(AppContainer { iam, communities })

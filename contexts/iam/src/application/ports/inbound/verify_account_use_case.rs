@@ -1,11 +1,11 @@
 use crate::application::commands::verify_account::{
     VerifyAccountCommand, VerifyAccountError, VerifyAccountResponse,
 };
-use shared::Failure;
+use shared::{BoxFuture, Failure};
 
 pub trait VerifyAccountUseCase: Send + Sync {
     fn execute(
         &self,
         command: VerifyAccountCommand,
-    ) -> Result<VerifyAccountResponse, Failure<VerifyAccountError>>;
+    ) -> BoxFuture<'_, Result<VerifyAccountResponse, Failure<VerifyAccountError>>>;
 }

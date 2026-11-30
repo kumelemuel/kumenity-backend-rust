@@ -3,18 +3,20 @@ use crate::{
     domain::model::account::code_validation::CodeValidation,
 };
 use rand::Rng;
-use shared::Fault;
+use shared::{BoxFuture, Fault};
 
 /// `VerificationCodeService` with `rand`: a six-digit code drawn uniformly
 /// from the thread's generator, seeded by the operating system.
 pub struct RandVerificationCodeAdapter;
 
 impl VerificationCodeService for RandVerificationCodeAdapter {
-    fn generate(&self) -> Result<CodeValidation, Fault> {
-        let code = rand::thread_rng().gen_range(100_000..=999_999);
-        // The range is the one `CodeValidation` accepts.
-        Ok(CodeValidation::new(code)
-            .expect("invariante: un código de 100000 a 999999 es un CodeValidation"))
+    fn generate(&self) -> BoxFuture<'_, Result<CodeValidation, Fault>> {
+        Box::pin(async move {
+            let code = rand::thread_rng().gen_range(100_000..=999_999);
+            // The range is the one `CodeValidation` accepts.
+            Ok(CodeValidation::new(code)
+                .expect("invariante: un código de 100000 a 999999 es un CodeValidation"))
+        })
     }
 }
 
@@ -34,8 +36,7 @@ mod tests {
     fn draws_different_codes() {
         let codes: std::collections::HashSet<CodeValidation> = (0..20)
             .map(|_| {
-                RandVerificationCodeAdapter
-                    .generate()
+                block_on(RandVerificationCodeAdapter.generate())
                     .expect("el adaptador sano no falla")
             })
             .collect();

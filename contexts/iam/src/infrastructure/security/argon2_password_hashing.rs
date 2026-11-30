@@ -7,7 +7,7 @@ use argon2::{
     password_hash::{self, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
 };
 use rand::rngs::OsRng;
-use shared::Fault;
+use shared::{BoxFuture, Fault};
 
 /// `PasswordHashingService` with Argon2 (default parameters, random salt).
 ///
@@ -33,37 +33,45 @@ impl Argon2PasswordHashingAdapter {
 }
 
 impl PasswordHashingService for Argon2PasswordHashingAdapter {
-    fn hash(&self, raw_password: &str) -> Result<HashedPassword, Fault> {
-        let salt = SaltString::generate(&mut OsRng);
+    fn hash<'a>(&'a self, raw_password: &'a str) -> BoxFuture<'a, Result<HashedPassword, Fault>> {
+        Box::pin(async move {
+            let salt = SaltString::generate(&mut OsRng);
 
-        let phc = self
-            .argon2
-            .hash_password(raw_password.as_bytes(), &salt)
-            .map_err(|e| fault("hashing failed", e))?
-            .to_string();
-        // A PHC string from Argon2 carries the algorithm, the parameters, the
-        // salt and the output: always longer than `HashedPassword` asks.
-        Ok(HashedPassword::new(phc)
-            .expect("invariante: un hash PHC de Argon2 es un HashedPassword"))
+            let phc = self
+                .argon2
+                .hash_password(raw_password.as_bytes(), &salt)
+                .map_err(|e| fault("hashing failed", e))?
+                .to_string();
+            // A PHC string from Argon2 carries the algorithm, the parameters, the
+            // salt and the output: always longer than `HashedPassword` asks.
+            Ok(HashedPassword::new(phc)
+                .expect("invariante: un hash PHC de Argon2 es un HashedPassword"))
+        })
     }
 
-    fn verify(&self, password: &str, hashed_password: &str) -> Result<bool, Fault> {
-        let parsed_hash = PasswordHash::new(hashed_password)
-            .map_err(|e| fault("stored hash is unreadable", e))?;
-        // `verify_password` answers `Error::Password` also when the salt or
-        // the output is missing: that is corrupt data, not a wrong password.
-        if parsed_hash.salt.is_none() || parsed_hash.hash.is_none() {
-            return Err(Fault::new("argon2: stored hash is incomplete"));
-        }
+    fn verify<'a>(
+        &'a self,
+        password: &'a str,
+        hashed_password: &'a HashedPassword,
+    ) -> BoxFuture<'a, Result<bool, Fault>> {
+        Box::pin(async move {
+            let parsed_hash = PasswordHash::new(hashed_password.value())
+                .map_err(|e| fault("stored hash is unreadable", e))?;
+            // `verify_password` answers `Error::Password` also when the salt or
+            // the output is missing: that is corrupt data, not a wrong password.
+            if parsed_hash.salt.is_none() || parsed_hash.hash.is_none() {
+                return Err(Fault::new("argon2: stored hash is incomplete"));
+            }
 
-        match self
-            .argon2
-            .verify_password(password.as_bytes(), &parsed_hash)
-        {
-            Ok(()) => Ok(true),
-            Err(password_hash::Error::Password) => Ok(false),
-            Err(other) => Err(fault("verification failed", other)),
-        }
+            match self
+                .argon2
+                .verify_password(password.as_bytes(), &parsed_hash)
+            {
+                Ok(()) => Ok(true),
+                Err(password_hash::Error::Password) => Ok(false),
+                Err(other) => Err(fault("verification failed", other)),
+            }
+        })
     }
 }
 

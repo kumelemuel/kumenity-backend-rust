@@ -6,13 +6,9 @@
 //! así que la batería no lo afirma (como `HashedPassword` en la de
 //! `PasswordHashingService`, TDD-2.7).
 //!
-//! Nace con la forma async de la receta "Puerto todavía síncrono" (§5.1 de
+//! Nació con la forma async de la receta "Puerto todavía síncrono" (§5.1 de
 //! `docs/harness-adoption.md`): los casos son `async fn` y la macro recibe
-//! `run`. Llaman al puerto sin `.await` hasta R23, que lo pasa a `BoxFuture`.
-#![expect(
-    clippy::unused_async,
-    reason = "puerto todavía síncrono: se quita en su rebanada de asincronía"
-)]
+//! `run`. Desde R23 el puerto devuelve `BoxFuture` y lo esperan con `.await`.
 
 use crate::application::ports::outbound::verification_code_service::VerificationCodeService;
 
@@ -23,15 +19,15 @@ pub async fn healthy_adapter_answers_a_code<S: VerificationCodeService>(
 ) {
     let service = new_service();
 
-    let result = service.generate();
+    let result = service.generate().await;
 
     assert!(result.is_ok(), "{result:?}");
 }
 
 /// Genera un `#[test]` por caso del contrato para un adaptador.
 ///
-/// `run`: ejecuta el future de cada caso (`block_on` mientras el puerto sea
-/// síncrono).
+/// `run`: ejecuta el future de cada caso (`block_on` para el doble y el
+/// adaptador de `rand`, que responden sin E/S).
 #[macro_export]
 macro_rules! verification_code_service_contract {
     (new_service: $new_service:expr, run: $run:expr $(,)?) => {

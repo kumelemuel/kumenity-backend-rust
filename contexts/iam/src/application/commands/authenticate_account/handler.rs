@@ -15,7 +15,7 @@ use crate::{
         model::account::{hashed_password::HashedPassword, username::Username},
     },
 };
-use shared::Failure;
+use shared::{BoxFuture, Failure};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): loads the account, checks the password, asks the
@@ -50,41 +50,49 @@ impl AuthenticateAccountUseCase for AuthenticateAccountHandler {
     fn execute(
         &self,
         cmd: AuthenticateAccountCommand,
-    ) -> Result<AuthenticateAccountResponse, Failure<AuthenticateAccountError>> {
-        // Looked up normalized, as the registration stores it (D10). A
-        // malformed username cannot belong to any account: it takes the same
-        // path as an unknown one. `?` propagates every `Fault` as tree B.
-        let found = match Username::new(cmd.username) {
-            Ok(username) => self.account_repository.find_by_username(username.value())?,
-            Err(UsernameError::Invalid) => None,
-        };
-        let Some(account) = found else {
-            // Pay the same hashing cost as a wrong password, so the response
-            // time does not reveal whether the username exists. Only the
-            // outcome is discarded (`black_box` keeps the optimizer from
-            // dropping the call); a `Fault` propagates like the real one.
-            std::hint::black_box(
-                self.password_hasher
-                    .verify(cmd.password.as_str(), self.decoy_hash.value())?,
-            );
-            return Err(Failure::expected(LoginFailed));
-        };
+    ) -> BoxFuture<'_, Result<AuthenticateAccountResponse, Failure<AuthenticateAccountError>>> {
+        Box::pin(async move {
+            // Looked up normalized, as the registration stores it (D10). A
+            // malformed username cannot belong to any account: it takes the same
+            // path as an unknown one. `?` propagates every `Fault` as tree B.
+            let found = match Username::new(cmd.username) {
+                Ok(username) => {
+                    self.account_repository
+                        .find_by_username(username.value())
+                        .await?
+                }
+                Err(UsernameError::Invalid) => None,
+            };
+            let Some(account) = found else {
+                // Pay the same hashing cost as a wrong password, so the response
+                // time does not reveal whether the username exists. Only the
+                // outcome is discarded (`black_box` keeps the optimizer from
+                // dropping the call); a `Fault` propagates like the real one.
+                std::hint::black_box(
+                    self.password_hasher
+                        .verify(cmd.password.as_str(), &self.decoy_hash)
+                        .await?,
+                );
+                return Err(Failure::expected(LoginFailed));
+            };
 
-        if !self
-            .password_hasher
-            .verify(cmd.password.as_str(), account.password().value())?
-        {
-            return Err(Failure::expected(LoginFailed));
-        }
+            if !self
+                .password_hasher
+                .verify(cmd.password.as_str(), account.password())
+                .await?
+            {
+                return Err(Failure::expected(LoginFailed));
+            }
 
-        // Domain error → flat leaf of the contract (ERR-2).
-        account
-            .authenticate()
-            .map_err(|AccountCannotAuthenticate| Failure::expected(CannotAuthenticate))?;
+            // Domain error → flat leaf of the contract (ERR-2).
+            account
+                .authenticate()
+                .map_err(|AccountCannotAuthenticate| Failure::expected(CannotAuthenticate))?;
 
-        let token = self.access_tokens.issue(account.id().as_str())?;
+            let token = self.access_tokens.issue(account.id().as_str()).await?;
 
-        Ok(AuthenticateAccountResponse { token })
+            Ok(AuthenticateAccountResponse { token })
+        })
     }
 }
 
@@ -101,6 +109,7 @@ mod tests {
             testing::{
                 AccessTokenOperation, FakeAccessTokenAdapter, FakeAccountAdapter,
                 FixedPasswordHashingAdapter, PasswordHashingOperation, SpyPasswordHashingAdapter,
+                block_on,
             },
         },
         domain::model::account::{
@@ -112,8 +121,7 @@ mod tests {
     const PASSWORD: &str = "dummy-password";
 
     fn hash_of(password: &str) -> HashedPassword {
-        FixedPasswordHashingAdapter::new()
-            .hash(password)
+        block_on(FixedPasswordHashingAdapter::new().hash(password))
             .expect("invariante: el doble sano no falla")
     }
 
@@ -147,7 +155,7 @@ mod tests {
             decoy_hash.clone(),
         );
 
-        let _ = use_case.execute(command("ghost", "any_password"));
+        let _ = block_on(use_case.execute(command("ghost", "any_password")));
 
         assert_eq!(
             hasher.verify_calls(),
@@ -166,7 +174,7 @@ mod tests {
             hash_of("any_password"),
         );
 
-        let result = use_case.execute(command("ghost", "any_password"));
+        let result = block_on(use_case.execute(command("ghost", "any_password")));
 
         assert!(
             matches!(
@@ -194,7 +202,7 @@ mod tests {
             decoy_hash.clone(),
         );
 
-        let _ = use_case.execute(command("a b", PASSWORD));
+        let _ = block_on(use_case.execute(command("a b", PASSWORD)));
 
         assert_eq!(
             hasher.verify_calls(),
@@ -216,7 +224,7 @@ mod tests {
             hash_of(PASSWORD),
         );
 
-        let result = use_case.execute(command("a b", PASSWORD));
+        let result = block_on(use_case.execute(command("a b", PASSWORD)));
 
         assert!(
             matches!(
@@ -241,7 +249,7 @@ mod tests {
             hash_of("decoy"),
         );
 
-        let result = use_case.execute(command("  dummy  ", PASSWORD));
+        let result = block_on(use_case.execute(command("  dummy  ", PASSWORD)));
 
         assert!(result.is_ok(), "{result:?}");
     }
@@ -255,7 +263,7 @@ mod tests {
             hash_of("decoy"),
         );
 
-        let result = use_case.execute(command("dummy", PASSWORD));
+        let result = block_on(use_case.execute(command("dummy", PASSWORD)));
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
     }
@@ -273,7 +281,7 @@ mod tests {
             hash_of("decoy"),
         );
 
-        let result = use_case.execute(command("dummy", PASSWORD));
+        let result = block_on(use_case.execute(command("dummy", PASSWORD)));
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
     }
@@ -289,7 +297,7 @@ mod tests {
             hash_of("decoy"),
         );
 
-        let result = use_case.execute(command("ghost", PASSWORD));
+        let result = block_on(use_case.execute(command("ghost", PASSWORD)));
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
     }
@@ -305,7 +313,7 @@ mod tests {
             hash_of("decoy"),
         );
 
-        let result = use_case.execute(command("dummy", PASSWORD));
+        let result = block_on(use_case.execute(command("dummy", PASSWORD)));
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
     }
@@ -321,7 +329,7 @@ mod tests {
             hash_of("decoy"),
         );
 
-        let result = use_case.execute(command("dummy", "wrong_password"));
+        let result = block_on(use_case.execute(command("dummy", "wrong_password")));
 
         assert!(
             matches!(
@@ -348,7 +356,7 @@ mod tests {
             hash_of("decoy"),
         );
 
-        let result = use_case.execute(command("dummy", "wrong_password"));
+        let result = block_on(use_case.execute(command("dummy", "wrong_password")));
 
         assert!(
             matches!(
@@ -372,7 +380,7 @@ mod tests {
             hash_of("decoy"),
         );
 
-        let result = use_case.execute(command("dummy", PASSWORD));
+        let result = block_on(use_case.execute(command("dummy", PASSWORD)));
 
         assert!(
             matches!(
@@ -397,11 +405,11 @@ mod tests {
             hash_of("decoy"),
         );
 
-        let result = use_case.execute(command("dummy", PASSWORD));
+        let result = block_on(use_case.execute(command("dummy", PASSWORD)));
 
         let token = result.expect("Expected token").token;
         assert_eq!(
-            tokens.verify(&token).unwrap(),
+            block_on(tokens.verify(&token)).unwrap(),
             AccessTokenVerdict::Valid { account_id }
         );
     }

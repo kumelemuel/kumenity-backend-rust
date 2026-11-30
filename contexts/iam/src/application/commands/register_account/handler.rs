@@ -22,7 +22,7 @@ use crate::{
         model::account::{Account, account_factory::AccountFactory, account_id::AccountId},
     },
 };
-use shared::{Failure, IdGenerator};
+use shared::{BoxFuture, Failure, IdGenerator};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): asks the factory for a draft, checks for conflicts
@@ -58,55 +58,59 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
     fn execute(
         &self,
         cmd: RegisterAccountCommand,
-    ) -> Result<RegisterAccountResponse, Failure<RegisterAccountError>> {
-        // Domain errors → flat leaf of the contract, by variant (ERR-2). The
-        // draft comes first: password, then format, then conflict.
-        let draft =
-            AccountFactory::draft(cmd.username, cmd.email, &cmd.password).map_err(|error| {
-                let field = match error {
-                    AccountCreationError::Password(PasswordPolicyError::TooShort) => {
-                        Field::Password(PasswordRejection::TooShort)
-                    }
-                    AccountCreationError::Username(UsernameError::Invalid) => Field::Username,
-                    AccountCreationError::Email(EmailError::Invalid) => Field::Email,
-                };
-                Failure::expected(Validation { field })
-            })?;
+    ) -> BoxFuture<'_, Result<RegisterAccountResponse, Failure<RegisterAccountError>>> {
+        Box::pin(async move {
+            // Domain errors → flat leaf of the contract, by variant (ERR-2). The
+            // draft comes first: password, then format, then conflict.
+            let draft =
+                AccountFactory::draft(cmd.username, cmd.email, &cmd.password).map_err(|error| {
+                    let field = match error {
+                        AccountCreationError::Password(PasswordPolicyError::TooShort) => {
+                            Field::Password(PasswordRejection::TooShort)
+                        }
+                        AccountCreationError::Username(UsernameError::Invalid) => Field::Username,
+                        AccountCreationError::Email(EmailError::Invalid) => Field::Email,
+                    };
+                    Failure::expected(Validation { field })
+                })?;
 
-        // Uniqueness is looked up with the normalized values of the draft,
-        // the same ones the account is saved with (HEX-7.1). `find_*` answers
-        // an Option; this use case decides that existing is a conflict
-        // (ERR-1). `?` propagates the `Fault` as tree B.
-        if self
-            .account_repository
-            .find_by_email(draft.email().value())?
-            .is_some()
-        {
-            return Err(Failure::expected(Conflict { resource: "email" }));
-        }
+            // Uniqueness is looked up with the normalized values of the draft,
+            // the same ones the account is saved with (HEX-7.1). `find_*` answers
+            // an Option; this use case decides that existing is a conflict
+            // (ERR-1). `?` propagates the `Fault` as tree B.
+            if self
+                .account_repository
+                .find_by_email(draft.email().value())
+                .await?
+                .is_some()
+            {
+                return Err(Failure::expected(Conflict { resource: "email" }));
+            }
 
-        if self
-            .account_repository
-            .find_by_username(draft.username().value())?
-            .is_some()
-        {
-            return Err(Failure::expected(Conflict {
-                resource: "username",
-            }));
-        }
+            if self
+                .account_repository
+                .find_by_username(draft.username().value())
+                .await?
+                .is_some()
+            {
+                return Err(Failure::expected(Conflict {
+                    resource: "username",
+                }));
+            }
 
-        let hashed_password = self.password_hasher.hash(&cmd.password)?;
+            let hashed_password = self.password_hasher.hash(&cmd.password).await?;
 
-        let id = AccountId::new(self.id_generator.next_id());
-        let code = self.verification_codes.generate()?;
-        let account = Account::create(id, draft, hashed_password, code);
+            let id = AccountId::new(self.id_generator.next_id());
+            let code = self.verification_codes.generate().await?;
+            let account = Account::create(id, draft, hashed_password, code);
 
-        self.account_repository.save(&account)?;
+            self.account_repository.save(&account).await?;
 
-        Ok(RegisterAccountResponse {
-            id: account.id().as_str().to_owned(),
-            username: account.username().value().to_owned(),
-            email: account.email().value().to_owned(),
+            Ok(RegisterAccountResponse {
+                id: account.id().as_str().to_owned(),
+                username: account.username().value().to_owned(),
+                email: account.email().value().to_owned(),
+            })
         })
     }
 }
@@ -118,6 +122,7 @@ mod tests {
         application::testing::{
             AccountOperation, FakeAccountAdapter, FixedIdGeneratorAdapter,
             FixedPasswordHashingAdapter, FixedVerificationCodeAdapter, PasswordHashingOperation,
+            block_on,
         },
         domain::model::account::{
             account_status::AccountStatus, code_validation::CodeValidation,
@@ -159,13 +164,15 @@ mod tests {
     }
 
     fn register_with(repo: Arc<FakeAccountAdapter>, input: RegisterAccountCommand) -> Outcome {
-        RegisterAccountHandler::new(
-            repo,
-            Arc::new(FixedPasswordHashingAdapter::new()),
-            Arc::new(FixedIdGeneratorAdapter(ID)),
-            Arc::new(FixedVerificationCodeAdapter::new(CODE)),
+        block_on(
+            RegisterAccountHandler::new(
+                repo,
+                Arc::new(FixedPasswordHashingAdapter::new()),
+                Arc::new(FixedIdGeneratorAdapter(ID)),
+                Arc::new(FixedVerificationCodeAdapter::new(CODE)),
+            )
+            .execute(input),
         )
-        .execute(input)
     }
 
     #[test]
@@ -182,8 +189,7 @@ mod tests {
         let response = register_with(repo.clone(), valid_input()).expect("registro válido");
 
         assert_eq!(response.id, ID);
-        let saved = repo
-            .find_by_email("john@example.com")
+        let saved = block_on(repo.find_by_email("john@example.com"))
             .expect("invariante: el Fake vacío no falla")
             .expect("la cuenta quedó guardada");
         assert_eq!(saved.id().as_str(), ID);
@@ -195,8 +201,7 @@ mod tests {
 
         register_with(repo.clone(), valid_input()).expect("registro válido");
 
-        let saved = repo
-            .find_by_email("john@example.com")
+        let saved = block_on(repo.find_by_email("john@example.com"))
             .expect("invariante: el Fake vacío no falla")
             .expect("la cuenta quedó guardada");
         assert_eq!(
@@ -218,11 +223,11 @@ mod tests {
             Arc::new(FixedVerificationCodeAdapter::failing()),
         );
 
-        let result = use_case.execute(valid_input());
+        let result = block_on(use_case.execute(valid_input()));
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
         assert!(
-            repo.find_by_email("john@example.com")
+            block_on(repo.find_by_email("john@example.com"))
                 .expect("invariante: el Fake vacío no falla")
                 .is_none(),
             "no account is saved without its code"
@@ -463,7 +468,7 @@ mod tests {
             Arc::new(FixedVerificationCodeAdapter::new(CODE)),
         );
 
-        let result = use_case.execute(valid_input());
+        let result = block_on(use_case.execute(valid_input()));
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
     }
@@ -481,7 +486,7 @@ mod tests {
             Arc::new(FixedVerificationCodeAdapter::new(CODE)),
         );
 
-        let result = use_case.execute(with("john_doe", "john@example.com", "1234567"));
+        let result = block_on(use_case.execute(with("john_doe", "john@example.com", "1234567")));
 
         assert!(
             matches!(

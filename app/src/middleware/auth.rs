@@ -29,9 +29,12 @@ pub async fn auth_middleware(
         return StatusCode::UNAUTHORIZED.into_response();
     };
 
-    match verify_access_token.execute(VerifyAccessTokenQuery {
-        token: raw_token.to_string(),
-    }) {
+    match verify_access_token
+        .execute(VerifyAccessTokenQuery {
+            token: raw_token.to_string(),
+        })
+        .await
+    {
         Ok(response) => {
             request.extensions_mut().insert(VerifiedIdentity {
                 account_id: response.account_id,
@@ -53,7 +56,8 @@ mod tests {
     use axum::{Router, body::Body, middleware, routing::get};
     use http_body_util::BodyExt;
     use iam::application::queries::verify_access_token::VerifyAccessTokenResponse;
-    use shared::Fault;
+    use shared::{BoxFuture, Fault};
+    use std::future::ready;
     use tower::ServiceExt;
 
     /// Body of D7: all the client sees of a `Fault`.
@@ -66,8 +70,11 @@ mod tests {
         fn execute(
             &self,
             _query: VerifyAccessTokenQuery,
-        ) -> Result<VerifyAccessTokenResponse, Failure<VerifyAccessTokenError>> {
-            Err(Failure::Unexpected(Fault::new("jwt: misconfigured key")))
+        ) -> BoxFuture<'_, Result<VerifyAccessTokenResponse, Failure<VerifyAccessTokenError>>>
+        {
+            Box::pin(ready(Err(Failure::Unexpected(Fault::new(
+                "jwt: misconfigured key",
+            )))))
         }
     }
 

@@ -28,7 +28,7 @@ pub async fn verify(
     Json(request): Json<VerifyRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
-    match use_case.execute(VerifyAccountCommand::from(request)) {
+    match use_case.execute(VerifyAccountCommand::from(request)).await {
         // Today's body for a success: `null`. The response is not
         // serialized (D11).
         Ok(VerifyAccountResponse) => (StatusCode::OK, Json(())).into_response(),
@@ -93,7 +93,12 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::http::testing::{D7_BODY, body_of, ready};
+    use crate::{
+        application::testing::block_on,
+        infrastructure::http::testing::{D7_BODY, body_of},
+    };
+    use shared::BoxFuture;
+    use std::future::ready;
 
     /// Always answers the same outcome.
     struct StubVerifyAccountUseCase(
@@ -104,8 +109,8 @@ mod tests {
         fn execute(
             &self,
             _command: VerifyAccountCommand,
-        ) -> Result<VerifyAccountResponse, Failure<VerifyAccountError>> {
-            (self.0)()
+        ) -> BoxFuture<'_, Result<VerifyAccountResponse, Failure<VerifyAccountError>>> {
+            Box::pin(ready((self.0)()))
         }
     }
 
@@ -117,7 +122,7 @@ mod tests {
             email: "ana@example.com".to_string(),
             validation_code: 123_456,
         };
-        ready(verify(State(use_case), Json(request)))
+        block_on(verify(State(use_case), Json(request)))
     }
 
     fn assert_body(response: Response, status: StatusCode, code: &str, message: &str) {

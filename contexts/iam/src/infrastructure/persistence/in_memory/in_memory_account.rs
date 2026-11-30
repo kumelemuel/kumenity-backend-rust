@@ -2,7 +2,7 @@ use crate::{
     application::ports::outbound::account_repository::AccountRepository,
     domain::model::account::{Account, account_id::AccountId},
 };
-use shared::Fault;
+use shared::{BoxFuture, Fault};
 use std::{
     collections::HashMap,
     sync::{Mutex, MutexGuard},
@@ -31,25 +31,37 @@ impl InMemoryAccountAdapter {
 }
 
 impl AccountRepository for InMemoryAccountAdapter {
-    fn find_by_username(&self, username: &str) -> Result<Option<Account>, Fault> {
-        Ok(self
-            .store()
-            .values()
-            .find(|account| account.username().value() == username)
-            .cloned())
+    fn find_by_username<'a>(
+        &'a self,
+        username: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Account>, Fault>> {
+        Box::pin(async move {
+            Ok(self
+                .store()
+                .values()
+                .find(|account| account.username().value() == username)
+                .cloned())
+        })
     }
 
-    fn find_by_email(&self, email: &str) -> Result<Option<Account>, Fault> {
-        Ok(self
-            .store()
-            .values()
-            .find(|account| account.email().value() == email)
-            .cloned())
+    fn find_by_email<'a>(
+        &'a self,
+        email: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Account>, Fault>> {
+        Box::pin(async move {
+            Ok(self
+                .store()
+                .values()
+                .find(|account| account.email().value() == email)
+                .cloned())
+        })
     }
 
-    fn save(&self, account: &Account) -> Result<(), Fault> {
-        self.store().insert(account.id().clone(), account.clone());
-        Ok(())
+    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
+        Box::pin(async move {
+            self.store().insert(account.id().clone(), account.clone());
+            Ok(())
+        })
     }
 }
 

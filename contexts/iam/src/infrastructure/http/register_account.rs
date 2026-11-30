@@ -28,7 +28,10 @@ pub async fn register(
     Json(request): Json<SignUpRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
-    match use_case.execute(RegisterAccountCommand::from(request)) {
+    match use_case
+        .execute(RegisterAccountCommand::from(request))
+        .await
+    {
         Ok(result) => (StatusCode::CREATED, Json(SignedUpResponse::from(result))).into_response(),
         Err(Failure::Expected(error)) => match error {
             RegisterAccountError::Validation(leaf) => validation(leaf),
@@ -93,9 +96,11 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 mod tests {
     use super::*;
     use crate::{
-        application::commands::register_account::RegisterAccountResponse,
-        infrastructure::http::testing::{D7_BODY, body_of, ready},
+        application::{commands::register_account::RegisterAccountResponse, testing::block_on},
+        infrastructure::http::testing::{D7_BODY, body_of},
     };
+    use shared::BoxFuture;
+    use std::future::ready;
 
     /// Always answers the same outcome.
     struct StubRegisterAccountUseCase(fn() -> Failure<RegisterAccountError>);
@@ -104,8 +109,8 @@ mod tests {
         fn execute(
             &self,
             _command: RegisterAccountCommand,
-        ) -> Result<RegisterAccountResponse, Failure<RegisterAccountError>> {
-            Err((self.0)())
+        ) -> BoxFuture<'_, Result<RegisterAccountResponse, Failure<RegisterAccountError>>> {
+            Box::pin(ready(Err((self.0)())))
         }
     }
 
@@ -117,7 +122,7 @@ mod tests {
             email: "ana@example.com".to_string(),
             password: "s3cret-password".to_string(),
         };
-        ready(register(State(use_case), Json(request)))
+        block_on(register(State(use_case), Json(request)))
     }
 
     #[test]

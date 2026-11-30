@@ -44,7 +44,26 @@ use iam::{
     },
 };
 use shared::{Failure, IdGenerator};
-use std::sync::Arc;
+use std::{
+    future::Future,
+    pin::pin,
+    sync::Arc,
+    task::{Context, Poll, Waker},
+};
+
+/// Runs a future without an external runtime, like
+/// `iam::application::testing::block_on` (out of reach here without the
+/// `testing` feature). The adapters answer without real I/O.
+fn block_on<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
+    let mut context = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+        std::thread::yield_now();
+    }
+}
 
 const PASSWORD: &str = "s3cret-password";
 
@@ -70,7 +89,7 @@ struct Iam {
 fn iam() -> Iam {
     let repository = Arc::new(InMemoryAccountAdapter::new());
     let hasher = Arc::new(Argon2PasswordHashingAdapter::new());
-    let decoy_hash = hasher.hash("lifecycle-decoy").expect("decoy hash");
+    let decoy_hash = block_on(hasher.hash("lifecycle-decoy")).expect("decoy hash");
     let jwt = Arc::new(JwtAccessTokenAdapter::new("lifecycle-secret".into(), 3600));
     Iam {
         register: RegisterAccountHandler::new(
@@ -94,21 +113,18 @@ fn iam() -> Iam {
 
 impl Iam {
     fn register_ana(&self) -> String {
-        self.register
-            .execute(RegisterAccountCommand {
-                username: "ana".into(),
-                email: "ana@example.com".into(),
-                password: PASSWORD.into(),
-            })
-            .expect("register")
-            .id
+        block_on(self.register.execute(RegisterAccountCommand {
+            username: "ana".into(),
+            email: "ana@example.com".into(),
+            password: PASSWORD.into(),
+        }))
+        .expect("register")
+        .id
     }
 
     /// Reads the verification code that would be sent to the user.
     fn delivered_code(&self, email: &str) -> u32 {
-        match *self
-            .repository
-            .find_by_email(email)
+        match *block_on(self.repository.find_by_email(email))
             .expect("repository answers")
             .expect("account was registered")
             .status()
@@ -119,28 +135,26 @@ impl Iam {
     }
 
     fn verify_with(&self, code: u32) -> Result<VerifyAccountResponse, Failure<VerifyAccountError>> {
-        self.verify.execute(VerifyAccountCommand {
+        block_on(self.verify.execute(VerifyAccountCommand {
             email: "ana@example.com".into(),
             code,
-        })
+        }))
     }
 
     fn sign_in(&self, password: &str) -> Result<String, Failure<AuthenticateAccountError>> {
-        self.authenticate
-            .execute(AuthenticateAccountCommand {
-                username: "ana".into(),
-                password: password.into(),
-            })
-            .map(|r| r.token)
+        block_on(self.authenticate.execute(AuthenticateAccountCommand {
+            username: "ana".into(),
+            password: password.into(),
+        }))
+        .map(|r| r.token)
     }
 
     fn status_of(&self, identify: &str) -> String {
-        self.identify
-            .execute(IdentifyAccountQuery {
-                identify: identify.into(),
-            })
-            .expect("account can be identified")
-            .status
+        block_on(self.identify.execute(IdentifyAccountQuery {
+            identify: identify.into(),
+        }))
+        .expect("account can be identified")
+        .status
     }
 }
 
@@ -155,7 +169,7 @@ fn verified_account_signs_in_with_a_token_whose_subject_is_the_account_id() {
 
     assert_eq!(iam.status_of("ana"), "active");
     assert_eq!(
-        iam.jwt.verify(&token).unwrap(),
+        block_on(iam.jwt.verify(&token)).unwrap(),
         AccessTokenVerdict::Valid { account_id }
     );
 }
@@ -241,9 +255,7 @@ fn password_is_not_stored_in_plain_text() {
     let iam = iam();
     iam.register_ana();
 
-    let account = iam
-        .repository
-        .find_by_email("ana@example.com")
+    let account = block_on(iam.repository.find_by_email("ana@example.com"))
         .unwrap()
         .unwrap();
 
