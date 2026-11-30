@@ -59,7 +59,6 @@ En [`archive.md`](harness-adoption/archive.md#1-resumen): es la foto de la audit
 | ERR-4.7 | ERR-4 Manejador global | app/src/server.rs:24-27 | No hay manejador del árbol B, ni `FaultReporter`, ni `CatchPanicLayer`. Los `todo!`/`expect` cortan la conexión y las fallas técnicas no se registran. | media | `CatchPanicLayer` + `unexpected()` que reporta y devuelve un 500 genérico. | abierto: R5 (29890cb) existe el trait `FaultReporter`; desde R11 (7655856) `unexpected()` vive en `iam/…/infrastructure/http/unexpected.rs` y lo usan los `fold` de iam y el middleware (el mapper, hasta R19), con el `Fault` en stderr como interino; R17 (9614aaa) sacó el de communities a `communities/…/infrastructure/http/unexpected.rs`, que usan el `fold` de create y el mapper; faltan el adaptador, `edge/http` y `CatchPanicLayer` (R26, R30). *(S4)* Con `edge/http` de rc.4, `unexpected(&fault, reporter).with_code(codes::INTERNAL_ERROR)` reemplaza a los dos `unexpected.rs` (R30) |
 | ERR-4.8 | ERR-4 Identidad faltante | contexts/communities/src/infrastructure/http/create_community.rs:27 (hasta R17, `handlers/community_handlers.rs:18`) | `Extension<VerifiedIdentity>` obligatoria: en una ruta sin proteger responde 500, no 401. | baja | `Option<Extension<AuthenticatedAccount>>` → 401. | abierto: R27 |
 | ERR-4.12 | ERR-4 Manejador global | app/src/main.rs:11 | Un `Fault` al arrancar se imprime con `Display`, que es opaco a propósito: el operador solo ve "unexpected failure", no la causa (p. ej. el hash del señuelo). Hallado en P1. | baja | Imprimir `detail()` o pasarlo por el `FaultReporter`. | abierto: R26 |
-| ERR-4.13 | ERR-4 `fold` exhaustivo | contexts/iam/src/infrastructure/http/register_account.rs:39; contexts/communities/src/infrastructure/http/create_community.rs:53, 68 (desde R17) | El borde elige `IAM_PASSWORD_TOO_SHORT` solo porque `field == "password"`: la hoja no lleva el motivo. Si `PasswordPolicyError` gana una variante, el cliente recibe "too short" sin que falle ningún test. Hallado en la revisión de R11. | baja | Un motivo en la hoja o un conjunto cerrado de motivos, junto con Problem Details. *(S4)* La forma de referencia de 1.0.0-rc.3.2: `Validation { field: Field }` con un `enum Field` cerrado por contexto, y un campo con varios motivos lleva el motivo en su variante (`Field::Owner(OwnerRejection)`, con `enum OwnerRejection { Nil, WrongFormat }`). No depende de Problem Details. | abierto: **R22b** *(S4, propuesta; antes R30; confirmada en D15)*. *(R17)* El mismo patrón en communities: el borde elige por `field` (`slug`, `name`) y `resource` (`slug`); hoy cada campo tiene un solo motivo (`InvalidCommunitySlug` e `InvalidCommunityName` son structs unitarios). El owner ya tiene su conjunto cerrado local, la hoja `InvalidOwner { Nil, WrongFormat }` (D2 a); cuando `Validation` lleve un motivo cerrado, puede fundirse en `Validation { field: "owner_id", reason }` |
 
 ### TDD (tdd)
 
@@ -121,7 +120,7 @@ Datos verificados que condicionan el plan:
 - **Fallas por operación en los dobles (desde R8).** Cada `Fake…Adapter` tiene `failing()` y `failing_on({Concepto}Operation)`, y cada llamada al puerto de un handler tiene su `fails_with_unexpected_when_<operación>_fails`. `communities` lo adopta en R16.
 - **TDD.** El "rojo" de los tests de arquitectura es la entrada de la línea base. Al corregir la violación, el test falla con "Ya no violan: borrar", y el PR borra esa línea. Los tests que hoy afirman sobre `code()` se reemplazan por la versión que afirma sobre la variante: primero se escribe la nueva, en rojo, y después se borra la vieja (ERR-2.6).
 - **Una dependencia, una entrada.** Desde S1, las claves de los tests de dependencias son `ruta/Cargo.toml#sección.paquete`, con `n` = número de capas virtuales que la ven. La rebanada que quita un paquete de un `Cargo.toml` borra sus entradas en el mismo PR, aunque el plan asignara el cierre a otra rebanada.
-- **Movimientos sin cambios de contenido (desde R21a, regla del usuario).** Un archivo que se mueve o se renombra lo hace en un commit propio, con el contenido idéntico (`git show -M` da 100 % de similitud). Solo cambian ahí las declaraciones de módulo y las rutas de los imports que lo nombran. Reunir varios archivos en uno, o cambiar lo que dice, va en otro commit. Con el trinquete, la violación de un archivo de `baseline.txt` se corrige antes en el lugar, así que su entrada cae por el import o por el borrado del archivo, nunca por un cambio de ruta.
+- **Movimientos sin cambios de contenido (desde R21a, regla del usuario).** Un archivo que se mueve o se renombra lo hace en un commit propio, con el contenido idéntico (`git show -M` da 100 % de similitud). *(R22b, aclaración del usuario)* El commit que mueve un archivo no cambia su contenido; solo se permiten los ajustes de rutas en otros archivos que hagan falta para compilar (las declaraciones de módulo y los imports que lo nombran). Reunir varios archivos en uno, o cambiar lo que dice, va en otro commit. Con el trinquete, la violación de un archivo de `baseline.txt` se corrige antes en el lugar, así que su entrada cae por el import o por el borrado del archivo, nunca por un cambio de ruta.
 - **Firma que pasa a ser falible (desde S3, craft-backend 1.0.0-rc.3).** El commit de la firma falla fuerte con `.expect("pendiente: …")`, nunca descarta el `Fault`, y el `?` llega en el commit siguiente, con su test en rojo contra el commit padre. Reemplaza la secuencia de R10a, que descartaba el `Fault` de forma explícita. `rs_2_expect_names_the_invariant` admite `"pendiente:"`, y el revisor lo reporta si llega al final de la rebanada.
 - **Baterías de contrato nuevas (desde S3).** Nacen con la forma final aunque el puerto siga síncrono: casos `pub async fn`, macro con `run` invocada con `run: block_on` y `#![expect(clippy::unused_async, reason = "puerto todavía síncrono: …")]` (receta "Puerto todavía síncrono" del README del stack).
 - **La línea base solo crece en una sincronización con el harness.** Esa sincronización va en un PR propio, sin código de producción, y con el análisis de la línea base vieja frente a la nueva: entradas que se mantienen, las que cambian de clave, las que desaparecen y las nuevas, con ID del inventario y rebanada (ver §5.10). **Nunca en una rebanada.** Si una entrada desaparece sin un cambio de formato que lo explique, el PR se detiene: puede ser un cierre en falso.
@@ -134,20 +133,19 @@ En [`archive.md`](harness-adoption/archive.md#52-errores-y-estructura-recomendac
 
 Tamaños: XS (<50 líneas), S (<200), M (<500), L (>500 o muchos archivos).
 
-Las fases 0 a 3, R20a, S4, R20b, R21a, R21b y R22 están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas); el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md), y el de R22, en [`archive/R22.md`](harness-adoption/archive/R22.md).
+Las fases 0 a 3, R20a, S4, R20b, R21a, R21b, R22 y R22b están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas); el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md); el de R22, en [`archive/R22.md`](harness-adoption/archive/R22.md), y el de R22b, en [`archive/R22b.md`](harness-adoption/archive/R22b.md).
 
 Una línea por rebanada pendiente, en el orden del plan. El detalle (alcance, IDs, línea base, rojos, riesgos, contrato, tamaño y notas) está en `harness-adoption/slices/<Rn>.md`. *Lista* quiere decir que sus dependencias (§5.4) ya están hechas.
 
 | Rebanada | Estado | Depende de | Detalle |
 |---|---|---|---|
-| R22b. `Field` cerrado en las hojas | lista | R20b (hecha), R22 (hecha) | [`R22b.md`](harness-adoption/slices/R22b.md) |
 | R23. iam async | lista | R21b (hecha); paralela a R24 | [`R23.md`](harness-adoption/slices/R23.md) |
 | R24. communities async | lista | R22 (hecha); paralela a R23 | [`R24.md`](harness-adoption/slices/R24.md) |
 | R25. `shared` sin dependencias | lista | R21a (hecha) | [`R25.md`](harness-adoption/slices/R25.md) |
 | R26. `edge/http` e `infrastructure/stderr` | lista | R5 (hecha); paralela a las fases 3 a 5 | [`R26.md`](harness-adoption/slices/R26.md) |
-| **P3.** Punto de replanificación (§5.9) | pendiente | R22 (hecha), R22b, R24, R25 y R26 | aquí, abajo |
-| R27. Separar `communities` en crates por capa | pendiente | P3 (R22 hecha, R22b, R24, R25, R26) | [`R27.md`](harness-adoption/slices/R27.md) |
-| R28. Separar `iam` y crear `IamApi::protect` | pendiente | R27, R20b (hecha), R21a (hecha), R21b (hecha), R22b, R23, R25, R26 | [`R28.md`](harness-adoption/slices/R28.md) |
+| **P3.** Punto de replanificación (§5.9) | pendiente | R22 (hecha), R22b (hecha), R24, R25 y R26 | aquí, abajo |
+| R27. Separar `communities` en crates por capa | pendiente | P3 (R22 y R22b hechas, R24, R25, R26) | [`R27.md`](harness-adoption/slices/R27.md) |
+| R28. Separar `iam` y crear `IamApi::protect` | pendiente | R27, R20b (hecha), R21a (hecha), R21b (hecha), R22b (hecha), R23, R25, R26 | [`R28.md`](harness-adoption/slices/R28.md) |
 | R29. `shared` pasa a ser `kernel/` | pendiente | R28 (y `shared/` sin entradas, desde R25) | [`R29.md`](harness-adoption/slices/R29.md) |
 | R29b. `app/` pasa a `apps/server` (D9) | pendiente | R29 | [`R29b.md`](harness-adoption/slices/R29b.md) |
 | R30. Problem Details (D5) | pendiente | R28 (y R26); paralela a R29 | [`R30.md`](harness-adoption/slices/R30.md) |
@@ -164,14 +162,13 @@ Las dependencias de cada rebanada pendiente están en el índice de §5.3. El di
 
 ### 5.5 Cambios de contrato HTTP (todos explícitos)
 
-Aquí, las filas pendientes. Las hechas están en [`archive.md`](harness-adoption/archive.md#55-cambios-de-contrato-http-filas-hechas); la última es la de R22 (D17: `OwnerId` solo en la forma canónica, de 200 a 400 `IAM_INVALID_ACCOUNT_ID_FORMAT` para las formas sin guiones, con llaves y `urn:uuid:`).
+Aquí, las filas pendientes. Las hechas están en [`archive.md`](harness-adoption/archive.md#55-cambios-de-contrato-http-filas-hechas); la última es la de R22b (ninguno: `Field` cerrado cambia los tipos de las hojas, no las respuestas); antes, la de R22 (D17: `OwnerId` solo en la forma canónica, de 200 a 400 `IAM_INVALID_ACCOUNT_ID_FORMAT` para las formas sin guiones, con llaves y `urn:uuid:`).
 
 | Rebanada | Cambio | Tests de caracterización que cambian |
 |---|---|---|
 | R26 | Panic: 500 en lugar de conexión cortada | ninguno |
 | R28 | Solo si cambia el fallback: ruta desconocida sin token, de 401 a 404 | `unknown_route_without_token_returns_401` |
 | R25 | Ninguno: `ApiErrorResponse` se copia a cada contexto, idéntico | ninguno |
-| R22b | Ninguno: `Field` cerrado cambia los tipos de las hojas, no las respuestas (propuesta en S4, confirmada en D15) | ninguno |
 | R29b | Ninguno: `app/` pasa a `apps/server` (D9) | ninguno: los tests se mueven sin cambiar (adaptación mecánica, si hace falta, de los imports) |
 | R30 | D5: Problem Details en todos los errores y en los 401 (`application/problem+json`, `title` genérico por status, el mensaje de hoy en `detail`, `code` como miembro de extensión con los mismos valores; los 401 del middleware, con cuerpo). Los status y los `code` no cambian. *(S4)* Con `unexpected(&f, r).with_code(codes::INTERNAL_ERROR)` de rc.4, el 500 queda sin el mensaje de D7 en `detail` (D14: decidido) | `assert_error` (`app/tests/common/mod.rs`) y los dos `raw_body == ""` (`communities_api.rs:47`, `auth_api.rs:643`) |
 | R31 | D13 b: el username no distingue mayúsculas. El alta con un username que solo difiere en mayúsculas pasa de 201 a 409 `IAM_ACCOUNT_USERNAME_ALREADY_EXISTS`; authenticate e identify con el username en otras mayúsculas encuentran la cuenta (de 401 `IAM_LOGIN_FAILED` y de 404, a la respuesta de la cuenta); identify responde el username registrado | **Nuevos:** `register_rejects_same_username_with_different_casing_with_409`, `authenticate_finds_the_account_with_a_username_in_another_casing` e `identify_with_a_username_in_another_casing_returns_the_registered_username`. Ningún test de `app/tests/` ni de `account_lifecycle.rs` fija hoy que el username distingue mayúsculas (buscado en P2), así que no cambia ninguno |
@@ -182,7 +179,7 @@ Desde S1 la columna cuenta entradas con el formato nuevo (una por dependencia en
 
 Aquí, solo los tests con entradas abiertas. Los tests en cero, la conciliación de P2 (las entradas, por número), las de R1, P1, S2, S3 y S4 y las sumas por rebanada anteriores están en [`archive.md`](harness-adoption/archive.md#56-cierre-de-cada-test-de-arquitectura-historia).
 
-| Test | Entradas hoy (después de R22) | Justo antes de S1 | Queda en cero en |
+| Test | Entradas hoy (después de R22b) | Justo antes de S1 | Queda en cero en |
 |---|---|---|---|
 | `hex_8_kernel_depends_only_on_std` | 1 | 1 | R25 (R21a −1 `chrono`, a93bb86; R25 −1 `serde`) |
 | `hex_2_core_depends_only_on_std_and_the_kernel` | 8 (15) | 3 | R28 *(P2)*: R20a −1 (`uuid` de iam; d461bbc), R21a −2 (`chrono`; a93bb86), R22 −2 (`uuid`, c73cebe, y `http`, 5dff186, de communities), R25 −1 (`serde` de `shared`), R27 −2 (`axum`, `serde`), R28 −5 (`argon2`, `axum`, `jsonwebtoken`, `rand`, `serde`). Antes de P2: R21 −2, R25 −1, R27 −4, R28 −6 |

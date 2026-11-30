@@ -1,7 +1,11 @@
 use super::{RegisterAccountCommand, RegisterAccountError, RegisterAccountResponse};
 use crate::{
     application::{
-        errors::{conflict::Conflict, validation::Validation},
+        errors::{
+            conflict::Conflict,
+            field::{Field, PasswordRejection},
+            validation::Validation,
+        },
         ports::{
             inbound::register_account_use_case::RegisterAccountUseCase,
             outbound::{
@@ -12,7 +16,9 @@ use crate::{
         },
     },
     domain::{
-        errors::AccountCreationError,
+        errors::{
+            AccountCreationError, EmailError, UsernameError, password_policy::PasswordPolicyError,
+        },
         model::account::{Account, account_factory::AccountFactory, account_id::AccountId},
     },
 };
@@ -57,17 +63,14 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
         // draft comes first: password, then format, then conflict.
         let draft =
             AccountFactory::draft(cmd.username, cmd.email, &cmd.password).map_err(|error| {
-                match error {
-                    AccountCreationError::Password(_) => {
-                        Failure::expected(Validation { field: "password" })
+                let field = match error {
+                    AccountCreationError::Password(PasswordPolicyError::TooShort) => {
+                        Field::Password(PasswordRejection::TooShort)
                     }
-                    AccountCreationError::Username(_) => {
-                        Failure::expected(Validation { field: "username" })
-                    }
-                    AccountCreationError::Email(_) => {
-                        Failure::expected(Validation { field: "email" })
-                    }
-                }
+                    AccountCreationError::Username(UsernameError::Invalid) => Field::Username,
+                    AccountCreationError::Email(EmailError::Invalid) => Field::Email,
+                };
+                Failure::expected(Validation { field })
             })?;
 
         // Uniqueness is looked up with the normalized values of the draft,
@@ -237,7 +240,9 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(RegisterAccountError::Validation(
-                    Validation { field: "username" }
+                    Validation {
+                        field: Field::Username
+                    }
                 )))
             ),
             "{result:?}"
@@ -255,7 +260,9 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(RegisterAccountError::Validation(
-                    Validation { field: "email" }
+                    Validation {
+                        field: Field::Email
+                    }
                 )))
             ),
             "{result:?}"
@@ -273,7 +280,9 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(RegisterAccountError::Validation(
-                    Validation { field: "password" }
+                    Validation {
+                        field: Field::Password(PasswordRejection::TooShort)
+                    }
                 )))
             ),
             "{result:?}"
@@ -384,7 +393,9 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(RegisterAccountError::Validation(
-                    Validation { field: "username" }
+                    Validation {
+                        field: Field::Username
+                    }
                 )))
             ),
             "{result:?}"
@@ -406,7 +417,9 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(RegisterAccountError::Validation(
-                    Validation { field: "password" }
+                    Validation {
+                        field: Field::Password(PasswordRejection::TooShort)
+                    }
                 )))
             ),
             "{result:?}"
@@ -474,7 +487,9 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(RegisterAccountError::Validation(
-                    Validation { field: "password" }
+                    Validation {
+                        field: Field::Password(PasswordRejection::TooShort)
+                    }
                 )))
             ),
             "{result:?}"

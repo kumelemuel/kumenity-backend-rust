@@ -4,7 +4,10 @@ use crate::{
             VerifyAccountCommand, VerifyAccountError, VerifyAccountResponse,
         },
         errors::{
-            invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
+            field::{Field, PasswordRejection},
+            invalid_verification::InvalidVerification,
+            not_found::NotFound,
+            validation::Validation,
         },
         ports::inbound::verify_account_use_case::VerifyAccountUseCase,
     },
@@ -51,14 +54,18 @@ fn not_found(leaf: NotFound) -> Response {
     }
 }
 
+/// `Field` is closed and named in full, with no wildcard: the fields of
+/// register are not emitted here, so they are tree B.
 fn validation(leaf: Validation) -> Response {
     match leaf.field {
-        "code" => error(
+        Field::Code => error(
             StatusCode::BAD_REQUEST,
             codes::IAM_INVALID_CODE_VALIDATION,
             codes::IAM_INVALID_CODE_VALIDATION_MESSAGE,
         ),
-        field => unexpected(&unmapped("validation field", field)),
+        field @ (Field::Username | Field::Email | Field::Password(PasswordRejection::TooShort)) => {
+            unexpected(&unmapped("validation field", &format!("{field:?}")))
+        }
     }
 }
 
@@ -154,7 +161,7 @@ mod tests {
     #[test]
     fn a_code_validation_returns_400_iam_invalid_code_validation() {
         assert_body(
-            respond(|| Err(Failure::expected(Validation { field: "code" }))),
+            respond(|| Err(Failure::expected(Validation { field: Field::Code }))),
             StatusCode::BAD_REQUEST,
             "IAM_INVALID_CODE_VALIDATION",
             "The verification code is invalid.",
@@ -180,10 +187,26 @@ mod tests {
     }
 
     #[test]
-    fn an_unmapped_validation_field_returns_500() {
-        let response = respond(|| Err(Failure::expected(Validation { field: "email" })));
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body_of(response), D7_BODY);
+    fn the_fields_of_register_are_not_emitted_by_verify_and_return_500() {
+        for response in [
+            respond(|| {
+                Err(Failure::expected(Validation {
+                    field: Field::Username,
+                }))
+            }),
+            respond(|| {
+                Err(Failure::expected(Validation {
+                    field: Field::Email,
+                }))
+            }),
+            respond(|| {
+                Err(Failure::expected(Validation {
+                    field: Field::Password(PasswordRejection::TooShort),
+                }))
+            }),
+        ] {
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            assert_eq!(body_of(response), D7_BODY);
+        }
     }
 }

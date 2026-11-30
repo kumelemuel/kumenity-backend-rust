@@ -1,7 +1,11 @@
 use crate::{
     application::{
         commands::register_account::{RegisterAccountCommand, RegisterAccountError},
-        errors::{conflict::Conflict, validation::Validation},
+        errors::{
+            conflict::Conflict,
+            field::{Field, PasswordRejection},
+            validation::Validation,
+        },
         ports::inbound::register_account_use_case::RegisterAccountUseCase,
     },
     infrastructure::http::{
@@ -34,24 +38,29 @@ pub async fn register(
     }
 }
 
-/// One helper per leaf (ERR-4). A field the handler does not emit is a bug,
-/// not a client error: tree B.
+/// One helper per leaf (ERR-4). One code per field, and per reason when the
+/// field carries one, with no wildcard: a new field or password reason does
+/// not compile until it has its code. A field this use case does not emit
+/// (`Code`) is a bug, not a client error: tree B.
 fn validation(leaf: Validation) -> Response {
     let (code, message) = match leaf.field {
-        "password" => (
+        Field::Password(PasswordRejection::TooShort) => (
             codes::IAM_PASSWORD_TOO_SHORT,
             codes::IAM_PASSWORD_TOO_SHORT_MESSAGE,
         ),
-        "username" => (
+        Field::Username => (
             codes::IAM_INVALID_USERNAME,
             codes::IAM_INVALID_USERNAME_MESSAGE,
         ),
-        "email" => (codes::IAM_INVALID_EMAIL, codes::IAM_INVALID_EMAIL_MESSAGE),
-        field => return unexpected(&unmapped("validation field", field)),
+        Field::Email => (codes::IAM_INVALID_EMAIL, codes::IAM_INVALID_EMAIL_MESSAGE),
+        field @ Field::Code => {
+            return unexpected(&unmapped("validation field", &format!("{field:?}")));
+        }
     };
     error(StatusCode::BAD_REQUEST, code, message)
 }
 
+/// A resource the handler does not emit is a bug, not a client error: tree B.
 fn conflict(leaf: Conflict) -> Response {
     let (code, message) = match leaf.resource {
         "email" => (
@@ -120,8 +129,8 @@ mod tests {
     }
 
     #[test]
-    fn an_unmapped_validation_field_returns_500() {
-        let response = respond(|| Failure::expected(Validation { field: "nickname" }));
+    fn a_code_validation_is_not_emitted_by_register_and_returns_500() {
+        let response = respond(|| Failure::expected(Validation { field: Field::Code }));
 
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body_of(response), D7_BODY);
@@ -146,7 +155,11 @@ mod tests {
     #[test]
     fn a_password_validation_returns_400_iam_password_too_short() {
         assert_body(
-            respond(|| Failure::expected(Validation { field: "password" })),
+            respond(|| {
+                Failure::expected(Validation {
+                    field: Field::Password(PasswordRejection::TooShort),
+                })
+            }),
             StatusCode::BAD_REQUEST,
             "IAM_PASSWORD_TOO_SHORT",
             "Password must be at least 8 characters long.",
@@ -156,7 +169,11 @@ mod tests {
     #[test]
     fn a_username_validation_returns_400_iam_invalid_username() {
         assert_body(
-            respond(|| Failure::expected(Validation { field: "username" })),
+            respond(|| {
+                Failure::expected(Validation {
+                    field: Field::Username,
+                })
+            }),
             StatusCode::BAD_REQUEST,
             "IAM_INVALID_USERNAME",
             "Please enter a valid username.",
@@ -166,7 +183,11 @@ mod tests {
     #[test]
     fn an_email_validation_returns_400_iam_invalid_email() {
         assert_body(
-            respond(|| Failure::expected(Validation { field: "email" })),
+            respond(|| {
+                Failure::expected(Validation {
+                    field: Field::Email,
+                })
+            }),
             StatusCode::BAD_REQUEST,
             "IAM_INVALID_EMAIL",
             "Please enter a valid email address.",
