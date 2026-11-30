@@ -238,6 +238,10 @@ impl PasswordHashingService for FixedPasswordHashingAdapter {
 
 /// Doble de `PasswordHashingService` que registra cada `verify` y responde
 /// como `FixedPasswordHashingAdapter`, así que pasa la misma batería.
+///
+/// Fallas como en el Fixed interno, en el que delega: `failing()` hace fallar
+/// todo; `failing_on(op)`, solo esa operación. Un `verify` que falla también
+/// queda registrado.
 #[derive(Default)]
 pub struct SpyPasswordHashingAdapter {
     hasher: FixedPasswordHashingAdapter,
@@ -247,6 +251,23 @@ pub struct SpyPasswordHashingAdapter {
 impl SpyPasswordHashingAdapter {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Simula una falla técnica no declarada (árbol B) en todas las
+    /// operaciones, como `FixedPasswordHashingAdapter::failing()`.
+    pub fn failing() -> Self {
+        Self {
+            hasher: FixedPasswordHashingAdapter::failing(),
+            ..Self::default()
+        }
+    }
+
+    /// Además, `operation` responde un `Fault` (árbol B).
+    pub fn failing_on(self, operation: PasswordHashingOperation) -> Self {
+        Self {
+            hasher: self.hasher.failing_on(operation),
+            ..self
+        }
     }
 
     /// `(contraseña, hash)` de cada `verify`, en orden.
@@ -475,6 +496,44 @@ mod tests {
         crate::password_hashing_service_contract! {
             new_service: SpyPasswordHashingAdapter::new(),
             run: block_on,
+        }
+    }
+
+    mod spy_password_hashing_failures {
+        use super::*;
+
+        fn hashed() -> HashedPassword {
+            block_on(FixedPasswordHashingAdapter::new().hash("password"))
+                .expect("invariante: el doble sano no falla")
+        }
+
+        #[test]
+        fn failing_fails_every_operation() {
+            let spy = SpyPasswordHashingAdapter::failing();
+
+            assert!(block_on(spy.hash("password")).is_err());
+            assert!(block_on(spy.verify("password", &hashed())).is_err());
+        }
+
+        #[test]
+        fn failing_on_fails_only_that_operation() {
+            let spy = SpyPasswordHashingAdapter::new().failing_on(PasswordHashingOperation::Verify);
+
+            assert!(block_on(spy.hash("password")).is_ok());
+            assert!(block_on(spy.verify("password", &hashed())).is_err());
+        }
+
+        #[test]
+        fn a_failing_verify_is_still_recorded() {
+            let spy = SpyPasswordHashingAdapter::failing();
+            let hashed = hashed();
+
+            let _ = block_on(spy.verify("password", &hashed));
+
+            assert_eq!(
+                spy.verify_calls(),
+                vec![("password".to_string(), hashed.value().clone())]
+            );
         }
     }
 }
