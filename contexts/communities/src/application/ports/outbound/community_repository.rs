@@ -1,4 +1,4 @@
-use crate::domain::model::community::community::Community;
+use crate::domain::model::community::Community;
 use shared::Fault;
 
 /// Persistencia de `Community`. No declara errores (ERR-3): cualquier falla

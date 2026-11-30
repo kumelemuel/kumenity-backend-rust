@@ -16,7 +16,7 @@
 use crate::{
     application::ports::outbound::community_repository::CommunityRepository,
     domain::model::community::{
-        community::Community, community_id::CommunityId, community_name::CommunityName,
+        Community, community_id::CommunityId, community_name::CommunityName,
         community_slug::CommunitySlug, owner_id::OwnerId,
     },
 };

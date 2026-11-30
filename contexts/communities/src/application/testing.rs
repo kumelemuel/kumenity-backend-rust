@@ -9,7 +9,7 @@
 
 use crate::{
     application::ports::outbound::community_repository::CommunityRepository,
-    domain::model::community::community::Community,
+    domain::model::community::Community,
 };
 use shared::Fault;
 use std::{

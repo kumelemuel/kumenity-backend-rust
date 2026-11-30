@@ -13,7 +13,7 @@ use crate::{
             invalid_community_slug::InvalidCommunitySlug, invalid_owner_id::InvalidOwnerId,
         },
         model::community::{
-            community::Community, community_id::CommunityId, community_name::CommunityName,
+            Community, community_id::CommunityId, community_name::CommunityName,
             community_slug::CommunitySlug, owner_id::OwnerId,
         },
     },
