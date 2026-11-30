@@ -1,3 +1,4 @@
+mod api_error_http_response;
 pub mod authenticate_account;
 pub mod codes;
 pub mod identify_account;

@@ -1,3 +1,4 @@
+use super::api_error_http_response::ApiErrorHttpResponse;
 use crate::{
     application::{
         commands::create_community::{CreateCommunityCommand, CreateCommunityError},
@@ -19,10 +20,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use shared::{
-    Failure, Fault, domain::model::verified_identity::VerifiedIdentity,
-    infrastructure::http::api_error_response::ApiErrorResponse,
-};
+use shared::{Failure, Fault, domain::model::verified_identity::VerifiedIdentity};
 use std::sync::Arc;
 
 /// `POST /communities/create`.
@@ -93,7 +91,7 @@ fn unmapped(kind: &str, name: &str) -> Fault {
 
 /// Body `{code, message}` of today (until Problem Details, R30).
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
-    let body = ApiErrorResponse {
+    let body = ApiErrorHttpResponse {
         code: code.to_string(),
         message: message.to_string(),
     };

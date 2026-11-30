@@ -1,10 +1,13 @@
-use super::codes::{INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE};
+use super::{
+    api_error_http_response::ApiErrorHttpResponse,
+    codes::{INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE},
+};
 use axum::{
     Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use shared::{Fault, infrastructure::http::api_error_response::ApiErrorResponse};
+use shared::Fault;
 
 /// Tree B (ERR-1): generic 500 (D7), without exposing the `Fault` detail to
 /// the client. Used by every `fold` and by the auth middleware of `app`.
@@ -15,7 +18,7 @@ pub fn unexpected(fault: &Fault) -> Response {
     // `unexpected(fault, reporter)` and `StderrFaultReporterAdapter`.
     eprintln!("iam: unexpected fault: {}", fault.detail());
 
-    let body = ApiErrorResponse {
+    let body = ApiErrorHttpResponse {
         code: INTERNAL_ERROR.to_string(),
         message: INTERNAL_ERROR_MESSAGE.to_string(),
     };
