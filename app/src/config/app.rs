@@ -13,10 +13,7 @@ impl AppConfig {
 
     /// Lee la configuración con `var`, que devuelve el valor de una variable.
     pub(crate) fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        let jwt = JwtConfig::from_vars(var).unwrap_or_else(|e| {
-            eprintln!("Configuration error: {}", e);
-            std::process::exit(1);
-        });
+        let jwt = JwtConfig::from_vars(var)?;
         Ok(Self { jwt })
     }
 }

@@ -141,6 +141,13 @@ mod tests {
     }
 
     #[test]
+    fn app_config_returns_the_config_error_instead_of_exiting() {
+        let result = AppConfig::from_vars(vars(&[("JWT_EXPIRATION_TIME", "60")]));
+
+        assert!(matches!(result, Err(ConfigError::Missing("JWT_SECRET"))));
+    }
+
+    #[test]
     fn app_config_debug_does_not_reveal_the_secret() {
         let shown = format!("{:?}", AppConfig { jwt: jwt() });
 
