@@ -1,4 +1,6 @@
-use super::{IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResponse};
+use super::{
+    IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResource, IdentifyAccountResponse,
+};
 use crate::{
     application::{
         errors::not_found::NotFound,
@@ -56,7 +58,7 @@ impl IdentifyAccountUseCase for IdentifyAccountHandler {
             // (ERR-1).
             let Some(account) = found else {
                 return Err(Failure::expected(NotFound {
-                    resource: "account",
+                    resource: IdentifyAccountResource::Account,
                 }));
             };
 
@@ -98,7 +100,7 @@ mod tests {
             result,
             Err(Failure::Expected(IdentifyAccountError::NotFound(
                 NotFound {
-                    resource: "account"
+                    resource: IdentifyAccountResource::Account
                 }
             )))
         )

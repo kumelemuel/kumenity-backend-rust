@@ -3,7 +3,9 @@ use crate::{
     application::{
         errors::not_found::NotFound,
         ports::inbound::identify_account_use_case::IdentifyAccountUseCase,
-        queries::identify_account::{IdentifyAccountError, IdentifyAccountQuery},
+        queries::identify_account::{
+            IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResource,
+        },
     },
     infrastructure::http::{
         codes, requests::identify::IdentifyRequest, responses::identified::IdentifiedResponse,
@@ -16,7 +18,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use shared::{Failure, Fault};
+use shared::Failure;
 use std::sync::Arc;
 
 /// `POST /auth/identify`.
@@ -34,18 +36,14 @@ pub async fn identify(
     }
 }
 
-/// One helper per leaf (ERR-4). A resource the handler does not emit is a
-/// bug, not a client error: tree B.
-fn not_found(leaf: NotFound) -> Response {
+/// One helper per leaf (ERR-4), naming every variant, with no wildcard.
+fn not_found(leaf: NotFound<IdentifyAccountResource>) -> Response {
     match leaf.resource {
-        "account" => error(
+        IdentifyAccountResource::Account => error(
             StatusCode::NOT_FOUND,
             codes::IAM_ACCOUNT_NOT_FOUND,
             codes::IAM_ACCOUNT_NOT_FOUND_MESSAGE,
         ),
-        resource => unexpected(&Fault::new(format!(
-            "identify: unmapped not found resource `{resource}`"
-        ))),
     }
 }
 
@@ -65,7 +63,7 @@ mod tests {
         application::{queries::identify_account::IdentifyAccountResponse, testing::block_on},
         infrastructure::http::testing::{D7_BODY, body_of},
     };
-    use shared::BoxFuture;
+    use shared::{BoxFuture, Fault};
     use std::future::ready;
 
     type Outcome = Result<IdentifyAccountResponse, Failure<IdentifyAccountError>>;
@@ -105,7 +103,7 @@ mod tests {
     fn an_account_not_found_returns_404_iam_account_not_found() {
         let response = respond(|| {
             Err(Failure::expected(NotFound {
-                resource: "account",
+                resource: IdentifyAccountResource::Account,
             }))
         });
 
@@ -119,14 +117,6 @@ mod tests {
     #[test]
     fn a_fault_returns_500_with_the_d7_body() {
         let response = respond(|| Err(Failure::Unexpected(Fault::new("db.internal:5432 refused"))));
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body_of(response), D7_BODY);
-    }
-
-    #[test]
-    fn an_unmapped_not_found_resource_returns_500() {
-        let response = respond(|| Err(Failure::expected(NotFound { resource: "token" })));
 
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body_of(response), D7_BODY);

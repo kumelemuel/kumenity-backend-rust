@@ -1,11 +1,10 @@
-use super::{RegisterAccountCommand, RegisterAccountError, RegisterAccountResponse};
+use super::{
+    PasswordRejection, RegisterAccountCommand, RegisterAccountError, RegisterAccountField,
+    RegisterAccountResource, RegisterAccountResponse,
+};
 use crate::{
     application::{
-        errors::{
-            conflict::Conflict,
-            field::{Field, PasswordRejection},
-            validation::Validation,
-        },
+        errors::{conflict::Conflict, validation::Validation},
         ports::{
             inbound::register_account_use_case::RegisterAccountUseCase,
             outbound::{
@@ -66,10 +65,14 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
                 AccountFactory::draft(cmd.username, cmd.email, &cmd.password).map_err(|error| {
                     let field = match error {
                         AccountCreationError::Password(PasswordPolicyError::TooShort) => {
-                            Field::Password(PasswordRejection::TooShort)
+                            RegisterAccountField::Password(PasswordRejection::TooShort)
                         }
-                        AccountCreationError::Username(UsernameError::Invalid) => Field::Username,
-                        AccountCreationError::Email(EmailError::Invalid) => Field::Email,
+                        AccountCreationError::Username(UsernameError::Invalid) => {
+                            RegisterAccountField::Username
+                        }
+                        AccountCreationError::Email(EmailError::Invalid) => {
+                            RegisterAccountField::Email
+                        }
                     };
                     Failure::expected(Validation { field })
                 })?;
@@ -84,7 +87,9 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
                 .await?
                 .is_some()
             {
-                return Err(Failure::expected(Conflict { resource: "email" }));
+                return Err(Failure::expected(Conflict {
+                    resource: RegisterAccountResource::Email,
+                }));
             }
 
             if self
@@ -94,7 +99,7 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
                 .is_some()
             {
                 return Err(Failure::expected(Conflict {
-                    resource: "username",
+                    resource: RegisterAccountResource::Username,
                 }));
             }
 
@@ -246,7 +251,7 @@ mod tests {
                 result,
                 Err(Failure::Expected(RegisterAccountError::Validation(
                     Validation {
-                        field: Field::Username
+                        field: RegisterAccountField::Username
                     }
                 )))
             ),
@@ -266,7 +271,7 @@ mod tests {
                 result,
                 Err(Failure::Expected(RegisterAccountError::Validation(
                     Validation {
-                        field: Field::Email
+                        field: RegisterAccountField::Email
                     }
                 )))
             ),
@@ -286,7 +291,7 @@ mod tests {
                 result,
                 Err(Failure::Expected(RegisterAccountError::Validation(
                     Validation {
-                        field: Field::Password(PasswordRejection::TooShort)
+                        field: RegisterAccountField::Password(PasswordRejection::TooShort)
                     }
                 )))
             ),
@@ -307,7 +312,9 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(RegisterAccountError::Conflict(
-                    Conflict { resource: "email" }
+                    Conflict {
+                        resource: RegisterAccountResource::Email
+                    }
                 )))
             ),
             "{result:?}"
@@ -328,7 +335,7 @@ mod tests {
                 result,
                 Err(Failure::Expected(RegisterAccountError::Conflict(
                     Conflict {
-                        resource: "username"
+                        resource: RegisterAccountResource::Username
                     }
                 )))
             ),
@@ -352,7 +359,9 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(RegisterAccountError::Conflict(
-                    Conflict { resource: "email" }
+                    Conflict {
+                        resource: RegisterAccountResource::Email
+                    }
                 )))
             ),
             "{result:?}"
@@ -376,7 +385,7 @@ mod tests {
                 result,
                 Err(Failure::Expected(RegisterAccountError::Conflict(
                     Conflict {
-                        resource: "username"
+                        resource: RegisterAccountResource::Username
                     }
                 )))
             ),
@@ -399,7 +408,7 @@ mod tests {
                 result,
                 Err(Failure::Expected(RegisterAccountError::Validation(
                     Validation {
-                        field: Field::Username
+                        field: RegisterAccountField::Username
                     }
                 )))
             ),
@@ -423,7 +432,7 @@ mod tests {
                 result,
                 Err(Failure::Expected(RegisterAccountError::Validation(
                     Validation {
-                        field: Field::Password(PasswordRejection::TooShort)
+                        field: RegisterAccountField::Password(PasswordRejection::TooShort)
                     }
                 )))
             ),
@@ -493,7 +502,7 @@ mod tests {
                 result,
                 Err(Failure::Expected(RegisterAccountError::Validation(
                     Validation {
-                        field: Field::Password(PasswordRejection::TooShort)
+                        field: RegisterAccountField::Password(PasswordRejection::TooShort)
                     }
                 )))
             ),
