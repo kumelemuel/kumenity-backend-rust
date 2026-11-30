@@ -1,4 +1,6 @@
 use app::{build_app, config::app::AppConfig};
+use infrastructure_stderr::StderrFaultReporterAdapter;
+use shared::FaultReporter;
 
 #[tokio::main]
 async fn main() {
@@ -7,8 +9,11 @@ async fn main() {
         std::process::exit(1);
     });
 
-    let app = build_app(&config).await.unwrap_or_else(|e| {
-        eprintln!("Startup error: {e}");
+    let app = build_app(&config).await.unwrap_or_else(|fault| {
+        // `Display` of a `Fault` is opaque on purpose (ERR-4): the reporter
+        // is what shows the cause to the operator (ERR-4.12).
+        StderrFaultReporterAdapter.report(&fault);
+        eprintln!("Startup error: {fault}");
         std::process::exit(1);
     });
 
