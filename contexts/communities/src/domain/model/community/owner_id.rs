@@ -91,6 +91,20 @@ mod tests {
     }
 
     #[test]
+    fn owner_id_rejects_hex_where_a_hyphen_goes() {
+        assert_eq!(
+            OwnerId::from_str("6f1c2a4e08b3d04c5e09f7a01b2c3d4e5f60"),
+            Err(InvalidOwnerId::WrongFormat)
+        );
+    }
+
+    /// The format is checked before the nil: an empty value is not the nil.
+    #[test]
+    fn owner_id_rejects_an_empty_value() {
+        assert_eq!(OwnerId::from_str(""), Err(InvalidOwnerId::WrongFormat));
+    }
+
+    #[test]
     fn owner_id_rejects_hyphens_out_of_place() {
         assert_eq!(
             OwnerId::from_str("6f1c2a4e8-b3d-4c5e-9f7a-1b2c3d4e5f60"),
