@@ -11,7 +11,7 @@ use crate::domain::model::community::{
 #[derive(Debug, Clone)]
 pub struct Community {
     id: CommunityId,
-    _owner_id: OwnerId,
+    owner_id: OwnerId,
     slug: CommunitySlug,
     name: CommunityName,
     public: bool,
@@ -20,14 +20,14 @@ pub struct Community {
 impl Community {
     pub fn create(
         id: CommunityId,
-        _owner_id: OwnerId,
+        owner_id: OwnerId,
         slug: CommunitySlug,
         name: CommunityName,
         public: bool,
     ) -> Self {
         Self {
             id,
-            _owner_id,
+            owner_id,
             slug,
             name,
             public,
@@ -36,6 +36,10 @@ impl Community {
 
     pub fn id(&self) -> &CommunityId {
         &self.id
+    }
+
+    pub fn owner_id(&self) -> &OwnerId {
+        &self.owner_id
     }
 
     pub fn slug(&self) -> &CommunitySlug {

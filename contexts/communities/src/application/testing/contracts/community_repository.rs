@@ -41,10 +41,14 @@ fn community(slug_value: &str) -> Community {
     community_with_id(CommunityId::new(format!("id-{slug_value}")), slug_value)
 }
 
+/// Lo que expone una comunidad, dueño incluido.
+type Snapshot = (CommunityId, OwnerId, CommunitySlug, CommunityName, bool);
+
 /// `Community` no implementa `PartialEq`: se compara por lo que expone.
-fn snapshot(community: &Community) -> (CommunityId, CommunitySlug, CommunityName, bool) {
+fn snapshot(community: &Community) -> Snapshot {
     (
         community.id().clone(),
+        community.owner_id().clone(),
         community.slug().clone(),
         community.name().clone(),
         community.is_public(),
@@ -57,10 +61,7 @@ async fn save(adapter: &impl CommunityRepository, community: &Community) {
         .expect("contrato: save no falla con el adaptador sano");
 }
 
-async fn find(
-    adapter: &impl CommunityRepository,
-    value: &str,
-) -> Option<(CommunityId, CommunitySlug, CommunityName, bool)> {
+async fn find(adapter: &impl CommunityRepository, value: &str) -> Option<Snapshot> {
     adapter
         .find_by_slug(value)
         .expect("contrato: find_by_slug no falla con el adaptador sano")

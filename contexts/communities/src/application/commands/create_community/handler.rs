@@ -122,11 +122,18 @@ mod tests {
 
     #[test]
     fn create_community_successfully() {
-        let result = create_with(Arc::new(FakeCommunityAdapter::empty()), valid_input());
+        let repo = Arc::new(FakeCommunityAdapter::empty());
+
+        let result = create_with(repo.clone(), valid_input());
 
         let response = result.expect("the community is created");
         assert_eq!(response.slug, "community-test");
         assert_eq!(response.name, "Community Test");
+        let saved = repo
+            .find_by_slug("community-test")
+            .expect("invariante: el doble sano no falla")
+            .expect("the community is saved");
+        assert_eq!(saved.owner_id().as_str(), OWNER);
     }
 
     #[test]
