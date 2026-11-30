@@ -2,6 +2,7 @@
 members = [
     "app",
     "contexts/*",
+    "edge/*",
     "infrastructure/*",
     "tools/*",
 ]
