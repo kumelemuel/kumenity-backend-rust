@@ -46,7 +46,7 @@ Una fila por rebanada fusionada. **Tokens** es el consumo de la sesión que hizo
 | R22b | #63 | `a48a827`, `899e12e` | `nightly-2026-11-19` | $2.90 (opus-5-5: 3.1k input, 39.4k output, 4.5m cache read, 168.5k cache write; 5m 53s API, 6m 12s wall) | sí (ver PR) | Línea base sin cambios (21 entradas, 32 violaciones). ERR-4.13 resuelto: `Field` cerrado en iam y communities, `InvalidOwner` fundido en `Field::Owner(OwnerRejection)` y `Field::Password(PasswordRejection)` (punto de R11). Contrato sin cambios. communities, de 62 a 61 tests; iam, 177 |
 | R23 | #64 | `22b6880`, `dbb653d`, `47a44da`, `836c883`, `1166f1e` | `nightly-2026-11-19` | $5.57 (opus-5-5: 6.9k input, 60.8k output, 12.4m cache read, 258.1k cache write; 9m 27s API, 22m 16s wall) | sí (ver PR) | Línea base sin cambios (21 entradas, 32 violaciones). Puertos de iam en `BoxFuture` (RS-3.1 en iam), `verify(&HashedPassword)` (cambió solo la entrada de `corrupt_hash_is_a_fault`, con aprobación del usuario) y TDD-2.10. ERR-2.13 nuevo (P3). Sin `tokio` (R28). Contrato sin cambios. 437 tests (iam, de 177 a 180), fmt y clippy en verde localmente. |
 | R24 | #65 | `86a40fe`, `62256b1` | `nightly-2026-11-19` | $2.19 (opus-5-5: 1.5k input, 24.6k output, 2.9m cache read, 157.0k cache write; 3m 40s API, 3m 39s wall) | sí (ver PR) | Línea base sin cambios (21 entradas, 32 violaciones). Puertos de communities en `BoxFuture`: RS-3.1 resuelto. TDD-2.12 nuevo (baja, sin rebanada). Sin `tokio`. Contrato sin cambios. 437 tests, sin cambios; fmt y clippy en verde localmente. |
-| R25 | #66 | `36c3dfb`, `58203ce`, `c76c07b` | `nightly-2026-11-19` | pendiente | sí (ver PR) | Línea base −3 (18 entradas, 29 violaciones): `shared` sin dependencias, HEX-8.1 y HEX-8.8 resueltos; `hex_8_kernel_depends_only_on_std` y `hex_2_core_imports_only_std_and_the_kernel` en cero. Las copias se llaman `ApiErrorHttpResponse` por HEX-6 (decidido por el usuario). Más `timeout-minutes: 15` en CI. Contrato sin cambios. 437 tests; fmt y clippy en verde localmente. |
+| R25 | #66 | `36c3dfb`, `58203ce`, `c76c07b` | `nightly-2026-11-19` | $1.77 (opus-5-5: 86 input, 19.9k output, 2.5m cache read, 119.4k cache write; 3m 8s API, 9m 44s wall) | sí (ver PR) | Línea base −3 (18 entradas, 29 violaciones): `shared` sin dependencias, HEX-8.1 y HEX-8.8 resueltos; `hex_8_kernel_depends_only_on_std` y `hex_2_core_imports_only_std_and_the_kernel` en cero. Las copias se llaman `ApiErrorHttpResponse` por HEX-6 (decidido por el usuario). Más `timeout-minutes: 15` en CI. Contrato sin cambios. 437 tests; fmt y clippy en verde localmente. |
 
 **Costos que no se pueden completar (revisado en P2).** Se buscó el `/cost` en el cuerpo y los comentarios de #18 a #53, y en los mensajes de commit. Solo apareció el de #32 (arriba). Siguen sin registro:
 - R1 (#24, #25);
@@ -64,10 +64,11 @@ Tampoco tienen fila los PRs anteriores al plan (#18 a #23: caracterización, tri
 | 2: puertos salientes | R7, R8, R9, R10a, R10b | — | $21.76 |
 | 3: contratos por caso de uso | R11, R12, R12b, R13, R13b, R14, R15, R16, R16b, R17, R18, R19 | — | $47.70 |
 | 4: dominio | R20a, R20b, R21a, R21b, R22, R22b, R23, R24 | — | $32.15 |
+| 5: kernel y borde | R25 | — | $1.77 |
 | Sincronizaciones | S1, S3 (parcial), S4 | S2, primera sesión de S3 | $8.50 |
 | P1 (con #40) | P1 | — | $4.32 |
 | P2 | P2 | — | $10.61 |
 | Fuera del plan | #32 | — | $0.85 |
-| **Total** | | | **$135.27** |
+| **Total** | | | **$137.04** |
 
 R18 se cuenta en la fase 3, donde está en §5.3, aunque se hizo antes que R7. En promedio, la fase 2 costó $4.35 por rebanada y la fase 3, $3.98. En la fase 3, R11, R14 y R17 (M) costaron entre $5.03 y $6.12. R19, también M, costó $2.79, porque fue casi todo borrado. Las S y XS, entre $1.80 y $4.44.
