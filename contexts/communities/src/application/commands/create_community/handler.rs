@@ -64,7 +64,7 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
             return Err(Failure::expected(Conflict { resource: "slug" }));
         }
 
-        let owner_id = OwnerId::from_str(&command.owner_id).map_err(|error| {
+        let owner_id = command.owner_id.parse::<OwnerId>().map_err(|error| {
             Failure::expected(match error {
                 InvalidOwnerId::Nil => InvalidOwner::Nil,
                 InvalidOwnerId::WrongFormat => InvalidOwner::WrongFormat,

@@ -1,4 +1,5 @@
 use crate::domain::errors::invalid_owner_id::InvalidOwnerId;
+use std::str::FromStr;
 use uuid::Uuid;
 
 /// Who owns a community, in this context's own terms (HEX-1). It is the
@@ -7,17 +8,19 @@ use uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct OwnerId(Uuid);
 
-impl OwnerId {
-    // Pendiente: implementar `FromStr` en lugar de un método inherente (cambia los llamadores).
-    #[allow(clippy::should_implement_trait)]
-    pub fn from_str(value: &str) -> Result<Self, InvalidOwnerId> {
+impl FromStr for OwnerId {
+    type Err = InvalidOwnerId;
+
+    fn from_str(value: &str) -> Result<Self, InvalidOwnerId> {
         let uuid = Uuid::parse_str(value).map_err(|_| InvalidOwnerId::WrongFormat)?;
         if uuid.is_nil() {
             return Err(InvalidOwnerId::Nil);
         }
         Ok(Self(uuid))
     }
+}
 
+impl OwnerId {
     pub fn as_uuid(&self) -> &Uuid {
         &self.0
     }

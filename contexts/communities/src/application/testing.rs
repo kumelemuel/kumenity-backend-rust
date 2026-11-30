@@ -143,7 +143,8 @@ mod tests {
         };
         Community::create(
             CommunityId::new(format!("id-{slug}")),
-            OwnerId::from_str("6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60")
+            "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60"
+                .parse::<OwnerId>()
                 .expect("invariante: dueño de prueba válido"),
             CommunitySlug::new(slug.into()).expect("invariante: slug de prueba válido"),
             CommunityName::new("Rust Chile".into()).expect("invariante: nombre de prueba válido"),

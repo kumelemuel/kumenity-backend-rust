@@ -28,7 +28,8 @@ fn slug(value: &str) -> CommunitySlug {
 fn community_with_id(id: CommunityId, slug_value: &str) -> Community {
     Community::create(
         id,
-        OwnerId::from_str("6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60")
+        "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60"
+            .parse::<OwnerId>()
             .expect("invariante: dueño de prueba válido"),
         slug(slug_value),
         CommunityName::new("Rust Chile".into()).expect("invariante: nombre de prueba válido"),
