@@ -107,36 +107,9 @@ impl Account {
         }
     }
 
-    pub fn change_password(&mut self, new_password: HashedPassword) {
-        self.password = new_password;
-    }
-
-    pub fn change_email(&mut self, new_email: Email) {
-        self.email = new_email;
-    }
-
-    pub fn change_username(&mut self, new_username: Username) {
-        self.username = new_username;
-    }
-
     fn transition_status(&mut self, next: AccountStatus) -> Result<(), AccountStatusError> {
         self.status = self.status.transition_to(next)?;
         Ok(())
-    }
-
-    pub fn deactivate(&mut self) -> Result<(), AccountStatusError> {
-        self.transition_status(AccountStatus::Deactivated)
-    }
-
-    pub fn activate(&mut self) -> Result<(), AccountStatusError> {
-        if self.status.as_str() == "registered" {
-            return Err(AccountStatusError::InvalidTransition);
-        }
-        self.transition_status(AccountStatus::Active)
-    }
-
-    pub fn suspend(&mut self) -> Result<(), AccountStatusError> {
-        self.transition_status(AccountStatus::Suspended)
     }
 
     pub fn confirm_registration(&mut self, code: CodeValidation) -> Result<(), AccountError> {
@@ -245,39 +218,6 @@ mod tests {
     }
 
     #[test]
-    fn registered_user_cannot_be_deactivated() {
-        let mut user = AccountFactory::dummy_account();
-
-        let result = user.deactivate();
-
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn allows_changing_password() {
-        let mut user = AccountFactory::dummy_account();
-        let new_password = HashedPassword::new("x".repeat(60)).unwrap();
-
-        user.change_password(new_password.clone());
-
-        assert_eq!(user.password(), &new_password);
-    }
-
-    #[test]
-    fn deleted_user_cannot_be_deactivated() {
-        let mut user = AccountFactory::dummy_account_with_status(AccountStatus::Deleted);
-
-        assert!(user.deactivate().is_err());
-    }
-
-    #[test]
-    fn registered_user_cannot_be_activated_directly() {
-        let mut user = AccountFactory::dummy_account();
-
-        assert!(user.activate().is_err());
-    }
-
-    #[test]
     fn should_not_allow_confirmation_from_non_registered_states() {
         let states = vec![
             AccountStatus::Active,
@@ -321,13 +261,6 @@ mod tests {
         let code = CodeValidation::new(321321).unwrap();
 
         assert!(user.confirm_registration(code).is_err());
-    }
-
-    #[test]
-    fn registered_user_cannot_be_suspended() {
-        let mut user = AccountFactory::dummy_account();
-
-        assert!(user.suspend().is_err());
     }
 
     #[test]
