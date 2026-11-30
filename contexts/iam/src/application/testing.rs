@@ -17,7 +17,7 @@ use crate::{
         Account, code_validation::CodeValidation, hashed_password::HashedPassword,
     },
 };
-use shared::{Fault, IdGenerator};
+use shared::{BoxFuture, Fault, IdGenerator};
 use std::{
     collections::HashMap,
     future::Future,
@@ -113,30 +113,42 @@ impl FakeAccountAdapter {
 }
 
 impl AccountRepository for FakeAccountAdapter {
-    fn find_by_username(&self, username: &str) -> Result<Option<Account>, Fault> {
-        let accounts = self.store(AccountOperation::FindByUsername)?;
-        Ok(accounts
-            .iter()
-            .find(|account| account.username().value() == username)
-            .cloned())
+    fn find_by_username<'a>(
+        &'a self,
+        username: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Account>, Fault>> {
+        Box::pin(async move {
+            let accounts = self.store(AccountOperation::FindByUsername)?;
+            Ok(accounts
+                .iter()
+                .find(|account| account.username().value() == username)
+                .cloned())
+        })
     }
 
-    fn find_by_email(&self, email: &str) -> Result<Option<Account>, Fault> {
-        let accounts = self.store(AccountOperation::FindByEmail)?;
-        Ok(accounts
-            .iter()
-            .find(|account| account.email().value() == email)
-            .cloned())
+    fn find_by_email<'a>(
+        &'a self,
+        email: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Account>, Fault>> {
+        Box::pin(async move {
+            let accounts = self.store(AccountOperation::FindByEmail)?;
+            Ok(accounts
+                .iter()
+                .find(|account| account.email().value() == email)
+                .cloned())
+        })
     }
 
-    fn save(&self, account: &Account) -> Result<(), Fault> {
-        let mut accounts = self.store(AccountOperation::Save)?;
-        // Mismo id: reemplaza, como cualquier repositorio (contrato).
-        match accounts.iter_mut().find(|a| a.id() == account.id()) {
-            Some(existing) => *existing = account.clone(),
-            None => accounts.push(account.clone()),
-        }
-        Ok(())
+    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
+        Box::pin(async move {
+            let mut accounts = self.store(AccountOperation::Save)?;
+            // Mismo id: reemplaza, como cualquier repositorio (contrato).
+            match accounts.iter_mut().find(|a| a.id() == account.id()) {
+                Some(existing) => *existing = account.clone(),
+                None => accounts.push(account.clone()),
+            }
+            Ok(())
+        })
     }
 }
 
@@ -197,20 +209,29 @@ impl FixedPasswordHashingAdapter {
 }
 
 impl PasswordHashingService for FixedPasswordHashingAdapter {
-    fn hash(&self, password: &str) -> Result<HashedPassword, Fault> {
-        self.check(PasswordHashingOperation::Hash)?;
-        Ok(
-            HashedPassword::new(format!("{FIXED_HASH_PREFIX}{password}"))
-                .expect("invariante: el prefijo ya es más largo que lo que pide HashedPassword"),
-        )
+    fn hash<'a>(&'a self, password: &'a str) -> BoxFuture<'a, Result<HashedPassword, Fault>> {
+        Box::pin(async move {
+            self.check(PasswordHashingOperation::Hash)?;
+            Ok(
+                HashedPassword::new(format!("{FIXED_HASH_PREFIX}{password}")).expect(
+                    "invariante: el prefijo ya es más largo que lo que pide HashedPassword",
+                ),
+            )
+        })
     }
 
-    fn verify(&self, password: &str, hashed_password: &str) -> Result<bool, Fault> {
-        self.check(PasswordHashingOperation::Verify)?;
-        let hashed = hashed_password
-            .strip_prefix(FIXED_HASH_PREFIX)
-            .ok_or_else(|| Fault::new("fixed password hashing: unreadable hash"))?;
-        Ok(hashed == password)
+    fn verify<'a>(
+        &'a self,
+        password: &'a str,
+        hashed_password: &'a str,
+    ) -> BoxFuture<'a, Result<bool, Fault>> {
+        Box::pin(async move {
+            self.check(PasswordHashingOperation::Verify)?;
+            let hashed = hashed_password
+                .strip_prefix(FIXED_HASH_PREFIX)
+                .ok_or_else(|| Fault::new("fixed password hashing: unreadable hash"))?;
+            Ok(hashed == password)
+        })
     }
 }
 
@@ -237,16 +258,22 @@ impl SpyPasswordHashingAdapter {
 }
 
 impl PasswordHashingService for SpyPasswordHashingAdapter {
-    fn hash(&self, password: &str) -> Result<HashedPassword, Fault> {
-        self.hasher.hash(password)
+    fn hash<'a>(&'a self, password: &'a str) -> BoxFuture<'a, Result<HashedPassword, Fault>> {
+        Box::pin(async move { self.hasher.hash(password).await })
     }
 
-    fn verify(&self, password: &str, hashed_password: &str) -> Result<bool, Fault> {
-        self.verify_calls
-            .lock()
-            .expect("invariante: mutex sin envenenar")
-            .push((password.to_string(), hashed_password.to_string()));
-        self.hasher.verify(password, hashed_password)
+    fn verify<'a>(
+        &'a self,
+        password: &'a str,
+        hashed_password: &'a str,
+    ) -> BoxFuture<'a, Result<bool, Fault>> {
+        Box::pin(async move {
+            self.verify_calls
+                .lock()
+                .expect("invariante: mutex sin envenenar")
+                .push((password.to_string(), hashed_password.to_string()));
+            self.hasher.verify(password, hashed_password).await
+        })
     }
 }
 
@@ -329,22 +356,26 @@ impl FakeAccessTokenAdapter {
 }
 
 impl AccessTokenService for FakeAccessTokenAdapter {
-    fn issue(&self, account_id: &str) -> Result<String, Fault> {
-        self.check(AccessTokenOperation::Issue)?;
-        Ok(self.record(account_id, false))
+    fn issue<'a>(&'a self, account_id: &'a str) -> BoxFuture<'a, Result<String, Fault>> {
+        Box::pin(async move {
+            self.check(AccessTokenOperation::Issue)?;
+            Ok(self.record(account_id, false))
+        })
     }
 
-    fn verify(&self, token: &str) -> Result<AccessTokenVerdict, Fault> {
-        self.check(AccessTokenOperation::Verify)?;
-        let issued = self.issued.lock().expect("invariante: mutex sin envenenar");
-        Ok(match issued.get(token) {
-            Some(IssuedToken {
-                account_id,
-                expired: false,
-            }) => AccessTokenVerdict::Valid {
-                account_id: account_id.clone(),
-            },
-            _ => AccessTokenVerdict::Invalid,
+    fn verify<'a>(&'a self, token: &'a str) -> BoxFuture<'a, Result<AccessTokenVerdict, Fault>> {
+        Box::pin(async move {
+            self.check(AccessTokenOperation::Verify)?;
+            let issued = self.issued.lock().expect("invariante: mutex sin envenenar");
+            Ok(match issued.get(token) {
+                Some(IssuedToken {
+                    account_id,
+                    expired: false,
+                }) => AccessTokenVerdict::Valid {
+                    account_id: account_id.clone(),
+                },
+                _ => AccessTokenVerdict::Invalid,
+            })
         })
     }
 }
@@ -374,11 +405,13 @@ impl FixedVerificationCodeAdapter {
 }
 
 impl VerificationCodeService for FixedVerificationCodeAdapter {
-    fn generate(&self) -> Result<CodeValidation, Fault> {
-        if self.failing {
-            return Err(Fault::new("fixed verification code outage"));
-        }
-        Ok(self.code)
+    fn generate(&self) -> BoxFuture<'_, Result<CodeValidation, Fault>> {
+        Box::pin(async move {
+            if self.failing {
+                return Err(Fault::new("fixed verification code outage"));
+            }
+            Ok(self.code)
+        })
     }
 }
 

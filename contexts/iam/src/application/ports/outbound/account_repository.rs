@@ -1,12 +1,16 @@
 use crate::domain::model::account::Account;
-use shared::Fault;
+use shared::{BoxFuture, Fault};
 
 /// Persistencia de cuentas. No declara errores (ERR-3): cualquier falla técnica
 /// es `Fault` (árbol B). "No existe" no es un error: `find_*` devuelve `None`.
 pub trait AccountRepository: Send + Sync {
-    fn find_by_username(&self, username: &str) -> Result<Option<Account>, Fault>;
+    fn find_by_username<'a>(
+        &'a self,
+        username: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Account>, Fault>>;
 
-    fn find_by_email(&self, email: &str) -> Result<Option<Account>, Fault>;
+    fn find_by_email<'a>(&'a self, email: &'a str)
+    -> BoxFuture<'a, Result<Option<Account>, Fault>>;
 
-    fn save(&self, account: &Account) -> Result<(), Fault>;
+    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>>;
 }

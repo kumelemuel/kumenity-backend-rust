@@ -47,7 +47,7 @@ pub struct IamContainer {
 impl IamContainer {
     /// Fails if the decoy hash cannot be generated: without it, sign-in would
     /// reveal which usernames exist (D6), so the server does not start.
-    pub fn initialize(access_tokens: Arc<JwtAccessTokenAdapter>) -> Result<Self, Fault> {
+    pub async fn initialize(access_tokens: Arc<JwtAccessTokenAdapter>) -> Result<Self, Fault> {
         let account_repository = Arc::new(InMemoryAccountAdapter::new());
         let password_hasher = Arc::new(Argon2PasswordHashingAdapter::new());
 
@@ -59,7 +59,7 @@ impl IamContainer {
         );
         // Hashed once, with the same adapter and parameters as real
         // passwords, so verifying against it costs the same (D6).
-        let decoy_hash = password_hasher.hash(&random_decoy_password())?;
+        let decoy_hash = password_hasher.hash(&random_decoy_password()).await?;
         let authenticate_account = AuthenticateAccountHandler::new(
             account_repository.clone(),
             password_hasher.clone(),

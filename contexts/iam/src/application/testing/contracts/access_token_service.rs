@@ -11,14 +11,8 @@
 //!   vencido (el puerto no puede emitirlo: `issue` siempre da uno vigente);
 //! - `another_issuer`: un servicio sano con otra clave.
 //!
-//! Forma async de la receta "Puerto todavía síncrono" (D12, R16b): los casos y
-//! los helpers son `async fn` y la macro recibe `run`. Los helpers, y los casos
-//! que llaman al puerto directamente, lo hacen sin `.await` hasta R23, que lo
-//! pasa a `BoxFuture`.
-#![expect(
-    clippy::unused_async,
-    reason = "puerto todavía síncrono: se quita en su rebanada de asincronía"
-)]
+//! Los casos y los helpers son `async fn` y la macro recibe `run` (D12, R16b);
+//! desde R23 el puerto devuelve `BoxFuture` y lo esperan con `.await`.
 
 use crate::application::ports::outbound::{
     access_token_service::AccessTokenService, dtos::access_token_payloads::AccessTokenVerdict,
@@ -30,6 +24,7 @@ const BOB: &str = "a7b8c9d0-e1f2-4a3b-9c4d-5e6f7a8b9c0d";
 async fn issue(service: &impl AccessTokenService, account_id: &str) -> String {
     service
         .issue(account_id)
+        .await
         .expect("contrato: issue no falla con el servicio sano")
 }
 
@@ -46,7 +41,7 @@ pub async fn issued_token_is_valid_for_its_account<S: AccessTokenService>(
     let service = new_service();
     let token = issue(&service, ALICE).await;
 
-    let result = service.verify(&token);
+    let result = service.verify(&token).await;
 
     assert_eq!(result.ok(), Some(valid(ALICE)));
 }
@@ -59,8 +54,8 @@ pub async fn each_token_carries_its_own_account<S: AccessTokenService>(
     let alice = issue(&service, ALICE).await;
     let bob = issue(&service, BOB).await;
 
-    assert_eq!(service.verify(&alice).ok(), Some(valid(ALICE)));
-    assert_eq!(service.verify(&bob).ok(), Some(valid(BOB)));
+    assert_eq!(service.verify(&alice).await.ok(), Some(valid(ALICE)));
+    assert_eq!(service.verify(&bob).await.ok(), Some(valid(BOB)));
 }
 
 /// Un token mal formado es un veredicto, no un `Fault` (ERR-3.1).
@@ -69,7 +64,7 @@ pub async fn malformed_token_is_an_invalid_verdict<S: AccessTokenService>(
 ) {
     let service = new_service();
 
-    let result = service.verify("not-a-token");
+    let result = service.verify("not-a-token").await;
 
     assert!(
         matches!(result, Ok(AccessTokenVerdict::Invalid)),
@@ -85,7 +80,7 @@ pub async fn tampered_token_is_an_invalid_verdict<S: AccessTokenService>(
     let mut token = issue(&service, ALICE).await;
     token.push_str("tampered");
 
-    let result = service.verify(&token);
+    let result = service.verify(&token).await;
 
     assert!(
         matches!(result, Ok(AccessTokenVerdict::Invalid)),
@@ -103,7 +98,7 @@ pub async fn token_from_another_issuer_is_an_invalid_verdict<S: AccessTokenServi
     issue(&service, BOB).await;
     let token = issue(&another_issuer(), ALICE).await;
 
-    let result = service.verify(&token);
+    let result = service.verify(&token).await;
 
     assert!(
         matches!(result, Ok(AccessTokenVerdict::Invalid)),
@@ -119,7 +114,7 @@ pub async fn expired_token_is_an_invalid_verdict<S: AccessTokenService>(
     let service = new_service();
     let token = expired_token(&service, ALICE);
 
-    let result = service.verify(&token);
+    let result = service.verify(&token).await;
 
     assert!(
         matches!(result, Ok(AccessTokenVerdict::Invalid)),

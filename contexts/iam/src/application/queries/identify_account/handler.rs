@@ -38,13 +38,17 @@ impl IdentifyAccountUseCase for IdentifyAccountHandler {
             // cannot belong to any account: `NotFound`, never a new 400.
             // `?` propagates the `Fault` of each lookup as tree B.
             let by_email = match Email::new(query.identify.clone()) {
-                Ok(email) => self.account_repository.find_by_email(email.value())?,
+                Ok(email) => self.account_repository.find_by_email(email.value()).await?,
                 Err(EmailError::Invalid) => None,
             };
             let found = match by_email {
                 Some(account) => Some(account),
                 None => match Username::new(query.identify) {
-                    Ok(username) => self.account_repository.find_by_username(username.value())?,
+                    Ok(username) => {
+                        self.account_repository
+                            .find_by_username(username.value())
+                            .await?
+                    }
                     Err(UsernameError::Invalid) => None,
                 },
             };

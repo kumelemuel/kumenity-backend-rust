@@ -80,7 +80,8 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
             // (ERR-1). `?` propagates the `Fault` as tree B.
             if self
                 .account_repository
-                .find_by_email(draft.email().value())?
+                .find_by_email(draft.email().value())
+                .await?
                 .is_some()
             {
                 return Err(Failure::expected(Conflict { resource: "email" }));
@@ -88,7 +89,8 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
 
             if self
                 .account_repository
-                .find_by_username(draft.username().value())?
+                .find_by_username(draft.username().value())
+                .await?
                 .is_some()
             {
                 return Err(Failure::expected(Conflict {
@@ -96,13 +98,13 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
                 }));
             }
 
-            let hashed_password = self.password_hasher.hash(&cmd.password)?;
+            let hashed_password = self.password_hasher.hash(&cmd.password).await?;
 
             let id = AccountId::new(self.id_generator.next_id());
-            let code = self.verification_codes.generate()?;
+            let code = self.verification_codes.generate().await?;
             let account = Account::create(id, draft, hashed_password, code);
 
-            self.account_repository.save(&account)?;
+            self.account_repository.save(&account).await?;
 
             Ok(RegisterAccountResponse {
                 id: account.id().as_str().to_owned(),
@@ -187,8 +189,7 @@ mod tests {
         let response = register_with(repo.clone(), valid_input()).expect("registro válido");
 
         assert_eq!(response.id, ID);
-        let saved = repo
-            .find_by_email("john@example.com")
+        let saved = block_on(repo.find_by_email("john@example.com"))
             .expect("invariante: el Fake vacío no falla")
             .expect("la cuenta quedó guardada");
         assert_eq!(saved.id().as_str(), ID);
@@ -200,8 +201,7 @@ mod tests {
 
         register_with(repo.clone(), valid_input()).expect("registro válido");
 
-        let saved = repo
-            .find_by_email("john@example.com")
+        let saved = block_on(repo.find_by_email("john@example.com"))
             .expect("invariante: el Fake vacío no falla")
             .expect("la cuenta quedó guardada");
         assert_eq!(
@@ -227,7 +227,7 @@ mod tests {
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
         assert!(
-            repo.find_by_email("john@example.com")
+            block_on(repo.find_by_email("john@example.com"))
                 .expect("invariante: el Fake vacío no falla")
                 .is_none(),
             "no account is saved without its code"

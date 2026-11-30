@@ -4,14 +4,8 @@
 //! El puerto no declara errores (ERR-3): cualquier falla es `Fault`, así que no
 //! hay casos por variante ni escenarios de la fábrica para provocarlas.
 //!
-//! Forma async de la receta "Puerto todavía síncrono" (D12, R16b): los casos y
-//! los helpers son `async fn` y la macro recibe `run`. Los helpers, y los casos
-//! que llaman al puerto directamente, lo hacen sin `.await` hasta R23, que lo
-//! pasa a `BoxFuture`.
-#![expect(
-    clippy::unused_async,
-    reason = "puerto todavía síncrono: se quita en su rebanada de asincronía"
-)]
+//! Los casos y los helpers son `async fn` y la macro recibe `run` (D12, R16b);
+//! desde R23 el puerto devuelve `BoxFuture` y lo esperan con `.await`.
 
 use crate::{
     application::ports::outbound::account_repository::AccountRepository,
@@ -59,12 +53,14 @@ fn snapshot(account: &Account) -> Snapshot {
 async fn save(adapter: &impl AccountRepository, account: &Account) {
     adapter
         .save(account)
+        .await
         .expect("contrato: save no falla con el adaptador sano");
 }
 
 async fn by_email(adapter: &impl AccountRepository, value: &str) -> Option<Snapshot> {
     adapter
         .find_by_email(value)
+        .await
         .expect("contrato: find_by_email no falla con el adaptador sano")
         .as_ref()
         .map(snapshot)
@@ -73,6 +69,7 @@ async fn by_email(adapter: &impl AccountRepository, value: &str) -> Option<Snaps
 async fn by_username(adapter: &impl AccountRepository, value: &str) -> Option<Snapshot> {
     adapter
         .find_by_username(value)
+        .await
         .expect("contrato: find_by_username no falla con el adaptador sano")
         .as_ref()
         .map(snapshot)

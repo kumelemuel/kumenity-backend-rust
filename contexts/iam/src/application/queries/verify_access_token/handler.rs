@@ -30,7 +30,7 @@ impl VerifyAccessTokenUseCase for VerifyAccessTokenHandler {
     ) -> BoxFuture<'_, Result<VerifyAccessTokenResponse, Failure<VerifyAccessTokenError>>> {
         Box::pin(async move {
             // `?` propagates the `Fault` as tree B.
-            let verdict = self.access_tokens.verify(&query.token)?;
+            let verdict = self.access_tokens.verify(&query.token).await?;
 
             // `Invalid` is a success of the port that this use case treats as an
             // error (ERR-3). The account id is not validated here: the contexts
@@ -66,7 +66,7 @@ mod tests {
     #[test]
     fn returns_account_id_for_valid_token() {
         let access_tokens = Arc::new(FakeAccessTokenAdapter::new());
-        let token = access_tokens.issue(ACCOUNT_ID).expect("issue");
+        let token = block_on(access_tokens.issue(ACCOUNT_ID)).expect("issue");
 
         let result = verify(access_tokens, &token);
 
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn fails_with_unexpected_when_verify_fails() {
         let access_tokens = Arc::new(FakeAccessTokenAdapter::new());
-        let token = access_tokens.issue(ACCOUNT_ID).expect("issue");
+        let token = block_on(access_tokens.issue(ACCOUNT_ID)).expect("issue");
         let failing =
             Arc::new(FakeAccessTokenAdapter::new().failing_on(AccessTokenOperation::Verify));
 

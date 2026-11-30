@@ -1,5 +1,5 @@
 use crate::domain::model::account::hashed_password::HashedPassword;
-use shared::Fault;
+use shared::{BoxFuture, Fault};
 
 /// Hashes passwords and checks a password against a stored hash.
 ///
@@ -10,6 +10,10 @@ use shared::Fault;
 /// `hash` answers a `HashedPassword`: a hash that is not one cannot reach
 /// the account (TDD-2.7).
 pub trait PasswordHashingService: Send + Sync {
-    fn hash(&self, password: &str) -> Result<HashedPassword, Fault>;
-    fn verify(&self, password: &str, hashed_password: &str) -> Result<bool, Fault>;
+    fn hash<'a>(&'a self, password: &'a str) -> BoxFuture<'a, Result<HashedPassword, Fault>>;
+    fn verify<'a>(
+        &'a self,
+        password: &'a str,
+        hashed_password: &'a str,
+    ) -> BoxFuture<'a, Result<bool, Fault>>;
 }

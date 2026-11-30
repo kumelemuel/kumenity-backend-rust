@@ -55,7 +55,7 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
 
             // `find_*` answers an Option; this use case requires the account
             // (ERR-1). `?` propagates the `Fault` as tree B.
-            let Some(account) = self.account_repository.find_by_email(email.value())? else {
+            let Some(account) = self.account_repository.find_by_email(email.value()).await? else {
                 return Err(Failure::expected(NotFound {
                     resource: "account",
                 }));
@@ -74,7 +74,7 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
                 // answer (D1).
                 .map_err(|AccountInvalidVerification| Failure::expected(InvalidVerification))?;
 
-            self.account_repository.save(&account)?;
+            self.account_repository.save(&account).await?;
 
             Ok(VerifyAccountResponse)
         })
@@ -120,8 +120,7 @@ mod tests {
         let result = verify_with(repo.clone(), valid_command());
 
         assert!(result.is_ok(), "{result:?}");
-        let saved = repo
-            .find_by_email("john@example.com")
+        let saved = block_on(repo.find_by_email("john@example.com"))
             .expect("invariante: el Fake responde")
             .expect("invariante: la cuenta está guardada");
         assert_eq!(saved.status().as_str(), "active");

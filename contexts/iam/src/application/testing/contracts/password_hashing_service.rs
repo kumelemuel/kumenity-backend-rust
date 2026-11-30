@@ -6,14 +6,8 @@
 //! respuesta (`Ok(false)`); un hash ilegible es una falla técnica (`Fault`).
 //! Que el hash sea un `HashedPassword` lo asegura el tipo de `hash` (TDD-2.7).
 //!
-//! Forma async de la receta "Puerto todavía síncrono" (D12, R16b): los casos y
-//! los helpers son `async fn` y la macro recibe `run`. Los helpers, y los casos
-//! que llaman al puerto directamente, lo hacen sin `.await` hasta R23, que lo
-//! pasa a `BoxFuture`.
-#![expect(
-    clippy::unused_async,
-    reason = "puerto todavía síncrono: se quita en su rebanada de asincronía"
-)]
+//! Los casos y los helpers son `async fn` y la macro recibe `run` (D12, R16b);
+//! desde R23 el puerto devuelve `BoxFuture` y lo esperan con `.await`.
 
 use crate::{
     application::ports::outbound::password_hashing_service::PasswordHashingService,
@@ -26,12 +20,14 @@ const ANOTHER: &str = "correct horse battery stapler";
 async fn hash(service: &impl PasswordHashingService, password: &str) -> HashedPassword {
     service
         .hash(password)
+        .await
         .expect("contrato: hash no falla con el adaptador sano")
 }
 
 async fn verify(service: &impl PasswordHashingService, password: &str, hashed: &str) -> bool {
     service
         .verify(password, hashed)
+        .await
         .expect("contrato: verify no falla con un hash que produjo el adaptador")
 }
 
@@ -64,7 +60,7 @@ pub async fn hash_is_not_the_password<S: PasswordHashingService>(new_service: im
 pub async fn corrupt_hash_is_a_fault<S: PasswordHashingService>(new_service: impl Fn() -> S) {
     let service = new_service();
 
-    let result = service.verify(PASSWORD, "not-a-hash");
+    let result = service.verify(PASSWORD, "not-a-hash").await;
 
     assert!(result.is_err(), "{result:?}");
 }
@@ -80,7 +76,7 @@ pub async fn truncated_hash_is_a_fault<S: PasswordHashingService>(new_service: i
         .rsplit_once('$')
         .expect("contrato: el hash tiene secciones separadas por `$`");
 
-    let result = service.verify(PASSWORD, truncated);
+    let result = service.verify(PASSWORD, truncated).await;
 
     assert!(result.is_err(), "{truncated}: {result:?}");
 }
@@ -88,7 +84,7 @@ pub async fn truncated_hash_is_a_fault<S: PasswordHashingService>(new_service: i
 /// Genera un `#[test]` por caso del contrato para un adaptador.
 ///
 /// `run`: ejecuta el future de cada caso (`block_on` para los dobles y Argon2,
-/// que hoy bloquea; pasa a un runtime real en R23).
+/// que hoy bloquea; pasa a un runtime real en R28, con `spawn_blocking`).
 #[macro_export]
 macro_rules! password_hashing_service_contract {
     (new_service: $new_service:expr, run: $run:expr $(,)?) => {
