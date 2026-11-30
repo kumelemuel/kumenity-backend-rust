@@ -4,14 +4,7 @@
 //! El puerto no declara errores (ERR-3): cualquier falla es `Fault`, así que no
 //! hay casos por variante ni escenarios de la fábrica para provocarlas.
 //!
-//! Forma async de la receta "Puerto todavía síncrono" (D12, R16b): los casos y
-//! los helpers son `async fn` y la macro recibe `run`. Los helpers, y los casos
-//! que llaman al puerto directamente, lo hacen sin `.await` hasta R24, que lo
-//! pasa a `BoxFuture`.
-#![expect(
-    clippy::unused_async,
-    reason = "puerto todavía síncrono: se quita en su rebanada de asincronía"
-)]
+//! Los casos y los helpers son `async fn` y la macro recibe `run`.
 
 use crate::{
     application::ports::outbound::community_repository::CommunityRepository,
@@ -58,12 +51,14 @@ fn snapshot(community: &Community) -> Snapshot {
 async fn save(adapter: &impl CommunityRepository, community: &Community) {
     adapter
         .save(community)
+        .await
         .expect("contrato: save no falla con el adaptador sano");
 }
 
 async fn find(adapter: &impl CommunityRepository, value: &str) -> Option<Snapshot> {
     adapter
         .find_by_slug(value)
+        .await
         .expect("contrato: find_by_slug no falla con el adaptador sano")
         .as_ref()
         .map(snapshot)

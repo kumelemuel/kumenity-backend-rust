@@ -2,7 +2,7 @@ use crate::{
     application::ports::outbound::community_repository::CommunityRepository,
     domain::model::community::{Community, community_id::CommunityId},
 };
-use shared::Fault;
+use shared::{BoxFuture, Fault};
 use std::{
     collections::HashMap,
     sync::{Mutex, MutexGuard},
@@ -31,18 +31,25 @@ impl InMemoryCommunityAdapter {
 }
 
 impl CommunityRepository for InMemoryCommunityAdapter {
-    fn find_by_slug(&self, slug: &str) -> Result<Option<Community>, Fault> {
-        Ok(self
-            .store()
-            .values()
-            .find(|community| community.slug().as_str() == slug)
-            .cloned())
+    fn find_by_slug<'a>(
+        &'a self,
+        slug: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Community>, Fault>> {
+        Box::pin(async move {
+            Ok(self
+                .store()
+                .values()
+                .find(|community| community.slug().as_str() == slug)
+                .cloned())
+        })
     }
 
-    fn save(&self, community: &Community) -> Result<(), Fault> {
-        self.store()
-            .insert(community.id().clone(), community.clone());
-        Ok(())
+    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>> {
+        Box::pin(async move {
+            self.store()
+                .insert(community.id().clone(), community.clone());
+            Ok(())
+        })
     }
 }
 

@@ -64,7 +64,8 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
             // tree B.
             if self
                 .community_repository
-                .find_by_slug(slug.as_str())?
+                .find_by_slug(slug.as_str())
+                .await?
                 .is_some()
             {
                 return Err(Failure::expected(Conflict { resource: "slug" }));
@@ -91,7 +92,7 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
                 command.is_public,
             );
 
-            self.community_repository.save(&community)?;
+            self.community_repository.save(&community).await?;
 
             Ok(CreateCommunityResponse {
                 id: community.id().as_str().to_string(),
@@ -142,8 +143,7 @@ mod tests {
         let response = result.expect("the community is created");
         assert_eq!(response.slug, "community-test");
         assert_eq!(response.name, "Community Test");
-        let saved = repo
-            .find_by_slug("community-test")
+        let saved = block_on(repo.find_by_slug("community-test"))
             .expect("invariante: el doble sano no falla")
             .expect("the community is saved");
         assert_eq!(saved.owner_id().as_str(), OWNER);
@@ -156,8 +156,7 @@ mod tests {
         let response = create_with(repo.clone(), valid_input()).expect("the community is created");
 
         assert_eq!(response.id, ID);
-        let saved = repo
-            .find_by_slug("community-test")
+        let saved = block_on(repo.find_by_slug("community-test"))
             .expect("invariante: el doble sano no falla")
             .expect("the community is saved");
         assert_eq!(saved.id().as_str(), ID);
