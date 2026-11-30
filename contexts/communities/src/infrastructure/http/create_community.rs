@@ -1,7 +1,11 @@
 use crate::{
     application::{
         commands::create_community::{CreateCommunityCommand, CreateCommunityError},
-        errors::{conflict::Conflict, invalid_owner::InvalidOwner, validation::Validation},
+        errors::{
+            conflict::Conflict,
+            field::{Field, OwnerRejection},
+            validation::Validation,
+        },
         ports::inbound::create_community_use_case::CreateCommunityUseCase,
     },
     infrastructure::http::{
@@ -41,29 +45,37 @@ pub async fn create(
         Err(Failure::Expected(error)) => match error {
             CreateCommunityError::Validation(leaf) => validation(leaf),
             CreateCommunityError::Conflict(leaf) => conflict(leaf),
-            CreateCommunityError::InvalidOwner(leaf) => invalid_owner(leaf),
         },
         Err(Failure::Unexpected(fault)) => unexpected(&fault),
     }
 }
 
-/// One helper per leaf (ERR-4). A field or resource the handler does not
-/// emit is a bug, not a client error: tree B.
+/// One helper per leaf (ERR-4). One code per field, and per reason when the
+/// field has several, with no wildcard: a field the edge does not know does
+/// not compile. The owner keeps the `IAM_` codes of today (D2 a).
 fn validation(leaf: Validation) -> Response {
     let (code, message) = match leaf.field {
-        "slug" => (
+        Field::Slug => (
             codes::COMMUNITIES_INVALID_COMMUNITY_SLUG,
             codes::COMMUNITIES_INVALID_COMMUNITY_SLUG_MESSAGE,
         ),
-        "name" => (
+        Field::Name => (
             codes::COMMUNITIES_INVALID_COMMUNITY_NAME,
             codes::COMMUNITIES_INVALID_COMMUNITY_NAME_MESSAGE,
         ),
-        field => return unexpected(&unmapped("validation field", field)),
+        Field::Owner(OwnerRejection::Nil) => (
+            codes::IAM_INVALID_ACCOUNT_ID,
+            codes::IAM_INVALID_ACCOUNT_ID_MESSAGE,
+        ),
+        Field::Owner(OwnerRejection::WrongFormat) => (
+            codes::IAM_INVALID_ACCOUNT_ID_FORMAT,
+            codes::IAM_INVALID_ACCOUNT_ID_FORMAT_MESSAGE,
+        ),
     };
     error(StatusCode::BAD_REQUEST, code, message)
 }
 
+/// A resource the handler does not emit is a bug, not a client error: tree B.
 fn conflict(leaf: Conflict) -> Response {
     let (code, message) = match leaf.resource {
         "slug" => (
@@ -73,21 +85,6 @@ fn conflict(leaf: Conflict) -> Response {
         resource => return unexpected(&unmapped("conflict resource", resource)),
     };
     error(StatusCode::CONFLICT, code, message)
-}
-
-/// D2 a): the `IAM_` codes of today, one per reason.
-fn invalid_owner(leaf: InvalidOwner) -> Response {
-    let (code, message) = match leaf {
-        InvalidOwner::Nil => (
-            codes::IAM_INVALID_ACCOUNT_ID,
-            codes::IAM_INVALID_ACCOUNT_ID_MESSAGE,
-        ),
-        InvalidOwner::WrongFormat => (
-            codes::IAM_INVALID_ACCOUNT_ID_FORMAT,
-            codes::IAM_INVALID_ACCOUNT_ID_FORMAT_MESSAGE,
-        ),
-    };
-    error(StatusCode::BAD_REQUEST, code, message)
 }
 
 fn unmapped(kind: &str, name: &str) -> Fault {
@@ -197,14 +194,6 @@ mod tests {
     }
 
     #[test]
-    fn an_unmapped_validation_field_returns_500() {
-        let response = respond(|| Failure::expected(Validation { field: "topic" }));
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body_of(response), D7_BODY);
-    }
-
-    #[test]
     fn an_unmapped_conflict_resource_returns_500() {
         let response = respond(|| Failure::expected(Conflict { resource: "name" }));
 
@@ -215,7 +204,7 @@ mod tests {
     #[test]
     fn a_slug_validation_returns_400_communities_invalid_community_slug() {
         assert_body(
-            respond(|| Failure::expected(Validation { field: "slug" })),
+            respond(|| Failure::expected(Validation { field: Field::Slug })),
             StatusCode::BAD_REQUEST,
             "COMMUNITIES_INVALID_COMMUNITY_SLUG",
             "Please enter a valid community slug.",
@@ -225,7 +214,7 @@ mod tests {
     #[test]
     fn a_name_validation_returns_400_communities_invalid_community_name() {
         assert_body(
-            respond(|| Failure::expected(Validation { field: "name" })),
+            respond(|| Failure::expected(Validation { field: Field::Name })),
             StatusCode::BAD_REQUEST,
             "COMMUNITIES_INVALID_COMMUNITY_NAME",
             "Please enter a valid community name.",
@@ -245,7 +234,11 @@ mod tests {
     #[test]
     fn a_nil_owner_returns_400_iam_invalid_account_id() {
         assert_body(
-            respond(|| Failure::expected(InvalidOwner::Nil)),
+            respond(|| {
+                Failure::expected(Validation {
+                    field: Field::Owner(OwnerRejection::Nil),
+                })
+            }),
             StatusCode::BAD_REQUEST,
             "IAM_INVALID_ACCOUNT_ID",
             "The account ID is invalid.",
@@ -255,7 +248,11 @@ mod tests {
     #[test]
     fn a_malformed_owner_returns_400_iam_invalid_account_id_format() {
         assert_body(
-            respond(|| Failure::expected(InvalidOwner::WrongFormat)),
+            respond(|| {
+                Failure::expected(Validation {
+                    field: Field::Owner(OwnerRejection::WrongFormat),
+                })
+            }),
             StatusCode::BAD_REQUEST,
             "IAM_INVALID_ACCOUNT_ID_FORMAT",
             "The account ID format is invalid.",

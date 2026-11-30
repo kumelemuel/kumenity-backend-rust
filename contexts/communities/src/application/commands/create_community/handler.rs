@@ -1,7 +1,11 @@
 use super::{CreateCommunityCommand, CreateCommunityError, CreateCommunityResponse};
 use crate::{
     application::{
-        errors::{conflict::Conflict, invalid_owner::InvalidOwner, validation::Validation},
+        errors::{
+            conflict::Conflict,
+            field::{Field, OwnerRejection},
+            validation::Validation,
+        },
         ports::{
             inbound::create_community_use_case::CreateCommunityUseCase,
             outbound::community_repository::CommunityRepository,
@@ -51,7 +55,7 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
     ) -> Result<CreateCommunityResponse, Failure<CreateCommunityError>> {
         // Domain errors → flat leaf of the contract, by variant (ERR-2).
         let slug = CommunitySlug::new(command.slug)
-            .map_err(|InvalidCommunitySlug| Failure::expected(Validation { field: "slug" }))?;
+            .map_err(|InvalidCommunitySlug| Failure::expected(Validation { field: Field::Slug }))?;
 
         // `find_by_slug` answers an Option; this use case decides that
         // existing is a conflict (ERR-1). `?` propagates the `Fault` as
@@ -65,13 +69,16 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
         }
 
         let owner_id = command.owner_id.parse::<OwnerId>().map_err(|error| {
-            Failure::expected(match error {
-                InvalidOwnerId::Nil => InvalidOwner::Nil,
-                InvalidOwnerId::WrongFormat => InvalidOwner::WrongFormat,
+            let reason = match error {
+                InvalidOwnerId::Nil => OwnerRejection::Nil,
+                InvalidOwnerId::WrongFormat => OwnerRejection::WrongFormat,
+            };
+            Failure::expected(Validation {
+                field: Field::Owner(reason),
             })
         })?;
         let name = CommunityName::new(command.name)
-            .map_err(|InvalidCommunityName| Failure::expected(Validation { field: "name" }))?;
+            .map_err(|InvalidCommunityName| Failure::expected(Validation { field: Field::Name }))?;
 
         let community = Community::create(
             CommunityId::new(self.id_generator.next_id()),
@@ -161,7 +168,7 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(CreateCommunityError::Validation(
-                    Validation { field: "slug" }
+                    Validation { field: Field::Slug }
                 )))
             ),
             "{result:?}"
@@ -179,7 +186,7 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(CreateCommunityError::Validation(
-                    Validation { field: "name" }
+                    Validation { field: Field::Name }
                 )))
             ),
             "{result:?}"
@@ -215,8 +222,10 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(CreateCommunityError::InvalidOwner(
-                    InvalidOwner::WrongFormat
+                Err(Failure::Expected(CreateCommunityError::Validation(
+                    Validation {
+                        field: Field::Owner(OwnerRejection::WrongFormat)
+                    }
                 )))
             ),
             "{result:?}"
@@ -237,8 +246,10 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(CreateCommunityError::InvalidOwner(
-                    InvalidOwner::Nil
+                Err(Failure::Expected(CreateCommunityError::Validation(
+                    Validation {
+                        field: Field::Owner(OwnerRejection::Nil)
+                    }
                 )))
             ),
             "{result:?}"
@@ -277,8 +288,10 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(CreateCommunityError::InvalidOwner(
-                    InvalidOwner::WrongFormat
+                Err(Failure::Expected(CreateCommunityError::Validation(
+                    Validation {
+                        field: Field::Owner(OwnerRejection::WrongFormat)
+                    }
                 )))
             ),
             "{result:?}"
