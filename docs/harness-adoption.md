@@ -12,7 +12,7 @@ Este archivo guarda el estado entre sesiones de la adopción de los principios c
 | Plugin | `craft-backend@ai-harness` 0.12.0 en la auditoría; `tools/architecture` de `v1.0.0-rc.4` desde S4 |
 | Commit auditado | `d0b0eeb` (rama `ci/sync-development`); P1: `bab68c5` (`main`, después de R10b); P2: `0eaab25` (`main`, después de R19) |
 | Revisor | `craft-backend:architecture-reviewer`, auditoría completa en solo lectura |
-| Hallazgos | 133: 26 de severidad alta, 56 media, 51 baja. Desglose por auditoría y revisión en [`archive.md`](harness-adoption/archive.md#cabecera-y-prioridades-lo-resuelto). |
+| Hallazgos | 134: 26 de severidad alta, 56 media, 52 baja. Desglose por auditoría y revisión en [`archive.md`](harness-adoption/archive.md#cabecera-y-prioridades-lo-resuelto). |
 
 ## Cómo mantener este archivo
 
@@ -66,6 +66,7 @@ En [`archive.md`](harness-adoption/archive.md#1-resumen): es la foto de la audit
 | ID | Regla | archivo:línea | Violación | Sev. | Corrección | Estado |
 |---|---|---|---|---|---|---|
 | TDD-1.8 | TDD-1 Test que lo exija | app/src/containers/iam.rs | La propagación del `Fault` del hash del señuelo al arrancar (R9) no tiene test: `IamContainer::initialize` construye Argon2 por dentro y no admite un doble que falle. Hallado en R9 y registrado en P1. | baja | Test de arranque con un hasher que falla, cuando `IamApi` reciba sus adaptadores. | abierto: R28 |
+| TDD-2.12 | TDD-2 Batería portable | contexts/iam/src/application/testing/contracts/password_hashing_service.rs:80-89 | `truncated_hash_is_a_fault` corta el hash en el último `$` y lo envuelve en un `HashedPassword` con `expect("contrato: …")`: depende del largo del hash de Argon2: truncado queda en unos 54 caracteres (51 con el Fixed), apenas por encima del mínimo de 50 de `HashedPassword`. Un adaptador con un hash más corto entra en pánico en el `expect` en lugar de probar el escenario. Nota del revisor de R23; inventariado en R24. | baja | Derivar el hash truncado del resultado del propio adaptador sin depender del largo: p. ej., quitarle caracteres al final mientras siga siendo un `HashedPassword` válido, o que la batería reciba el truncado del caller. | abierto: sin rebanada; con el primer adaptador nuevo de `PasswordHashingService` |
 
 ### RS (rust-stack)
 
@@ -74,7 +75,6 @@ En [`archive.md`](harness-adoption/archive.md#1-resumen): es la foto de la audit
 | RS-1.1 | RS-1 Crate por capa | Cargo.toml:2-5 | Un crate por contexto (`contexts/*`), con las capas como módulos; no hay `kernel/` ni `edge/http`. | alta | `contexts/{ctx}/{domain,application,infrastructure,api}` (migración incremental). | abierto: R27 y R28 |
 | RS-1.2 | RS-1 Kernel | shared/Cargo.toml:2 | El kernel se llama `shared` y tiene capas propias (`application`, `infrastructure/http`). | media | `kernel/` (solo std) + `edge/http`. | abierto: R29 |
 | RS-1.6 | RS-1 Dependencias | app/Cargo.toml:10, 12 | `serde` y `tower` están en `[dependencies]` de `app`, y ningún archivo de producción los usa: `tower::ServiceExt` solo aparece en el `mod tests` de `middleware/auth.rs:57`, y `tower` ya está en `[dev-dependencies]` con `util`. Como `anyhow` (RS-1.4). Hallado en P2. | baja | Quitar los dos de `[dependencies]`; `tower` sigue en `[dev-dependencies]`. | abierto: R26 |
-| RS-3.1 | RS-3 Puertos async | iam/…/ports/outbound/*.rs; communities/…/community_repository.rs:6; los 5 `ports/inbound/*.rs` (`list_public_communities_use_case.rs` se borró en R18 y `verify_access_token_use_case.rs` llegó en R10b) | Todos los puertos son síncronos: un adaptador con E/S real (Postgres) no cabe. Además, Argon2 bloquea el runtime dentro de handlers async. | media | `BoxFuture<'a, Result<…>>` del kernel. | abierto: R16b (d3ab538, fdc1941) dio a las 4 baterías de contrato la forma async, con `run: block_on`; los puertos pasan a `BoxFuture` en R23 y R24. *(P2)* `spawn_blocking` para Argon2 pasa a R28: en legacy, `tokio` en `contexts/iam/Cargo.toml` sería una entrada nueva de `hex_2_core`. *(R23)* iam hecho: `BoxFuture` en `shared` (22b6880), sus 5 puertos entrantes (dbb653d) y sus 4 salientes (47a44da) lo devuelven, y `verify` recibe `&HashedPassword` (836c883); Argon2 sigue bloqueando dentro del future hasta R28. Queda communities (R24) |
 
 ## 3. Reglas que se cumplen
 
@@ -132,17 +132,16 @@ En [`archive.md`](harness-adoption/archive.md#52-errores-y-estructura-recomendac
 
 Tamaños: XS (<50 líneas), S (<200), M (<500), L (>500 o muchos archivos).
 
-Las fases 0 a 3, R20a, S4, R20b, R21a, R21b, R22, R22b y R23 están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas); el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md); el de R22, en [`archive/R22.md`](harness-adoption/archive/R22.md), el de R22b, en [`archive/R22b.md`](harness-adoption/archive/R22b.md), y el de R23, en [`archive/R23.md`](harness-adoption/archive/R23.md).
+Las fases 0 a 3, R20a, S4, R20b, R21a, R21b, R22, R22b, R23 y R24 están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas); el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md); el de R22, en [`archive/R22.md`](harness-adoption/archive/R22.md), el de R22b, en [`archive/R22b.md`](harness-adoption/archive/R22b.md), el de R23, en [`archive/R23.md`](harness-adoption/archive/R23.md), y el de R24, en [`archive/R24.md`](harness-adoption/archive/R24.md).
 
 Una línea por rebanada pendiente, en el orden del plan. El detalle (alcance, IDs, línea base, rojos, riesgos, contrato, tamaño y notas) está en `harness-adoption/slices/<Rn>.md`. *Lista* quiere decir que sus dependencias (§5.4) ya están hechas.
 
 | Rebanada | Estado | Depende de | Detalle |
 |---|---|---|---|
-| R24. communities async | lista | R22 (hecha); paralela a R23 (hecha) | [`R24.md`](harness-adoption/slices/R24.md) |
 | R25. `shared` sin dependencias | lista | R21a (hecha) | [`R25.md`](harness-adoption/slices/R25.md) |
 | R26. `edge/http` e `infrastructure/stderr` | lista | R5 (hecha); paralela a las fases 3 a 5 | [`R26.md`](harness-adoption/slices/R26.md) |
-| **P3.** Punto de replanificación (§5.9) | pendiente | R22 (hecha), R22b (hecha), R24, R25 y R26 | aquí, abajo |
-| R27. Separar `communities` en crates por capa | pendiente | P3 (R22 y R22b hechas, R24, R25, R26) | [`R27.md`](harness-adoption/slices/R27.md) |
+| **P3.** Punto de replanificación (§5.9) | pendiente | R22 (hecha), R22b (hecha), R24 (hecha), R25 y R26 | aquí, abajo |
+| R27. Separar `communities` en crates por capa | pendiente | P3 (R22, R22b y R24 hechas, R25, R26) | [`R27.md`](harness-adoption/slices/R27.md) |
 | R28. Separar `iam` y crear `IamApi::protect` | pendiente | R27, R20b (hecha), R21a (hecha), R21b (hecha), R22b (hecha), R23 (hecha), R25, R26 | [`R28.md`](harness-adoption/slices/R28.md) |
 | R29. `shared` pasa a ser `kernel/` | pendiente | R28 (y `shared/` sin entradas, desde R25) | [`R29.md`](harness-adoption/slices/R29.md) |
 | R29b. `app/` pasa a `apps/server` (D9) | pendiente | R29 | [`R29b.md`](harness-adoption/slices/R29b.md) |
@@ -160,7 +159,7 @@ Las dependencias de cada rebanada pendiente están en el índice de §5.3. El di
 
 ### 5.5 Cambios de contrato HTTP (todos explícitos)
 
-Aquí, las filas pendientes. Las hechas están en [`archive.md`](harness-adoption/archive.md#55-cambios-de-contrato-http-filas-hechas); la última es la de R23 (ninguno: los puertos de iam pasan a `BoxFuture` sin cambiar las respuestas); antes, la de R22b (ninguno: `Field` cerrado cambia los tipos de las hojas, no las respuestas) y la de R22 (D17: `OwnerId` solo en la forma canónica, de 200 a 400 `IAM_INVALID_ACCOUNT_ID_FORMAT` para las formas sin guiones, con llaves y `urn:uuid:`).
+Aquí, las filas pendientes. Las hechas están en [`archive.md`](harness-adoption/archive.md#55-cambios-de-contrato-http-filas-hechas); la última es la de R24 (ninguno: los puertos de communities pasan a `BoxFuture` sin cambiar las respuestas); antes, la de R23 (ninguno, lo mismo en iam), la de R22b (ninguno: `Field` cerrado cambia los tipos de las hojas, no las respuestas) y la de R22 (D17: `OwnerId` solo en la forma canónica, de 200 a 400 `IAM_INVALID_ACCOUNT_ID_FORMAT` para las formas sin guiones, con llaves y `urn:uuid:`).
 
 | Rebanada | Cambio | Tests de caracterización que cambian |
 |---|---|---|
@@ -177,7 +176,7 @@ Desde S1 la columna cuenta entradas con el formato nuevo (una por dependencia en
 
 Aquí, solo los tests con entradas abiertas. Los tests en cero, la conciliación de P2 (las entradas, por número), las de R1, P1, S2, S3 y S4 y las sumas por rebanada anteriores están en [`archive.md`](harness-adoption/archive.md#56-cierre-de-cada-test-de-arquitectura-historia).
 
-| Test | Entradas hoy (después de R23) | Justo antes de S1 | Queda en cero en |
+| Test | Entradas hoy (después de R24) | Justo antes de S1 | Queda en cero en |
 |---|---|---|---|
 | `hex_8_kernel_depends_only_on_std` | 1 | 1 | R25 (R21a −1 `chrono`, a93bb86; R25 −1 `serde`) |
 | `hex_2_core_depends_only_on_std_and_the_kernel` | 8 (15) | 3 | R28 *(P2)*: R20a −1 (`uuid` de iam; d461bbc), R21a −2 (`chrono`; a93bb86), R22 −2 (`uuid`, c73cebe, y `http`, 5dff186, de communities), R25 −1 (`serde` de `shared`), R27 −2 (`axum`, `serde`), R28 −5 (`argon2`, `axum`, `jsonwebtoken`, `rand`, `serde`). Antes de P2: R21 −2, R25 −1, R27 −4, R28 −6 |

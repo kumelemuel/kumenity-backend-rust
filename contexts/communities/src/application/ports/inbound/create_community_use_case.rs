@@ -1,11 +1,11 @@
 use crate::application::commands::create_community::{
     CreateCommunityCommand, CreateCommunityError, CreateCommunityResponse,
 };
-use shared::Failure;
+use shared::{BoxFuture, Failure};
 
 pub trait CreateCommunityUseCase: Send + Sync {
     fn execute(
         &self,
         command: CreateCommunityCommand,
-    ) -> Result<CreateCommunityResponse, Failure<CreateCommunityError>>;
+    ) -> BoxFuture<'_, Result<CreateCommunityResponse, Failure<CreateCommunityError>>>;
 }

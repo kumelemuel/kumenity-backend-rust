@@ -22,7 +22,7 @@ use crate::{
         },
     },
 };
-use shared::{Failure, IdGenerator};
+use shared::{BoxFuture, Failure, IdGenerator};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): builds the value objects, checks the slug for a
@@ -52,48 +52,53 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
     fn execute(
         &self,
         command: CreateCommunityCommand,
-    ) -> Result<CreateCommunityResponse, Failure<CreateCommunityError>> {
-        // Domain errors → flat leaf of the contract, by variant (ERR-2).
-        let slug = CommunitySlug::new(command.slug)
-            .map_err(|InvalidCommunitySlug| Failure::expected(Validation { field: Field::Slug }))?;
+    ) -> BoxFuture<'_, Result<CreateCommunityResponse, Failure<CreateCommunityError>>> {
+        Box::pin(async move {
+            // Domain errors → flat leaf of the contract, by variant (ERR-2).
+            let slug = CommunitySlug::new(command.slug).map_err(|InvalidCommunitySlug| {
+                Failure::expected(Validation { field: Field::Slug })
+            })?;
 
-        // `find_by_slug` answers an Option; this use case decides that
-        // existing is a conflict (ERR-1). `?` propagates the `Fault` as
-        // tree B.
-        if self
-            .community_repository
-            .find_by_slug(slug.as_str())?
-            .is_some()
-        {
-            return Err(Failure::expected(Conflict { resource: "slug" }));
-        }
+            // `find_by_slug` answers an Option; this use case decides that
+            // existing is a conflict (ERR-1). `?` propagates the `Fault` as
+            // tree B.
+            if self
+                .community_repository
+                .find_by_slug(slug.as_str())
+                .await?
+                .is_some()
+            {
+                return Err(Failure::expected(Conflict { resource: "slug" }));
+            }
 
-        let owner_id = command.owner_id.parse::<OwnerId>().map_err(|error| {
-            let reason = match error {
-                InvalidOwnerId::Nil => OwnerRejection::Nil,
-                InvalidOwnerId::WrongFormat => OwnerRejection::WrongFormat,
-            };
-            Failure::expected(Validation {
-                field: Field::Owner(reason),
+            let owner_id = command.owner_id.parse::<OwnerId>().map_err(|error| {
+                let reason = match error {
+                    InvalidOwnerId::Nil => OwnerRejection::Nil,
+                    InvalidOwnerId::WrongFormat => OwnerRejection::WrongFormat,
+                };
+                Failure::expected(Validation {
+                    field: Field::Owner(reason),
+                })
+            })?;
+            let name = CommunityName::new(command.name).map_err(|InvalidCommunityName| {
+                Failure::expected(Validation { field: Field::Name })
+            })?;
+
+            let community = Community::create(
+                CommunityId::new(self.id_generator.next_id()),
+                owner_id,
+                slug,
+                name,
+                command.is_public,
+            );
+
+            self.community_repository.save(&community).await?;
+
+            Ok(CreateCommunityResponse {
+                id: community.id().as_str().to_string(),
+                name: community.name().as_str().to_string(),
+                slug: community.slug().as_str().to_string(),
             })
-        })?;
-        let name = CommunityName::new(command.name)
-            .map_err(|InvalidCommunityName| Failure::expected(Validation { field: Field::Name }))?;
-
-        let community = Community::create(
-            CommunityId::new(self.id_generator.next_id()),
-            owner_id,
-            slug,
-            name,
-            command.is_public,
-        );
-
-        self.community_repository.save(&community)?;
-
-        Ok(CreateCommunityResponse {
-            id: community.id().as_str().to_string(),
-            name: community.name().as_str().to_string(),
-            slug: community.slug().as_str().to_string(),
         })
     }
 }
@@ -102,7 +107,7 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
 mod tests {
     use super::*;
     use crate::application::testing::{
-        CommunityOperation, FakeCommunityAdapter, FixedIdGeneratorAdapter,
+        CommunityOperation, FakeCommunityAdapter, FixedIdGeneratorAdapter, block_on,
     };
 
     type Outcome = Result<CreateCommunityResponse, Failure<CreateCommunityError>>;
@@ -124,7 +129,9 @@ mod tests {
     }
 
     fn create_with(repo: Arc<FakeCommunityAdapter>, input: CreateCommunityCommand) -> Outcome {
-        CreateCommunityHandler::new(repo, Arc::new(FixedIdGeneratorAdapter(ID))).execute(input)
+        block_on(
+            CreateCommunityHandler::new(repo, Arc::new(FixedIdGeneratorAdapter(ID))).execute(input),
+        )
     }
 
     #[test]
@@ -136,8 +143,7 @@ mod tests {
         let response = result.expect("the community is created");
         assert_eq!(response.slug, "community-test");
         assert_eq!(response.name, "Community Test");
-        let saved = repo
-            .find_by_slug("community-test")
+        let saved = block_on(repo.find_by_slug("community-test"))
             .expect("invariante: el doble sano no falla")
             .expect("the community is saved");
         assert_eq!(saved.owner_id().as_str(), OWNER);
@@ -150,8 +156,7 @@ mod tests {
         let response = create_with(repo.clone(), valid_input()).expect("the community is created");
 
         assert_eq!(response.id, ID);
-        let saved = repo
-            .find_by_slug("community-test")
+        let saved = block_on(repo.find_by_slug("community-test"))
             .expect("invariante: el doble sano no falla")
             .expect("the community is saved");
         assert_eq!(saved.id().as_str(), ID);

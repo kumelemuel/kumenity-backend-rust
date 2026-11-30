@@ -11,7 +11,7 @@ use crate::{
     application::ports::outbound::community_repository::CommunityRepository,
     domain::model::community::Community,
 };
-use shared::{Fault, IdGenerator};
+use shared::{BoxFuture, Fault, IdGenerator};
 use std::{
     future::Future,
     pin::pin,
@@ -48,7 +48,7 @@ pub enum CommunityOperation {
 /// `failing()` hace fallar todas las operaciones. Para que un handler llegue a
 /// una llamada posterior a la primera y falle esa, `failing_on(op)`: las demás
 /// siguen el contrato (buscan lo guardado, `save` guarda). Es la forma de la
-/// plantilla (craft-backend 1.0.0-rc.3), con el puerto todavía síncrono.
+/// plantilla (craft-backend 1.0.0-rc.3).
 ///
 /// Casi igual a `InMemoryCommunityAdapter` mientras no haya persistencia real.
 /// No se fusionan: este es un doble de application; aquel, un adaptador de
@@ -99,22 +99,29 @@ impl FakeCommunityAdapter {
 }
 
 impl CommunityRepository for FakeCommunityAdapter {
-    fn find_by_slug(&self, slug: &str) -> Result<Option<Community>, Fault> {
-        let communities = self.store(CommunityOperation::FindBySlug)?;
-        Ok(communities
-            .iter()
-            .find(|community| community.slug().as_str() == slug)
-            .cloned())
+    fn find_by_slug<'a>(
+        &'a self,
+        slug: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Community>, Fault>> {
+        Box::pin(async move {
+            let communities = self.store(CommunityOperation::FindBySlug)?;
+            Ok(communities
+                .iter()
+                .find(|community| community.slug().as_str() == slug)
+                .cloned())
+        })
     }
 
-    fn save(&self, community: &Community) -> Result<(), Fault> {
-        let mut communities = self.store(CommunityOperation::Save)?;
-        // Mismo id: reemplaza, como cualquier repositorio (contrato).
-        match communities.iter_mut().find(|c| c.id() == community.id()) {
-            Some(existing) => *existing = community.clone(),
-            None => communities.push(community.clone()),
-        }
-        Ok(())
+    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>> {
+        Box::pin(async move {
+            let mut communities = self.store(CommunityOperation::Save)?;
+            // Mismo id: reemplaza, como cualquier repositorio (contrato).
+            match communities.iter_mut().find(|c| c.id() == community.id()) {
+                Some(existing) => *existing = community.clone(),
+                None => communities.push(community.clone()),
+            }
+            Ok(())
+        })
     }
 }
 
@@ -156,15 +163,18 @@ mod tests {
     fn failing_on_save_fails_only_save() {
         let adapter = FakeCommunityAdapter::empty().failing_on(CommunityOperation::Save);
 
-        assert!(adapter.save(&community("rust-chile")).is_err());
-        assert!(matches!(adapter.find_by_slug("rust-chile"), Ok(None)));
+        assert!(block_on(adapter.save(&community("rust-chile"))).is_err());
+        assert!(matches!(
+            block_on(adapter.find_by_slug("rust-chile")),
+            Ok(None)
+        ));
     }
 
     #[test]
     fn failing_on_find_by_slug_fails_only_find_by_slug() {
         let adapter = FakeCommunityAdapter::empty().failing_on(CommunityOperation::FindBySlug);
 
-        assert!(adapter.save(&community("rust-chile")).is_ok());
-        assert!(adapter.find_by_slug("rust-chile").is_err());
+        assert!(block_on(adapter.save(&community("rust-chile"))).is_ok());
+        assert!(block_on(adapter.find_by_slug("rust-chile")).is_err());
     }
 }
