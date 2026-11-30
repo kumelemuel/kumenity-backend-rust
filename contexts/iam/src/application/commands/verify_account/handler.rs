@@ -2,7 +2,8 @@ use super::{VerifyAccountCommand, VerifyAccountError, VerifyAccountResponse};
 use crate::{
     application::{
         errors::{
-            invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
+            field::Field, invalid_verification::InvalidVerification, not_found::NotFound,
+            validation::Validation,
         },
         ports::{
             inbound::verify_account_use_case::VerifyAccountUseCase,
@@ -61,7 +62,7 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
 
         // Domain errors → flat leaf of the contract, by variant (ERR-2).
         let code = CodeValidation::new(cmd.code).map_err(|error| match error {
-            CodeValidationError::Invalid => Failure::expected(Validation { field: "code" }),
+            CodeValidationError::Invalid => Failure::expected(Validation { field: Field::Code }),
         })?;
 
         let account = account
@@ -192,7 +193,7 @@ mod tests {
                 matches!(
                     result,
                     Err(Failure::Expected(VerifyAccountError::Validation(
-                        Validation { field: "code" }
+                        Validation { field: Field::Code }
                     )))
                 ),
                 "{code}: {result:?}"
