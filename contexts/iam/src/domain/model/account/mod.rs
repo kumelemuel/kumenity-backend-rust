@@ -7,7 +7,7 @@ pub mod hashed_password;
 pub mod username;
 
 use crate::domain::{
-    errors::{AccountError, AccountStatusError, CannotAuthenticate},
+    errors::{CannotAuthenticate, InvalidVerification},
     model::account::{
         account_factory::AccountDraft, account_id::AccountId, account_status::AccountStatus,
         code_validation::CodeValidation, email::Email, hashed_password::HashedPassword,
@@ -107,51 +107,25 @@ impl Account {
         }
     }
 
-    pub fn change_password(&mut self, new_password: HashedPassword) {
-        self.password = new_password;
-    }
-
-    pub fn change_email(&mut self, new_email: Email) {
-        self.email = new_email;
-    }
-
-    pub fn change_username(&mut self, new_username: Username) {
-        self.username = new_username;
-    }
-
-    fn transition_status(&mut self, next: AccountStatus) -> Result<(), AccountStatusError> {
-        self.status = self.status.transition_to(next)?;
-        Ok(())
-    }
-
-    pub fn deactivate(&mut self) -> Result<(), AccountStatusError> {
-        self.transition_status(AccountStatus::Deactivated)
-    }
-
-    pub fn activate(&mut self) -> Result<(), AccountStatusError> {
-        if self.status.as_str() == "registered" {
-            return Err(AccountStatusError::InvalidTransition);
-        }
-        self.transition_status(AccountStatus::Active)
-    }
-
-    pub fn suspend(&mut self) -> Result<(), AccountStatusError> {
-        self.transition_status(AccountStatus::Suspended)
-    }
-
-    pub fn confirm_registration(&mut self, code: CodeValidation) -> Result<(), AccountError> {
+    /// Confirms the registration with the delivered `code` and returns the
+    /// active account; `self` stays as it was (HEX-7.3).
+    pub fn confirm(&self, code: CodeValidation) -> Result<Self, InvalidVerification> {
         match self.status {
-            AccountStatus::Registered { code_validation } => {
-                if code_validation != code {
-                    return Err(AccountError::InvalidVerification);
-                }
+            AccountStatus::Registered { code_validation } if code_validation == code => {
                 // `can_transition_to` always admits Registered → Active: a
                 // failure here is a bug, not a client error (ERR-1.4).
-                self.transition_status(AccountStatus::Active)
+                let status = self
+                    .status
+                    .transition_to(AccountStatus::Active)
                     .expect("invariante: Registered→Active siempre es válida");
-                Ok(())
+                Ok(Self {
+                    status,
+                    ..self.clone()
+                })
             }
-            _ => Err(AccountError::InvalidVerification),
+            // A wrong code and an account no longer pending are the same
+            // answer (D1).
+            _ => Err(InvalidVerification),
         }
     }
 }
@@ -245,36 +219,16 @@ mod tests {
     }
 
     #[test]
-    fn registered_user_cannot_be_deactivated() {
-        let mut user = AccountFactory::dummy_account();
+    fn confirm_returns_the_active_account_and_leaves_the_original_untouched() {
+        let account = AccountFactory::dummy_account_with_status(AccountFactory::pending(123_123));
 
-        let result = user.deactivate();
+        let confirmed = account
+            .confirm(CodeValidation::new(123_123).expect("invariante: código de prueba válido"))
+            .expect("confirm with the delivered code");
 
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn allows_changing_password() {
-        let mut user = AccountFactory::dummy_account();
-        let new_password = HashedPassword::new("x".repeat(60)).unwrap();
-
-        user.change_password(new_password.clone());
-
-        assert_eq!(user.password(), &new_password);
-    }
-
-    #[test]
-    fn deleted_user_cannot_be_deactivated() {
-        let mut user = AccountFactory::dummy_account_with_status(AccountStatus::Deleted);
-
-        assert!(user.deactivate().is_err());
-    }
-
-    #[test]
-    fn registered_user_cannot_be_activated_directly() {
-        let mut user = AccountFactory::dummy_account();
-
-        assert!(user.activate().is_err());
+        assert_eq!(*confirmed.status(), AccountStatus::Active);
+        assert_eq!(confirmed.id(), account.id());
+        assert_eq!(*account.status(), AccountFactory::pending(123_123));
     }
 
     #[test]
@@ -289,45 +243,28 @@ mod tests {
         let code = CodeValidation::new(123123).unwrap();
 
         for state in states {
-            let mut user = AccountFactory::dummy_account_with_status(state);
-            let result = user.confirm_registration(code);
+            let user = AccountFactory::dummy_account_with_status(state);
+            let result = user.confirm(code);
             assert!(result.is_err());
         }
     }
 
     #[test]
     fn registered_user_can_be_confirmed_with_correct_code_validation() {
-        let mut user = AccountFactory::dummy_account_with_status(AccountFactory::pending(123_123));
+        let user = AccountFactory::dummy_account_with_status(AccountFactory::pending(123_123));
 
         let code = CodeValidation::new(123123).unwrap();
 
-        assert!(user.confirm_registration(code).is_ok());
-    }
-
-    #[test]
-    fn confirmed_registration_leaves_the_account_active() {
-        let mut user = AccountFactory::dummy_account();
-
-        user.confirm_registration(CodeValidation::new(123123).expect("invariante: código válido"))
-            .expect("confirm with the delivered code");
-
-        assert_eq!(*user.status(), AccountStatus::Active);
+        assert!(user.confirm(code).is_ok());
     }
 
     #[test]
     fn registered_user_cannot_be_confirmed_with_invalid_code_validation() {
-        let mut user = AccountFactory::dummy_account();
+        let user = AccountFactory::dummy_account();
 
         let code = CodeValidation::new(321321).unwrap();
 
-        assert!(user.confirm_registration(code).is_err());
-    }
-
-    #[test]
-    fn registered_user_cannot_be_suspended() {
-        let mut user = AccountFactory::dummy_account();
-
-        assert!(user.suspend().is_err());
+        assert!(user.confirm(code).is_err());
     }
 
     #[test]

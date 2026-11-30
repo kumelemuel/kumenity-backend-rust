@@ -41,6 +41,7 @@ Una fila por rebanada fusionada. **Tokens** es el consumo de la sesión que hizo
 | S4 | #56 | `65a5227`, `f1f3b1d`, `f181983` | `nightly-2026-11-19` | $3.60 (opus-5-5: 122 input, 49.1k output, 6.3m cache read, 169.1k cache write; 8m 9s API, 14h 7m wall, casi todo inactividad entre turnos) | no: no toca código de producción | Fuera del plan original y adelantada: `tools/architecture` desde ai-harness `v1.0.0-rc.4`. Línea base 29 → 35 (43 → 49 violaciones): 29 se mantienen, 6 nuevas de `hex_2_core_imports_…`, nada desaparece (§5.10). `material-exempt.txt` sin cambios. R22b propuesta. fmt, clippy, 428 tests y `ARCH_REQUIRE_MATERIAL=1` en verde localmente. |
 | R20b | #58 | `7d838ab`, `528645a`, `292898a`, `42b7232`, `07e87c1`, `8976a8e`, `fa78b0b`, `a5fd75c` | `nightly-2026-11-19` | $5.56 (opus-5-5: 11.7k input, 69.6k output, 10.5m cache read, 280.4k cache write; 12m 26s API, 12m 31s wall) | sí (ver PR) | Línea base −1 (`hex_2_core_imports_…` de `code_validation.rs`, por el `use rand`): 35 → 34 entradas (49 → 48 violaciones). Primera rebanada con `v1.0.0-rc.4` y con el documento partido (el vivo todavía se leyó en dos partes, §6). 433 tests, fmt, clippy y `ARCH_REQUIRE_MATERIAL=1` en verde localmente. |
 | R21a | #60 | `78a7776`, `464dc52`, `a93bb86`, `d3d984b`, `8b63dd4`, `4770dba`, `eb3bc8e`, `3426f5a` | `nightly-2026-11-19` | $3.73 (opus-5-5: 4.7k input, 44.0k output, 7.2m cache read, 194.2k cache write; 9m 37s API, 1h 9m wall, casi todo inactividad entre turnos) | sí (ver PR) | Primera mitad de R21, partida en el punto de corte de `slices/R21.md`. Línea base −9: 34 → 25 entradas (48 → 38 violaciones); `hex_8_model_markers_have_no_items` en cero. Primera rebanada con la regla de movimientos sin cambios de contenido (§5.1). 433 tests, fmt y clippy en verde localmente. |
+| R21b | #61 | `958eb62`, `93b636d`, `57dc167`, `7a9073a` | `nightly-2026-11-19` | $2.64 (opus-5-5: 1.2k input, 32.4k output, 4.0m cache read, 164.7k cache write; 5m 4s API, 6m 4s wall) | sí (ver PR) | Segunda mitad de R21. Línea base sin cambios (25 entradas). `confirm(&self) -> Result<Self, InvalidVerification>`, `AccountError` fuera, transiciones sin llamador fuera, `todo` y `dbg_macro` en deny (D16: `todo` también en los tests). HEX-7.15 nuevo, del revisor. 428 tests, fmt y clippy en verde localmente. |
 
 **Costos que no se pueden completar (revisado en P2).** Se buscó el `/cost` en el cuerpo y los comentarios de #18 a #53, y en los mensajes de commit. Solo apareció el de #32 (arriba). Siguen sin registro:
 - R1 (#24, #25);
@@ -57,11 +58,11 @@ Tampoco tienen fila los PRs anteriores al plan (#18 a #23: caracterización, tri
 | 1: limpieza en el lugar | R3, R4, R5, R6 | — | $6.71 |
 | 2: puertos salientes | R7, R8, R9, R10a, R10b | — | $21.76 |
 | 3: contratos por caso de uso | R11, R12, R12b, R13, R13b, R14, R15, R16, R16b, R17, R18, R19 | — | $47.70 |
-| 4: dominio | R20a, R20b, R21a | — | $14.34 |
+| 4: dominio | R20a, R20b, R21a, R21b | — | $16.98 |
 | Sincronizaciones | S1, S3 (parcial), S4 | S2, primera sesión de S3 | $8.50 |
 | P1 (con #40) | P1 | — | $4.32 |
 | P2 | P2 | — | $10.61 |
 | Fuera del plan | #32 | — | $0.85 |
-| **Total** | | | **$117.46** |
+| **Total** | | | **$120.10** |
 
 R18 se cuenta en la fase 3, donde está en §5.3, aunque se hizo antes que R7. En promedio, la fase 2 costó $4.35 por rebanada y la fase 3, $3.98. En la fase 3, R11, R14 y R17 (M) costaron entre $5.03 y $6.12. R19, también M, costó $2.79, porque fue casi todo borrado. Las S y XS, entre $1.80 y $4.44.
