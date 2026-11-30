@@ -15,7 +15,6 @@ dependencies = [
  "infrastructure-stderr",
  "infrastructure-uuid",
  "jsonwebtoken",
- "serde",
  "serde_json",
  "shared",
  "tokio",
