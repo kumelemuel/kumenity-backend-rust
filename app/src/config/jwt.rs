@@ -25,7 +25,7 @@ impl JwtConfig {
     }
 
     /// Lee la configuración con `var`, que devuelve el valor de una variable.
-    fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+    pub(crate) fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let secret = var("JWT_SECRET").ok_or(ConfigError::Missing("JWT_SECRET"))?;
         // An empty or short HS256 key lets anyone forge tokens (ERR-4).
         if secret.len() < MIN_SECRET_BYTES {
@@ -138,6 +138,13 @@ mod tests {
 
         assert!(!shown.contains(SECRET), "{shown}");
         assert!(shown.contains("3600"), "{shown}");
+    }
+
+    #[test]
+    fn app_config_returns_the_config_error_instead_of_exiting() {
+        let result = AppConfig::from_vars(vars(&[("JWT_EXPIRATION_TIME", "60")]));
+
+        assert!(matches!(result, Err(ConfigError::Missing("JWT_SECRET"))));
     }
 
     #[test]

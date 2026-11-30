@@ -2,6 +2,7 @@
 members = [
     "app",
     "contexts/*",
+    "edge/*",
     "infrastructure/*",
     "tools/*",
 ]
@@ -16,6 +17,7 @@ publish = false
 iam = { path = "contexts/iam" }
 communities = { path = "contexts/communities" }
 shared = { path = "shared" }
+infrastructure-stderr = { path = "infrastructure/stderr" }
 infrastructure-uuid = { path = "infrastructure/uuid" }
 
 argon2 = "0.5.3"
@@ -32,7 +34,7 @@ syn = { version = "2", features = ["full", "visit"] }
 tokio = { version = "1", features = ["full"] }
 toml = "0.8"
 tower = "0.5.3"
-tower-http = { version = "0.6.8", features = ["trace"] }
+tower-http = { version = "0.6.8", features = ["catch-panic", "trace"] }
 uuid = { version = "1.19.0", features = ["v4"] }
 
 [workspace.lints.rust]

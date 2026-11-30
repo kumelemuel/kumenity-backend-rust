@@ -3,13 +3,15 @@ use crate::{
     containers::{communities::CommunitiesContainer, iam::IamContainer},
 };
 use iam::infrastructure::services::jwt_access_token::JwtAccessTokenAdapter;
-use shared::Fault;
+use infrastructure_stderr::StderrFaultReporterAdapter;
+use shared::{Fault, FaultReporter};
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct AppContainer {
     pub iam: IamContainer,
     pub communities: CommunitiesContainer,
+    pub fault_reporter: Arc<dyn FaultReporter>,
 }
 
 impl AppContainer {
@@ -22,6 +24,10 @@ impl AppContainer {
         let iam = IamContainer::initialize(access_tokens).await?;
         let communities = CommunitiesContainer::initialize();
 
-        Ok(AppContainer { iam, communities })
+        Ok(AppContainer {
+            iam,
+            communities,
+            fault_reporter: Arc::new(StderrFaultReporterAdapter),
+        })
     }
 }
