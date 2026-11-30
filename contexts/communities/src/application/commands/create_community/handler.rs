@@ -79,7 +79,7 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
         self.community_repository.save(&community)?;
 
         Ok(CreateCommunityResponse {
-            id: community.id().as_uuid().to_string(),
+            id: community.id().as_str().to_string(),
             name: community.name().as_str().to_string(),
             slug: community.slug().as_str().to_string(),
         })
