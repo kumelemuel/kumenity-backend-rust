@@ -9,7 +9,6 @@ testing = []
 
 [dependencies]
 axum.workspace = true
-http.workspace = true
 serde.workspace = true
 
 shared.workspace = true
