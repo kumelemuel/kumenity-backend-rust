@@ -8,7 +8,12 @@ pub struct AppConfig {
 impl AppConfig {
     pub fn load() -> Result<AppConfig, ConfigError> {
         dotenvy::dotenv().ok();
-        let jwt = JwtConfig::from_env().unwrap_or_else(|e| {
+        Self::from_vars(|name| std::env::var(name).ok())
+    }
+
+    /// Lee la configuración con `var`, que devuelve el valor de una variable.
+    pub(crate) fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let jwt = JwtConfig::from_vars(var).unwrap_or_else(|e| {
             eprintln!("Configuration error: {}", e);
             std::process::exit(1);
         });
