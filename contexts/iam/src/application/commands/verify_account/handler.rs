@@ -53,7 +53,7 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
 
         // `find_*` answers an Option; this use case requires the account
         // (ERR-1). `?` propagates the `Fault` as tree B.
-        let Some(mut account) = self.account_repository.find_by_email(email.value())? else {
+        let Some(account) = self.account_repository.find_by_email(email.value())? else {
             return Err(Failure::expected(NotFound {
                 resource: "account",
             }));
@@ -64,8 +64,8 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
             CodeValidationError::Invalid => Failure::expected(Validation { field: "code" }),
         })?;
 
-        account
-            .confirm_registration(code)
+        let account = account
+            .confirm(code)
             // A wrong code and an account already verified are the same
             // answer (D1).
             .map_err(|AccountInvalidVerification| Failure::expected(InvalidVerification))?;
