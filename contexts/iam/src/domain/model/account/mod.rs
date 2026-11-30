@@ -7,7 +7,7 @@ pub mod hashed_password;
 pub mod username;
 
 use crate::domain::{
-    errors::{AccountError, AccountStatusError, CannotAuthenticate},
+    errors::{AccountStatusError, CannotAuthenticate, InvalidVerification},
     model::account::{
         account_factory::AccountDraft, account_id::AccountId, account_status::AccountStatus,
         code_validation::CodeValidation, email::Email, hashed_password::HashedPassword,
@@ -112,11 +112,14 @@ impl Account {
         Ok(())
     }
 
-    pub fn confirm_registration(&mut self, code: CodeValidation) -> Result<(), AccountError> {
+    pub fn confirm_registration(
+        &mut self,
+        code: CodeValidation,
+    ) -> Result<(), InvalidVerification> {
         match self.status {
             AccountStatus::Registered { code_validation } => {
                 if code_validation != code {
-                    return Err(AccountError::InvalidVerification);
+                    return Err(InvalidVerification);
                 }
                 // `can_transition_to` always admits Registered → Active: a
                 // failure here is a bug, not a client error (ERR-1.4).
@@ -124,7 +127,7 @@ impl Account {
                     .expect("invariante: Registered→Active siempre es válida");
                 Ok(())
             }
-            _ => Err(AccountError::InvalidVerification),
+            _ => Err(InvalidVerification),
         }
     }
 }

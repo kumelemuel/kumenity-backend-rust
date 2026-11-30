@@ -10,7 +10,9 @@ use crate::{
         },
     },
     domain::{
-        errors::{AccountError, CodeValidationError, EmailError},
+        errors::{
+            CodeValidationError, EmailError, InvalidVerification as AccountInvalidVerification,
+        },
         model::account::{code_validation::CodeValidation, email::Email},
     },
 };
@@ -64,11 +66,9 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
 
         account
             .confirm_registration(code)
-            .map_err(|error| match error {
-                // A wrong code and an account already verified are the same
-                // answer (D1).
-                AccountError::InvalidVerification => Failure::expected(InvalidVerification),
-            })?;
+            // A wrong code and an account already verified are the same
+            // answer (D1).
+            .map_err(|AccountInvalidVerification| Failure::expected(InvalidVerification))?;
 
         self.account_repository.save(&account)?;
 
