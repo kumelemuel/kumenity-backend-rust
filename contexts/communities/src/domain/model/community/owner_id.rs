@@ -40,6 +40,41 @@ mod tests {
     }
 
     #[test]
+    fn owner_id_accepts_uppercase_as_the_same_owner() {
+        let upper = OwnerId::from_str(&VALID.to_ascii_uppercase())
+            .expect("the uppercase form is an owner id");
+
+        assert_eq!(
+            upper,
+            OwnerId::from_str(VALID).expect("a non-nil UUID is an owner id")
+        );
+    }
+
+    #[test]
+    fn owner_id_rejects_a_short_group() {
+        assert_eq!(
+            OwnerId::from_str("6f1c2a4-8b3d-4c5e-9f7a-1b2c3d4e5f60"),
+            Err(InvalidOwnerId::WrongFormat)
+        );
+    }
+
+    #[test]
+    fn owner_id_rejects_a_non_hexadecimal_character() {
+        assert_eq!(
+            OwnerId::from_str("6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f6g"),
+            Err(InvalidOwnerId::WrongFormat)
+        );
+    }
+
+    #[test]
+    fn owner_id_rejects_hyphens_out_of_place() {
+        assert_eq!(
+            OwnerId::from_str("6f1c2a4e8-b3d-4c5e-9f7a-1b2c3d4e5f60"),
+            Err(InvalidOwnerId::WrongFormat)
+        );
+    }
+
+    #[test]
     fn owner_id_rejects_non_uuid() {
         assert_eq!(
             OwnerId::from_str("not-a-uuid"),
