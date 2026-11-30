@@ -40,7 +40,7 @@ pub async fn create(
     };
 
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
-    match use_case.execute(command) {
+    match use_case.execute(command).await {
         Ok(result) => (StatusCode::OK, Json(CreatedResponse::from(result))).into_response(),
         Err(Failure::Expected(error)) => match error {
             CreateCommunityError::Validation(leaf) => validation(leaf),
@@ -104,10 +104,11 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 mod tests {
     use super::*;
     use crate::{
-        application::commands::create_community::CreateCommunityResponse,
-        infrastructure::http::testing::{D7_BODY, body_of, ready},
+        application::{commands::create_community::CreateCommunityResponse, testing::block_on},
+        infrastructure::http::testing::{D7_BODY, body_of},
     };
-    use std::sync::Mutex;
+    use shared::BoxFuture;
+    use std::{future::ready, sync::Mutex};
 
     const OWNER: &str = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
 
@@ -118,8 +119,8 @@ mod tests {
         fn execute(
             &self,
             _command: CreateCommunityCommand,
-        ) -> Result<CreateCommunityResponse, Failure<CreateCommunityError>> {
-            Err((self.0)())
+        ) -> BoxFuture<'_, Result<CreateCommunityResponse, Failure<CreateCommunityError>>> {
+            Box::pin(ready(Err((self.0)())))
         }
     }
 
@@ -133,16 +134,16 @@ mod tests {
         fn execute(
             &self,
             command: CreateCommunityCommand,
-        ) -> Result<CreateCommunityResponse, Failure<CreateCommunityError>> {
+        ) -> BoxFuture<'_, Result<CreateCommunityResponse, Failure<CreateCommunityError>>> {
             self.owner_ids
                 .lock()
                 .expect("invariante: mutex sin envenenar")
                 .push(command.owner_id);
-            Ok(CreateCommunityResponse {
+            Box::pin(ready(Ok(CreateCommunityResponse {
                 id: "c0ffee00-0000-4000-8000-000000000000".to_string(),
                 name: command.name,
                 slug: command.slug,
-            })
+            })))
         }
     }
 
@@ -155,7 +156,7 @@ mod tests {
             name: "Rustaceans".to_string(),
             is_public: true,
         };
-        ready(create(State(use_case), Extension(identity), Json(request)))
+        block_on(create(State(use_case), Extension(identity), Json(request)))
     }
 
     fn respond(outcome: fn() -> Failure<CreateCommunityError>) -> Response {
