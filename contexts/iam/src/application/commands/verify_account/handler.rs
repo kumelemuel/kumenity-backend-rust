@@ -1,9 +1,11 @@
-use super::{VerifyAccountCommand, VerifyAccountError, VerifyAccountResponse};
+use super::{
+    VerifyAccountCommand, VerifyAccountError, VerifyAccountField, VerifyAccountResource,
+    VerifyAccountResponse,
+};
 use crate::{
     application::{
         errors::{
-            field::Field, invalid_verification::InvalidVerification, not_found::NotFound,
-            validation::Validation,
+            invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
         },
         ports::{
             inbound::verify_account_use_case::VerifyAccountUseCase,
@@ -48,7 +50,7 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
                 Ok(email) => email,
                 Err(EmailError::Invalid) => {
                     return Err(Failure::expected(NotFound {
-                        resource: "account",
+                        resource: VerifyAccountResource::Account,
                     }));
                 }
             };
@@ -57,15 +59,15 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
             // (ERR-1). `?` propagates the `Fault` as tree B.
             let Some(account) = self.account_repository.find_by_email(email.value()).await? else {
                 return Err(Failure::expected(NotFound {
-                    resource: "account",
+                    resource: VerifyAccountResource::Account,
                 }));
             };
 
             // Domain errors → flat leaf of the contract, by variant (ERR-2).
             let code = CodeValidation::new(cmd.code).map_err(|error| match error {
-                CodeValidationError::Invalid => {
-                    Failure::expected(Validation { field: Field::Code })
-                }
+                CodeValidationError::Invalid => Failure::expected(Validation {
+                    field: VerifyAccountField::Code,
+                }),
             })?;
 
             let account = account
@@ -137,7 +139,7 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(VerifyAccountError::NotFound(NotFound {
-                    resource: "account"
+                    resource: VerifyAccountResource::Account
                 })))
             ),
             "{result:?}"
@@ -163,7 +165,7 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(VerifyAccountError::NotFound(NotFound {
-                    resource: "account"
+                    resource: VerifyAccountResource::Account
                 })))
             ),
             "{result:?}"
@@ -196,7 +198,9 @@ mod tests {
                 matches!(
                     result,
                     Err(Failure::Expected(VerifyAccountError::Validation(
-                        Validation { field: Field::Code }
+                        Validation {
+                            field: VerifyAccountField::Code
+                        }
                     )))
                 ),
                 "{code}: {result:?}"

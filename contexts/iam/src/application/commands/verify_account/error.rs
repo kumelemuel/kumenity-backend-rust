@@ -5,19 +5,31 @@ use crate::application::errors::{
 /// Closed error contract (ERR-2): only the leaves this use case produces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerifyAccountError {
-    NotFound(NotFound),
-    Validation(Validation),
+    NotFound(NotFound<VerifyAccountResource>),
+    Validation(Validation<VerifyAccountField>),
     InvalidVerification(InvalidVerification),
 }
 
-impl From<NotFound> for VerifyAccountError {
-    fn from(leaf: NotFound) -> Self {
+/// Field of the input that verify refuses (ERR-2, D18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerifyAccountField {
+    Code,
+}
+
+/// What verify requires and may not find (ERR-2, D18).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerifyAccountResource {
+    Account,
+}
+
+impl From<NotFound<VerifyAccountResource>> for VerifyAccountError {
+    fn from(leaf: NotFound<VerifyAccountResource>) -> Self {
         Self::NotFound(leaf)
     }
 }
 
-impl From<Validation> for VerifyAccountError {
-    fn from(leaf: Validation) -> Self {
+impl From<Validation<VerifyAccountField>> for VerifyAccountError {
+    fn from(leaf: Validation<VerifyAccountField>) -> Self {
         Self::Validation(leaf)
     }
 }

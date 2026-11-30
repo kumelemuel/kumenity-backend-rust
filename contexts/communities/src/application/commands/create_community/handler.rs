@@ -1,11 +1,10 @@
-use super::{CreateCommunityCommand, CreateCommunityError, CreateCommunityResponse};
+use super::{
+    CreateCommunityCommand, CreateCommunityError, CreateCommunityField, CreateCommunityResource,
+    CreateCommunityResponse, OwnerRejection,
+};
 use crate::{
     application::{
-        errors::{
-            conflict::Conflict,
-            field::{Field, OwnerRejection},
-            validation::Validation,
-        },
+        errors::{conflict::Conflict, validation::Validation},
         ports::{
             inbound::create_community_use_case::CreateCommunityUseCase,
             outbound::community_repository::CommunityRepository,
@@ -56,7 +55,9 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
         Box::pin(async move {
             // Domain errors → flat leaf of the contract, by variant (ERR-2).
             let slug = CommunitySlug::new(command.slug).map_err(|InvalidCommunitySlug| {
-                Failure::expected(Validation { field: Field::Slug })
+                Failure::expected(Validation {
+                    field: CreateCommunityField::Slug,
+                })
             })?;
 
             // `find_by_slug` answers an Option; this use case decides that
@@ -68,7 +69,9 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
                 .await?
                 .is_some()
             {
-                return Err(Failure::expected(Conflict { resource: "slug" }));
+                return Err(Failure::expected(Conflict {
+                    resource: CreateCommunityResource::Slug,
+                }));
             }
 
             let owner_id = command.owner_id.parse::<OwnerId>().map_err(|error| {
@@ -77,11 +80,13 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
                     InvalidOwnerId::WrongFormat => OwnerRejection::WrongFormat,
                 };
                 Failure::expected(Validation {
-                    field: Field::Owner(reason),
+                    field: CreateCommunityField::Owner(reason),
                 })
             })?;
             let name = CommunityName::new(command.name).map_err(|InvalidCommunityName| {
-                Failure::expected(Validation { field: Field::Name })
+                Failure::expected(Validation {
+                    field: CreateCommunityField::Name,
+                })
             })?;
 
             let community = Community::create(
@@ -173,7 +178,9 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(CreateCommunityError::Validation(
-                    Validation { field: Field::Slug }
+                    Validation {
+                        field: CreateCommunityField::Slug
+                    }
                 )))
             ),
             "{result:?}"
@@ -191,7 +198,9 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(CreateCommunityError::Validation(
-                    Validation { field: Field::Name }
+                    Validation {
+                        field: CreateCommunityField::Name
+                    }
                 )))
             ),
             "{result:?}"
@@ -210,7 +219,9 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(CreateCommunityError::Conflict(
-                    Conflict { resource: "slug" }
+                    Conflict {
+                        resource: CreateCommunityResource::Slug
+                    }
                 )))
             ),
             "{result:?}"
@@ -229,7 +240,7 @@ mod tests {
                 result,
                 Err(Failure::Expected(CreateCommunityError::Validation(
                     Validation {
-                        field: Field::Owner(OwnerRejection::WrongFormat)
+                        field: CreateCommunityField::Owner(OwnerRejection::WrongFormat)
                     }
                 )))
             ),
@@ -253,7 +264,7 @@ mod tests {
                 result,
                 Err(Failure::Expected(CreateCommunityError::Validation(
                     Validation {
-                        field: Field::Owner(OwnerRejection::Nil)
+                        field: CreateCommunityField::Owner(OwnerRejection::Nil)
                     }
                 )))
             ),
@@ -275,7 +286,9 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(CreateCommunityError::Conflict(
-                    Conflict { resource: "slug" }
+                    Conflict {
+                        resource: CreateCommunityResource::Slug
+                    }
                 )))
             ),
             "{result:?}"
@@ -295,7 +308,7 @@ mod tests {
                 result,
                 Err(Failure::Expected(CreateCommunityError::Validation(
                     Validation {
-                        field: Field::Owner(OwnerRejection::WrongFormat)
+                        field: CreateCommunityField::Owner(OwnerRejection::WrongFormat)
                     }
                 )))
             ),
