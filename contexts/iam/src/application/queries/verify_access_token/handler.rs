@@ -9,7 +9,7 @@ use crate::application::{
         },
     },
 };
-use shared::Failure;
+use shared::{BoxFuture, Failure};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): asks for the verdict and maps it.
@@ -27,26 +27,28 @@ impl VerifyAccessTokenUseCase for VerifyAccessTokenHandler {
     fn execute(
         &self,
         query: VerifyAccessTokenQuery,
-    ) -> Result<VerifyAccessTokenResponse, Failure<VerifyAccessTokenError>> {
-        // `?` propagates the `Fault` as tree B.
-        let verdict = self.access_tokens.verify(&query.token)?;
+    ) -> BoxFuture<'_, Result<VerifyAccessTokenResponse, Failure<VerifyAccessTokenError>>> {
+        Box::pin(async move {
+            // `?` propagates the `Fault` as tree B.
+            let verdict = self.access_tokens.verify(&query.token)?;
 
-        // `Invalid` is a success of the port that this use case treats as an
-        // error (ERR-3). The account id is not validated here: the contexts
-        // that use it decide, as `communities` does with its 400.
-        match verdict {
-            AccessTokenVerdict::Valid { account_id } => {
-                Ok(VerifyAccessTokenResponse { account_id })
+            // `Invalid` is a success of the port that this use case treats as an
+            // error (ERR-3). The account id is not validated here: the contexts
+            // that use it decide, as `communities` does with its 400.
+            match verdict {
+                AccessTokenVerdict::Valid { account_id } => {
+                    Ok(VerifyAccessTokenResponse { account_id })
+                }
+                AccessTokenVerdict::Invalid => Err(Failure::expected(Unauthenticated)),
             }
-            AccessTokenVerdict::Invalid => Err(Failure::expected(Unauthenticated)),
-        }
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::testing::{AccessTokenOperation, FakeAccessTokenAdapter};
+    use crate::application::testing::{AccessTokenOperation, FakeAccessTokenAdapter, block_on};
 
     const ACCOUNT_ID: &str = "6f1c1b2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e";
 
@@ -54,9 +56,11 @@ mod tests {
         access_tokens: Arc<FakeAccessTokenAdapter>,
         token: &str,
     ) -> Result<VerifyAccessTokenResponse, Failure<VerifyAccessTokenError>> {
-        VerifyAccessTokenHandler::new(access_tokens).execute(VerifyAccessTokenQuery {
-            token: token.to_string(),
-        })
+        block_on(
+            VerifyAccessTokenHandler::new(access_tokens).execute(VerifyAccessTokenQuery {
+                token: token.to_string(),
+            }),
+        )
     }
 
     #[test]

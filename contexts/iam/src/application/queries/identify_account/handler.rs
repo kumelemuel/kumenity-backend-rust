@@ -12,7 +12,7 @@ use crate::{
         model::account::{email::Email, username::Username},
     },
 };
-use shared::Failure;
+use shared::{BoxFuture, Failure};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): builds the identifier, loads the account and maps
@@ -31,33 +31,35 @@ impl IdentifyAccountUseCase for IdentifyAccountHandler {
     fn execute(
         &self,
         query: IdentifyAccountQuery,
-    ) -> Result<IdentifyAccountResponse, Failure<IdentifyAccountError>> {
-        // Looked up normalized, as the registration stores it (D10): by email
-        // if the identifier is one, then by username. One that is neither
-        // cannot belong to any account: `NotFound`, never a new 400.
-        // `?` propagates the `Fault` of each lookup as tree B.
-        let by_email = match Email::new(query.identify.clone()) {
-            Ok(email) => self.account_repository.find_by_email(email.value())?,
-            Err(EmailError::Invalid) => None,
-        };
-        let found = match by_email {
-            Some(account) => Some(account),
-            None => match Username::new(query.identify) {
-                Ok(username) => self.account_repository.find_by_username(username.value())?,
-                Err(UsernameError::Invalid) => None,
-            },
-        };
-        // `find_*` answers an Option; this use case requires the account
-        // (ERR-1).
-        let Some(account) = found else {
-            return Err(Failure::expected(NotFound {
-                resource: "account",
-            }));
-        };
+    ) -> BoxFuture<'_, Result<IdentifyAccountResponse, Failure<IdentifyAccountError>>> {
+        Box::pin(async move {
+            // Looked up normalized, as the registration stores it (D10): by email
+            // if the identifier is one, then by username. One that is neither
+            // cannot belong to any account: `NotFound`, never a new 400.
+            // `?` propagates the `Fault` of each lookup as tree B.
+            let by_email = match Email::new(query.identify.clone()) {
+                Ok(email) => self.account_repository.find_by_email(email.value())?,
+                Err(EmailError::Invalid) => None,
+            };
+            let found = match by_email {
+                Some(account) => Some(account),
+                None => match Username::new(query.identify) {
+                    Ok(username) => self.account_repository.find_by_username(username.value())?,
+                    Err(UsernameError::Invalid) => None,
+                },
+            };
+            // `find_*` answers an Option; this use case requires the account
+            // (ERR-1).
+            let Some(account) = found else {
+                return Err(Failure::expected(NotFound {
+                    resource: "account",
+                }));
+            };
 
-        Ok(IdentifyAccountResponse {
-            username: account.username().value().to_owned(),
-            status: account.status().as_str().to_owned(),
+            Ok(IdentifyAccountResponse {
+                username: account.username().value().to_owned(),
+                status: account.status().as_str().to_owned(),
+            })
         })
     }
 }
@@ -66,16 +68,18 @@ impl IdentifyAccountUseCase for IdentifyAccountHandler {
 mod tests {
     use super::*;
     use crate::{
-        application::testing::{AccountOperation, FakeAccountAdapter},
+        application::testing::{AccountOperation, FakeAccountAdapter, block_on},
         domain::model::account::account_factory::AccountFactory,
     };
 
     type Outcome = Result<IdentifyAccountResponse, Failure<IdentifyAccountError>>;
 
     fn identify_with(repo: Arc<FakeAccountAdapter>, identify: &str) -> Outcome {
-        IdentifyAccountHandler::new(repo).execute(IdentifyAccountQuery {
-            identify: identify.to_string(),
-        })
+        block_on(
+            IdentifyAccountHandler::new(repo).execute(IdentifyAccountQuery {
+                identify: identify.to_string(),
+            }),
+        )
     }
 
     /// `dummy` / `dummy@example.com`, pending verification.

@@ -24,7 +24,10 @@ pub async fn authenticate(
     Json(request): Json<SignInRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
-    match use_case.execute(AuthenticateAccountCommand::from(request)) {
+    match use_case
+        .execute(AuthenticateAccountCommand::from(request))
+        .await
+    {
         Ok(response) => (StatusCode::OK, Json(SignedInResponse::from(response))).into_response(),
         Err(Failure::Expected(error)) => match error {
             AuthenticateAccountError::LoginFailed(leaf) => login_failed(leaf),
@@ -64,10 +67,13 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 mod tests {
     use super::*;
     use crate::{
-        application::commands::authenticate_account::AuthenticateAccountResponse,
-        infrastructure::http::testing::{D7_BODY, body_of, ready},
+        application::{
+            commands::authenticate_account::AuthenticateAccountResponse, testing::block_on,
+        },
+        infrastructure::http::testing::{D7_BODY, body_of},
     };
-    use shared::Fault;
+    use shared::{BoxFuture, Fault};
+    use std::future::ready;
 
     type Outcome = Result<AuthenticateAccountResponse, Failure<AuthenticateAccountError>>;
 
@@ -75,8 +81,8 @@ mod tests {
     struct StubAuthenticateAccountUseCase(fn() -> Outcome);
 
     impl AuthenticateAccountUseCase for StubAuthenticateAccountUseCase {
-        fn execute(&self, _command: AuthenticateAccountCommand) -> Outcome {
-            (self.0)()
+        fn execute(&self, _command: AuthenticateAccountCommand) -> BoxFuture<'_, Outcome> {
+            Box::pin(ready((self.0)()))
         }
     }
 
@@ -87,7 +93,7 @@ mod tests {
             username: "ana".to_string(),
             password: "s3cret-password".to_string(),
         };
-        ready(authenticate(State(use_case), Json(request)))
+        block_on(authenticate(State(use_case), Json(request)))
     }
 
     fn assert_body(response: Response, status: StatusCode, code: &str, message: &str) {

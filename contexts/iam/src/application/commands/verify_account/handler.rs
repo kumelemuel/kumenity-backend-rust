@@ -17,7 +17,7 @@ use crate::{
         model::account::{code_validation::CodeValidation, email::Email},
     },
 };
-use shared::Failure;
+use shared::{BoxFuture, Failure};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): loads the account, builds the code, asks the
@@ -39,41 +39,45 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
     fn execute(
         &self,
         cmd: VerifyAccountCommand,
-    ) -> Result<VerifyAccountResponse, Failure<VerifyAccountError>> {
-        // Looked up normalized, as the registration stores it (D10). A
-        // malformed email cannot belong to any account: `NotFound`, like an
-        // unknown one, never a new 400.
-        let email = match Email::new(cmd.email) {
-            Ok(email) => email,
-            Err(EmailError::Invalid) => {
+    ) -> BoxFuture<'_, Result<VerifyAccountResponse, Failure<VerifyAccountError>>> {
+        Box::pin(async move {
+            // Looked up normalized, as the registration stores it (D10). A
+            // malformed email cannot belong to any account: `NotFound`, like an
+            // unknown one, never a new 400.
+            let email = match Email::new(cmd.email) {
+                Ok(email) => email,
+                Err(EmailError::Invalid) => {
+                    return Err(Failure::expected(NotFound {
+                        resource: "account",
+                    }));
+                }
+            };
+
+            // `find_*` answers an Option; this use case requires the account
+            // (ERR-1). `?` propagates the `Fault` as tree B.
+            let Some(account) = self.account_repository.find_by_email(email.value())? else {
                 return Err(Failure::expected(NotFound {
                     resource: "account",
                 }));
-            }
-        };
+            };
 
-        // `find_*` answers an Option; this use case requires the account
-        // (ERR-1). `?` propagates the `Fault` as tree B.
-        let Some(account) = self.account_repository.find_by_email(email.value())? else {
-            return Err(Failure::expected(NotFound {
-                resource: "account",
-            }));
-        };
+            // Domain errors → flat leaf of the contract, by variant (ERR-2).
+            let code = CodeValidation::new(cmd.code).map_err(|error| match error {
+                CodeValidationError::Invalid => {
+                    Failure::expected(Validation { field: Field::Code })
+                }
+            })?;
 
-        // Domain errors → flat leaf of the contract, by variant (ERR-2).
-        let code = CodeValidation::new(cmd.code).map_err(|error| match error {
-            CodeValidationError::Invalid => Failure::expected(Validation { field: Field::Code }),
-        })?;
+            let account = account
+                .confirm(code)
+                // A wrong code and an account already verified are the same
+                // answer (D1).
+                .map_err(|AccountInvalidVerification| Failure::expected(InvalidVerification))?;
 
-        let account = account
-            .confirm(code)
-            // A wrong code and an account already verified are the same
-            // answer (D1).
-            .map_err(|AccountInvalidVerification| Failure::expected(InvalidVerification))?;
+            self.account_repository.save(&account)?;
 
-        self.account_repository.save(&account)?;
-
-        Ok(VerifyAccountResponse)
+            Ok(VerifyAccountResponse)
+        })
     }
 }
 
@@ -81,7 +85,7 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
 mod tests {
     use super::*;
     use crate::{
-        application::testing::{AccountOperation, FakeAccountAdapter},
+        application::testing::{AccountOperation, FakeAccountAdapter, block_on},
         domain::model::account::account_factory::AccountFactory,
     };
 
@@ -100,7 +104,7 @@ mod tests {
     }
 
     fn verify_with(repo: Arc<FakeAccountAdapter>, command: VerifyAccountCommand) -> Outcome {
-        VerifyAccountHandler::new(repo).execute(command)
+        block_on(VerifyAccountHandler::new(repo).execute(command))
     }
 
     fn pending() -> Arc<FakeAccountAdapter> {

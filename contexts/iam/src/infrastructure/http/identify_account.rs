@@ -24,7 +24,7 @@ pub async fn identify(
     Json(request): Json<IdentifyRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
-    match use_case.execute(IdentifyAccountQuery::from(request)) {
+    match use_case.execute(IdentifyAccountQuery::from(request)).await {
         Ok(found) => (StatusCode::OK, Json(IdentifiedResponse::from(found))).into_response(),
         Err(Failure::Expected(error)) => match error {
             IdentifyAccountError::NotFound(leaf) => not_found(leaf),
@@ -61,9 +61,11 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 mod tests {
     use super::*;
     use crate::{
-        application::queries::identify_account::IdentifyAccountResponse,
-        infrastructure::http::testing::{D7_BODY, body_of, ready},
+        application::{queries::identify_account::IdentifyAccountResponse, testing::block_on},
+        infrastructure::http::testing::{D7_BODY, body_of},
     };
+    use shared::BoxFuture;
+    use std::future::ready;
 
     type Outcome = Result<IdentifyAccountResponse, Failure<IdentifyAccountError>>;
 
@@ -71,8 +73,8 @@ mod tests {
     struct StubIdentifyAccountUseCase(fn() -> Outcome);
 
     impl IdentifyAccountUseCase for StubIdentifyAccountUseCase {
-        fn execute(&self, _query: IdentifyAccountQuery) -> Outcome {
-            (self.0)()
+        fn execute(&self, _query: IdentifyAccountQuery) -> BoxFuture<'_, Outcome> {
+            Box::pin(ready((self.0)()))
         }
     }
 
@@ -82,7 +84,7 @@ mod tests {
         let request = IdentifyRequest {
             identify: "ana".to_string(),
         };
-        ready(identify(State(use_case), Json(request)))
+        block_on(identify(State(use_case), Json(request)))
     }
 
     #[test]
