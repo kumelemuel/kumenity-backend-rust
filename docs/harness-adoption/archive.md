@@ -1061,6 +1061,33 @@ Suma por rebanada desde S1: R7 −3, R8 −3, R9 −3, R10 −4 (R10a −3, R10b
 
 **Conciliación (R1).** El encargo hablaba de 56 entradas, pero `tools/architecture/baseline.txt` tiene 55 (63 líneas, de las que 8 son comentario). La columna "Entradas hoy" coincide test por test con `grep -v '^#' baseline.txt | cut -d' ' -f1 | sort | uniq -c`. No falta ninguna entrada: se corrige el conteo, no se asigna ninguna. La suma por rebanada también da 55: R3 −17, R4 −2, R7 −3, R8 −3, R9 −3, R10 −4, R11 −1, R13 −1, R14 −1, R15 −1, R16 −1, R17 −1, R18 −1, R19 −1, R25 −2, R27 −4 y R28 −9.
 
+**Suma por rebanada desde S4 (35, después de R20a):** R20b −1, R21 −9, R22 −4, R25 −3, R27 −5 y R28 −13. La fila #11 ya se borró en R20a; las #31 a #36 son de S4. *(R20b)* R20b borró la #33 (8976a8e): quedan 34 entradas (48 violaciones). *(R21a)* R21a borró 9 (78a7776, 464dc52, a93bb86, d3d984b y 8b63dd4): quedan 25 entradas (38 violaciones), y `hex_8_model_markers_have_no_items` queda en cero. *(R22)* R22 borró 4 (6f89569, c73cebe y 5dff186): quedan 21 entradas (32 violaciones). Las precondiciones de R27 y R28 no cambian: R22 deja `communities-domain` sin `uuid` también por archivo, y R20b y R21 dejan `iam-domain` sin `rand` ni `chrono`. *(R25)* R25 borró 3 (58203ce): quedan 18 entradas (29 violaciones); `hex_8_kernel_depends_only_on_std` y `hex_2_core_imports_only_std_and_the_kernel` quedan en cero, y `shared/` sin entradas (la condición de R29). Las copias de `ApiErrorHttpResponse` no suman entradas. *(R26)* R26 no cambia la línea base (18 entradas, 29 violaciones): `edge-http` e `infrastructure-stderr` no tienen entradas y solo `app` (Bootstrap) depende de `infrastructure-stderr`; `hex_8_capability_adapters_are_shared_infrastructure` pasa a revisar 2 implementaciones (`UuidIdGeneratorAdapter` y `StderrFaultReporterAdapter`). *(Movido del documento vivo en P3.)*
+
+**Línea base en P3 (sobre `bfea81a`).** `cargo test -p architecture` en verde: 18 entradas, 29 violaciones, como después de R26. Cada una, con su ID y su rebanada (los # son los de la conciliación de P2):
+
+| # | Entrada | ID | Rebanada |
+|---|---|---|---|
+| 1 | `hex_2_core` `contexts/communities/Cargo.toml#dependencies.axum` 2 | HEX-2.5 | R27 |
+| 3 | `hex_2_core` `contexts/communities/Cargo.toml#dependencies.serde` 2 | HEX-2.5 | R27 |
+| 5 | `hex_2_core` `contexts/iam/Cargo.toml#dependencies.argon2` 2 | HEX-2.1 | R28 |
+| 6 | `hex_2_core` `contexts/iam/Cargo.toml#dependencies.axum` 2 | HEX-2.1 | R28 |
+| 8 | `hex_2_core` `contexts/iam/Cargo.toml#dependencies.jsonwebtoken` 2 | HEX-2.1 | R28 |
+| 9 | `hex_2_core` `contexts/iam/Cargo.toml#dependencies.rand` 2 | HEX-2.1 | R28 |
+| 10 | `hex_2_core` `contexts/iam/Cargo.toml#dependencies.serde` 2 | HEX-2.1 | R28 |
+| 14 | `hex_2_server_frameworks` `contexts/communities/Cargo.toml#dependencies.axum` 3 | HEX-2.5, HEX-1.9 | R27 |
+| 15 | `hex_2_server_frameworks` `contexts/iam/Cargo.toml#dependencies.axum` 3 | HEX-2.1, HEX-1.9 | R28 |
+| 16 | `hex_6` `contexts/communities/src/infrastructure/http/requests/create.rs` | HEX-6.1 | R27 |
+| 17 | `hex_6` `contexts/communities/src/infrastructure/http/responses/created.rs` | HEX-6.1 | R27 |
+| 18 | `hex_6` `contexts/iam/src/infrastructure/http/requests/identify.rs` | HEX-6.1 | R28 |
+| 19 | `hex_6` `contexts/iam/src/infrastructure/http/requests/sign_in.rs` | HEX-6.1 | R28 |
+| 20 | `hex_6` `contexts/iam/src/infrastructure/http/requests/sign_up.rs` | HEX-6.1 | R28 |
+| 21 | `hex_6` `contexts/iam/src/infrastructure/http/requests/verify.rs` | HEX-6.1 | R28 |
+| 22 | `hex_6` `contexts/iam/src/infrastructure/http/responses/identified.rs` | HEX-6.1 | R28 |
+| 23 | `hex_6` `contexts/iam/src/infrastructure/http/responses/signed_in.rs` | HEX-6.1 | R28 |
+| 24 | `hex_6` `contexts/iam/src/infrastructure/http/responses/signed_up.rs` | HEX-6.1 | R28 |
+
+R27 −5 (#1, #3, #14, #16, #17) y R28 −13 (#5, #6, #8 a #10, #15, #18 a #24) dejan la línea base vacía. R26b no la cambia.
+
 ### 5.7 Decisiones del usuario: texto completo
 
 Movido sin cambios del documento vivo, que conserva una línea por decisión.
@@ -1125,7 +1152,14 @@ Decididas después de R21b:
 - **D17. `OwnerId` solo en la forma canónica: decidido (R22, 2026-11-30).** `OwnerId` acepta solo la forma canónica del UUID, con guiones (8-4-4-4-12 dígitos hexadecimales), en minúsculas o mayúsculas, que es la que emite iam (el `next_id()` de `UuidIdGeneratorAdapter`), y sigue rechazando el nil (D2 a). Las formas sin guiones, con llaves o con `urn:uuid:`, que `Uuid::parse_str` aceptaba, pasan a rechazarse con `IAM_INVALID_ACCOUNT_ID_FORMAT`. Es un cambio de comportamiento deliberado, sin test previo que lo fije: un test por cada forma, en rojo primero, y la fila de R22 en §5.5.
   - *Planteo (P2, `slices/R22.md`):* sin el crate `uuid`, el validador std rechaza esas formas. Se podían conservar (el validador también las aceptaría) o rechazar (elegida).
 
-### 5.9 Puntos de replanificación: P1 y P2
+Decididas en P3 (2026-11-30):
+
+- **D18. ERR-2.13 antes de R27, en R26b.** Cada caso de uso tiene su propio enum de campos y su propio enum de recursos. Desaparecen los brazos 500 por campos o recursos que el caso de uso no emite, junto con sus tests. No cambia el contrato HTTP.
+  - *Planteo (R23, P3):* `Field` era del contexto, y `resource`, un `&'static str`. Por eso cada `fold` tenía brazos 500 para variantes inalcanzables (6 brazos y 5 tests). Corregirlo antes de separar crates deja mecánicos los movimientos de R27 y R28.
+- **D19. HEX-7.15: `AccountStatus` con los estados y transiciones que se usan.** Quedan `Registered` y `Active`. `confirm` construye `Active` sin pasar por `transition_to`, y se borran `Suspended`, `Deactivated`, `Deleted`, `can_transition_to`, `transition_to`, `is_terminal` y `AccountStatusError`. Va en R26b, si cabe sin pasar de M; si no, en R26c (XS). En P3 se estimó que cabe (unas 480 líneas en total), así que va en R26b.
+  - *Planteo (R21b):* la máquina de estados tenía un solo llamador de producción (`confirm`, Registered → Active), y `AccountStatusError` solo se producía para un `expect`.
+
+### 5.9 Puntos de replanificación: P1, P2 y P3
 
 **P1 (2026-11-23, sobre `bab68c5`).**
 1. Auditoría completa de todo el repo con `craft-backend:architecture-reviewer`. Encontró un hallazgo de severidad alta (ERR-4.9: `JWT_SECRET` vacío), que se corrigió antes que este documento, en un PR propio (#40). Además, 15 hallazgos nuevos de severidad media o baja (§2). Pasó a resuelto ERR-2.8, y se actualizaron la ubicación o el estado de unos 25 IDs (ERR-2.7, ERR-2.9 y ERR-2.10 ya tenían los tests de repositorio desde R7/R8; RS-3.1 nombraba `token_verifier.rs`).
@@ -1148,6 +1182,28 @@ Decididas después de R21b:
 5. S4 (sincronización con el próximo release de ai-harness) entra antes de P3, con la regla de §5.1. §6 tiene la lista de fricciones sin reportar (9), que se reportan antes de S4.
 6. D5, D9 y D13 decididas (§5.7). Efectos: R30 con el formato de D5 (M/L, partible), R29b nueva (XS, D9) y R31 nueva (S/M, D13 b, con cambio de contrato). §5.5 suma R25, R29b, R30 y R31.
 7. §5.8: el costo de #32 ($0.85) estaba en su PR y no tenía fila. R1, S2 y la primera sesión de S3 siguen sin registro. Subtotales por fase: $88.91 hasta R19, y $99.52 con P2 ($10.61, la auditoría completa incluida). R10 (M/L) costó $7.79 y R17 (M) $6.12; R20 era M/L, por eso se parte.
+
+**P3 (2026-11-30, sobre `bfea81a`, después de R26).** PR propio, solo documentación: no cambia código, `baseline.txt` ni `material-exempt.txt`.
+1. Auditoría completa de todo el repo con `craft-backend:architecture-reviewer`, en solo lectura. `cargo test -p architecture` (también con `ARCH_REQUIRE_MATERIAL=1`), clippy y `cargo test --workspace` en verde. **Ningún hallazgo de severidad alta.** Hay 5 hallazgos nuevos:
+   - RS-3.2 (media, R28): Argon2 bloquea un worker. `slices/R28.md` citaba «RS-3.1, el resto», pero RS-3.1 ya estaba cerrado;
+   - TDD-1.9 (baja, R28): `Server::build` sin test de `catch_panics`;
+   - ERR-2.14 (baja, R28): el 401 `Unauthenticated` del middleware sin test con un doble;
+   - ERR-3.5 (baja, sin rebanada): la carrera `find_by_slug`/`save`, como ERR-3.4;
+   - VER-1.10 (baja, sin rebanada, propuesta 19 de §6): la regla de salida no cubre la capa api.
+
+   Ninguna fila abierta quedó resuelta del todo; ERR-4.7 y HEX-8.6 avanzaron en parte (R26). Se corrigieron los IDs desactualizados: HEX-1.6, HEX-2.1, HEX-2.5, HEX-6.1, HEX-8.6 (`auth_context.rs` ya no existe), ERR-2.13, ERR-3.4 (líneas; además, con el adaptador en memoria la carrera sí pasa, sin error), ERR-4.6, ERR-4.7, ERR-4.8, TDD-1.8, TDD-2.12, RS-1.1 (`edge/http` ya existe) y RS-1.2 (a `shared` solo le queda `domain/model/`). El comentario de `app/src/middleware/auth.rs:47-48` («on stderr until R26») debería decir R30; se corrige en R28, que mueve el middleware.
+2. Línea base: 18 entradas, 29 violaciones, como después de R26. Cada una tiene su ID y su rebanada (tabla «Línea base en P3», en §5.6 de este archivo). R27 −5 y R28 −13 la dejan vacía.
+3. Precondiciones de R27 y R28: en `contexts/{ctx}/src` solo quedan los `hex_6` (2 en communities, 7 en iam), y en los manifiestos, las dependencias que la separación deja en `{ctx}-api` e `{ctx}-infrastructure`. **Las dos se cumplen.** Fuera de la línea base, la separación no resuelve por sí sola ERR-2.13 ni HEX-7.15, y por eso va R26b antes (D18 y D19). Tampoco resuelve RS-3.2, ERR-4.8, HEX-8.6 ni TDD-1.9, que R27 y R28 tienen que resolver de forma explícita. ERR-4.6, ERR-4.7 y VER-1.10 son de R30, y ERR-3.4, ERR-3.5 y TDD-2.12 siguen sin rebanada.
+4. R27, R28, R29, R29b, R30 y R31, revalidadas contra el código y la plantilla `v1.0.0-rc.4` (el detalle está en «Revalidación (P3)» de cada `slices/R<n>.md`):
+   - **R27:** usa `CommunitiesApi` de la plantilla, con `protected()`; es el primer dependiente de `edge-http`, que entra en `[workspace.dependencies]`. Borra `shared/src/domain/` entero. Los DTOs se renombran en el lugar antes de moverse;
+   - **R28:** usa `IamApi::protect` de la plantilla; recibe RS-3.2, TDD-1.9 y ERR-2.14. Hay que resolver los helpers de dominio con `#[cfg(test)]` que usan los tests de application, y `tokio` hace falta en las baterías y en lifecycle. Se parte en R28b (RS-3.2) si pasa de 500 líneas sin contar los movimientos;
+   - **R29:** queda casi como estaba; `shared` llega sin `domain/` (R27);
+   - **R29b:** sin cambios;
+   - **R30:** los dos `unexpected.rs` se reemplazan como estaba previsto; `CommunitiesApi` e `IamApi` ganan `faults`, y el test de TDD-1.9 cambia de cuerpo;
+   - **R31:** el `Conflict` del username usa el enum de recursos de D18.
+5. D18 y D19 decididas (§5.7); R26b nueva (M). La estimación: ERR-2.13, unas 300 líneas; D19, unas 180, casi todas borradas.
+6. Fricciones (§6): 12 sin reportar (10 de antes y 2 de P3). Solo las propuestas 15, 18 y 19 agregarían reglas a `tools/architecture`. La 15 y la 18 se cumplen hoy, así que no sumarían entradas. La 19 sumaría 2 (los `eprintln!` de los `unexpected.rs`), que R30 cierra. Ninguna está en un release: ai-harness no tiene nada después de `v1.0.0-rc.4`, así que no hace falta una S5 antes de R27.
+7. §5.8 (`costs.md`): desde R20a, todas las rebanadas tienen costo. Los PRs de solo documentación #57 y #59 no tienen fila ni `/cost` registrado.
 
 ### 5.10 Sincronizaciones con el harness
 

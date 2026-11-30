@@ -48,11 +48,14 @@ Una fila por rebanada fusionada. **Tokens** es el consumo de la sesión que hizo
 | R24 | #65 | `86a40fe`, `62256b1` | `nightly-2026-11-19` | $2.19 (opus-5-5: 1.5k input, 24.6k output, 2.9m cache read, 157.0k cache write; 3m 40s API, 3m 39s wall) | sí (ver PR) | Línea base sin cambios (21 entradas, 32 violaciones). Puertos de communities en `BoxFuture`: RS-3.1 resuelto. TDD-2.12 nuevo (baja, sin rebanada). Sin `tokio`. Contrato sin cambios. 437 tests, sin cambios; fmt y clippy en verde localmente. |
 | R25 | #66 | `36c3dfb`, `58203ce`, `c76c07b` | `nightly-2026-11-19` | $1.77 (opus-5-5: 86 input, 19.9k output, 2.5m cache read, 119.4k cache write; 3m 8s API, 9m 44s wall) | sí (ver PR) | Línea base −3 (18 entradas, 29 violaciones): `shared` sin dependencias, HEX-8.1 y HEX-8.8 resueltos; `hex_8_kernel_depends_only_on_std` y `hex_2_core_imports_only_std_and_the_kernel` en cero. Las copias se llaman `ApiErrorHttpResponse` por HEX-6 (decidido por el usuario). Más `timeout-minutes: 15` en CI. Contrato sin cambios. 437 tests; fmt y clippy en verde localmente. |
 | R26 | #67 | `b145b39`, `7b21d2b`, `e3ffee3`, `76406b2`, `293930a`, `d7ae5c6`, `59a3238` | `nightly-2026-11-19` | $3.57 (opus-5-5: 2.9k input, 44.9k output, 6.4m cache read, 185.6k cache write; 6m 57s API, 10m 10s wall) | sí (ver PR) | Línea base sin cambios (18 entradas, 29 violaciones). `edge/http` e `infrastructure/stderr` desde ai-harness `v1.0.0-rc.4` (`8a2fa95`); `CatchPanicLayer` con el 500 de D7 (cambio de contrato sin cobertura previa); ERR-1.8, ERR-4.12 y RS-1.6 resueltos. 445 tests; fmt y clippy en verde localmente. |
+| P3 | #68 (docs) | ver PR | `nightly-2026-11-19` | $7.40 (opus-5-5: 42.9k input, 82.4k output, 14.3m cache read, 430.2k cache write; 12m 53s API, 11m 52s wall). Incluye la auditoría completa del revisor | sí: auditoría completa (ver §5.9) | Punto de replanificación después de R26. Solo documentación. 5 hallazgos nuevos, ninguno alto; R26b nueva (D18 y D19). Línea base sin cambios (18 entradas, 29 violaciones). |
 
 **Costos que no se pueden completar (revisado en P2).** Se buscó el `/cost` en el cuerpo y los comentarios de #18 a #53, y en los mensajes de commit. Solo apareció el de #32 (arriba). Siguen sin registro:
 - R1 (#24, #25);
 - S2 (#33);
 - la sesión de S3 que hizo `50eb601` y `6072679`.
+
+*(P3)* Desde R20a, todas las filas tienen costo. No tienen fila los PRs de solo documentación #57 (partición del documento) y #59 (un archivo por rebanada), y ninguno registró el `/cost`.
 
 Tampoco tienen fila los PRs anteriores al plan (#18 a #23: caracterización, trinquete, CI y seguridad de la rebanada 0), que no registraron costo.
 
@@ -69,7 +72,8 @@ Tampoco tienen fila los PRs anteriores al plan (#18 a #23: caracterización, tri
 | Sincronizaciones | S1, S3 (parcial), S4 | S2, primera sesión de S3 | $8.50 |
 | P1 (con #40) | P1 | — | $4.32 |
 | P2 | P2 | — | $10.61 |
+| P3 | P3 | — | $7.40 |
 | Fuera del plan | #32 | — | $0.85 |
-| **Total** | | | **$140.61** |
+| **Total** | | | **$148.01** |
 
 R18 se cuenta en la fase 3, donde está en §5.3, aunque se hizo antes que R7. En promedio, la fase 2 costó $4.35 por rebanada y la fase 3, $3.98. En la fase 3, R11, R14 y R17 (M) costaron entre $5.03 y $6.12. R19, también M, costó $2.79, porque fue casi todo borrado. Las S y XS, entre $1.80 y $4.44.
