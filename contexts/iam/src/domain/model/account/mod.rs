@@ -4,6 +4,8 @@ pub mod account_status;
 pub mod code_validation;
 pub mod email;
 pub mod hashed_password;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod username;
 
 use crate::domain::{

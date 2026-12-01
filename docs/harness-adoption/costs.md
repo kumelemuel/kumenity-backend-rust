@@ -51,6 +51,7 @@ Una fila por rebanada fusionada. **Tokens** es el consumo de la sesión que hizo
 | P3 | #68 (docs) | ver PR | `nightly-2026-11-19` | $7.40 (opus-5-5: 42.9k input, 82.4k output, 14.3m cache read, 430.2k cache write; 12m 53s API, 11m 52s wall). Incluye la auditoría completa del revisor | sí: auditoría completa (ver §5.9) | Punto de replanificación después de R26. Solo documentación. 5 hallazgos nuevos, ninguno alto; R26b nueva (D18 y D19). Línea base sin cambios (18 entradas, 29 violaciones). |
 | R26b | #69 | `4f4e45f`, `2683521`, `3166426`, `03eb043` | `nightly-2026-11-19` | $4.98 (opus-5-5: 4.2k input, 47.6k output, 7.4m cache read, 347.6k cache write; 7m 19s API, 3h 34m 36s wall, casi todo en espera por el límite de uso) | sí (ver PR) | Solo D18 (ERR-2.13): 577 líneas de código, así que D19 sale a R26c. 6 tests borrados (brazos 500 inalcanzables); 439 tests. Línea base sin cambios (18 entradas, 29 violaciones). Agrega R26d, D20 y S5. |
 | R26c | #70 | `9f368c2`, `8493f51` | `nightly-2026-11-19` | $1.31 (opus-5-5: 1.7k input, 17.2k output, 1.3m cache read, 99.6k cache write; 2m 40s API, 1h 18m 3s wall) | sí, sin hallazgos (ver PR) | D19 (HEX-7.15): `AccountStatus` con `Registered` y `Active`; sin `AccountStatusError` ni máquina de estados. Rojo de `confirm` por mutación (3 mutaciones). 7 tests borrados; 432 tests. Línea base sin cambios (18 entradas, 29 violaciones). |
+| R26d | #71 | `308ffb3`, docs | `nightly-2026-11-19` | $1.78 (opus-5-5: 4.7k input, 25.9k output, 2.2m cache read, 121.2k cache write; 4m 12s API, 1h 4m 48s wall) | sí, sin hallazgos de la rebanada (ver PR) | Helpers de prueba del dominio de iam a `domain::model::account::testing` con la feature `testing`. Misma lista de tests (432; 174 con `--features testing`). Línea base sin cambios (18 entradas, 29 violaciones). |
 
 **Costos que no se pueden completar (revisado en P2).** Se buscó el `/cost` en el cuerpo y los comentarios de #18 a #53, y en los mensajes de commit. Solo apareció el de #32 (arriba). Siguen sin registro:
 - R1 (#24, #25);
@@ -70,12 +71,12 @@ Tampoco tienen fila los PRs anteriores al plan (#18 a #23: caracterización, tri
 | 2: puertos salientes | R7, R8, R9, R10a, R10b | — | $21.76 |
 | 3: contratos por caso de uso | R11, R12, R12b, R13, R13b, R14, R15, R16, R16b, R17, R18, R19 | — | $47.70 |
 | 4: dominio | R20a, R20b, R21a, R21b, R22, R22b, R23, R24 | — | $32.15 |
-| 5: kernel y borde | R25, R26, R26b, R26c | — | $11.63 |
+| 5: kernel y borde | R25, R26, R26b, R26c, R26d | — | $13.41 |
 | Sincronizaciones | S1, S3 (parcial), S4 | S2, primera sesión de S3 | $8.50 |
 | P1 (con #40) | P1 | — | $4.32 |
 | P2 | P2 | — | $10.61 |
 | P3 | P3 | — | $7.40 |
 | Fuera del plan | #32 | — | $0.85 |
-| **Total** | | | **$154.30** |
+| **Total** | | | **$156.08** |
 
 R18 se cuenta en la fase 3, donde está en §5.3, aunque se hizo antes que R7. En promedio, la fase 2 costó $4.35 por rebanada y la fase 3, $3.98. En la fase 3, R11, R14 y R17 (M) costaron entre $5.03 y $6.12. R19, también M, costó $2.79, porque fue casi todo borrado. Las S y XS, entre $1.80 y $4.44.
