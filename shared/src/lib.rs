@@ -1,5 +1,3 @@
-pub mod domain;
-
 mod failure;
 mod fault;
 mod future;
