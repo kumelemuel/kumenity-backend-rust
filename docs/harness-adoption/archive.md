@@ -957,6 +957,7 @@ R1 ─┬─ R2 ─────────────────────�
 | R26 (hecho) | Un panic en un handler: de conexión cortada a 500 con el cuerpo interino de D7 (`{"code":"INTERNAL_ERROR","message":…}`, `application/json`), por `CatchPanicLayer` en `app/src/server.rs`; el payload va al `FaultReporter` (stderr). Sin Problem Details hasta R30. Sin cobertura previa: ningún test de `app/tests/` provoca un panic | ninguno. Lo fijan los nuevos `a_panicking_route_returns_500` (status y cuerpo exacto) y `a_panic_is_reported_with_its_payload`, en `app/src/server.rs` |
 | R26b (hecho) | Ninguno (D18): desaparecen brazos 500 inalcanzables, no respuestas. Los 6 tests borrados afirmaban un 500 para variantes que el caso de uso no emite | ninguno |
 | R26c (hecho) | Ninguno (D19): `identify` sigue respondiendo `registered` o `active`; los estados borrados no eran alcanzables | ninguno |
+| R26d (hecho) | Ninguno: solo cambia la visibilidad de helpers de prueba | ninguno |
 
 ### 5.6 Cierre de cada test de arquitectura: historia
 

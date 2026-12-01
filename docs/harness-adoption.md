@@ -25,8 +25,7 @@ Este archivo guarda el estado entre sesiones de la adopción de los principios c
 ## Prioridades inmediatas
 
 1. **ERR-4.1:** `.env` ya no se versiona (0df9baa), pero `JWT_SECRET` sigue en el historial: **rotar el secreto** en cada entorno donde se haya usado.
-2. **Los helpers de prueba del dominio (R26d):** detrás de la feature `testing`, antes de separar crates, para que los movimientos de R27 y R28 sean mecánicos. ERR-2.13 ya lo cerró R26b (D18), y HEX-7.15, R26c (D19). Las precondiciones de la separación están en «Precondiciones (P3)» de `slices/R27.md` y `slices/R28.md`.
-3. **RS-1 / HEX-1 / HEX-2:** separar cada contexto en crates por capa, empezando por `communities` (R27). HEX-1.1 ya está resuelto (f6bc1fd).
+2. **RS-1 / HEX-1 / HEX-2:** separar cada contexto en crates por capa, empezando por `communities` (R27). HEX-1.1 ya está resuelto (f6bc1fd). Las precondiciones de la separación están en «Precondiciones (P3)» de `slices/R27.md` y `slices/R28.md`; ERR-2.13 (R26b), HEX-7.15 (R26c) y los helpers de prueba del dominio (R26d) ya están cerrados.
 
 ## 1. Resumen
 
@@ -130,22 +129,21 @@ En [`archive.md`](harness-adoption/archive.md#52-errores-y-estructura-recomendac
 
 Tamaños: XS (<50 líneas), S (<200), M (<500), L (>500 o muchos archivos).
 
-Las fases 0 a 3, R20a, S4, R20b, R21a, R21b, R22, R22b, R23, R24, R25, R26, P3, R26b y R26c están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas); el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md); el de R22, en [`archive/R22.md`](harness-adoption/archive/R22.md), el de R22b, en [`archive/R22b.md`](harness-adoption/archive/R22b.md), el de R23, en [`archive/R23.md`](harness-adoption/archive/R23.md), el de R24, en [`archive/R24.md`](harness-adoption/archive/R24.md), el de R25, en [`archive/R25.md`](harness-adoption/archive/R25.md), el de R26, en [`archive/R26.md`](harness-adoption/archive/R26.md), y el de R26b, en [`archive/R26b.md`](harness-adoption/archive/R26b.md). P3 está en [`archive.md`](harness-adoption/archive.md#59-puntos-de-replanificación-p1-p2-y-p3).
+Las fases 0 a 3, R20a, S4, R20b, R21a, R21b, R22, R22b, R23, R24, R25, R26, P3, R26b, R26c y R26d están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas); el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md); el de R22, en [`archive/R22.md`](harness-adoption/archive/R22.md), el de R22b, en [`archive/R22b.md`](harness-adoption/archive/R22b.md), el de R23, en [`archive/R23.md`](harness-adoption/archive/R23.md), el de R24, en [`archive/R24.md`](harness-adoption/archive/R24.md), el de R25, en [`archive/R25.md`](harness-adoption/archive/R25.md), el de R26, en [`archive/R26.md`](harness-adoption/archive/R26.md), el de R26b, en [`archive/R26b.md`](harness-adoption/archive/R26b.md), el de R26c, en [`archive/R26c.md`](harness-adoption/archive/R26c.md), y el de R26d, en [`archive/R26d.md`](harness-adoption/archive/R26d.md). P3 está en [`archive.md`](harness-adoption/archive.md#59-puntos-de-replanificación-p1-p2-y-p3).
 
 Una línea por rebanada pendiente, en el orden del plan. El detalle (alcance, IDs, línea base, rojos, riesgos, contrato, tamaño y notas) está en `harness-adoption/slices/<Rn>.md`. *Lista* quiere decir que sus dependencias (§5.4) ya están hechas.
 
 | Rebanada | Estado | Depende de | Detalle |
 |---|---|---|---|
-| R26d. Helpers de prueba del dominio detrás de la feature `testing` | lista | R26c (hecha) | [`R26d.md`](harness-adoption/slices/R26d.md) |
-| R27. Separar `communities` en crates por capa | pendiente | R26d (y P3, R22, R22b, R24, R25, R26, R26b y R26c, hechas) | [`R27.md`](harness-adoption/slices/R27.md) |
-| R28. Separar `iam` y crear `IamApi::protect` | pendiente | R27, R26d, R26b (hecha), R26c (hecha), R20b (hecha), R21a (hecha), R21b (hecha), R22b (hecha), R23 (hecha), R25 (hecha), R26 (hecha) | [`R28.md`](harness-adoption/slices/R28.md) |
+| R27. Separar `communities` en crates por capa | lista | P3, R22, R22b, R24, R25, R26, R26b, R26c y R26d (hechas) | [`R27.md`](harness-adoption/slices/R27.md) |
+| R28. Separar `iam` y crear `IamApi::protect` | pendiente | R27, R26d (hecha), R26b (hecha), R26c (hecha), R20b (hecha), R21a (hecha), R21b (hecha), R22b (hecha), R23 (hecha), R25 (hecha), R26 (hecha) | [`R28.md`](harness-adoption/slices/R28.md) |
 | R29. `shared` pasa a ser `kernel/` | pendiente | R28 (`shared/` ya sin entradas, desde R25) | [`R29.md`](harness-adoption/slices/R29.md) |
 | R29b. `app/` pasa a `apps/server` (D9) | pendiente | R29 | [`R29b.md`](harness-adoption/slices/R29b.md) |
 | S5. Sincronización con ai-harness `v1.0.0-rc.5` | pendiente | R28 (ver la nota de abajo) | §5.10 y la nota de abajo |
 | R30. Problem Details (D5) | pendiente | S5, R28 (y R26, hecha); paralela a R29 | [`R30.md`](harness-adoption/slices/R30.md) |
 | R31. El username no distingue mayúsculas (D13 b) | pendiente | R30 | [`R31.md`](harness-adoption/slices/R31.md) |
 
-> **P3 hecho (2026-11-30, sobre `bfea81a`).** Ver §5.9. Agregó R26b (D18 y D19) antes de R27. *(R26b)* D18 solo pasó de 500 líneas, así que D19 salió a R26c, como preveía el punto de corte. El usuario agregó R26d (helpers de prueba del dominio con la feature `testing`), antes de R27.
+> **P3 hecho (2026-11-30, sobre `bfea81a`).** Ver §5.9. Agregó R26b (D18 y D19) antes de R27. *(R26b)* D18 solo pasó de 500 líneas, así que D19 salió a R26c, como preveía el punto de corte. El usuario agregó R26d (helpers de prueba del dominio con la feature `testing`), antes de R27. *(R26d)* Hecha.
 >
 > **S5: sincronización con ai-harness `v1.0.0-rc.5` (agregada en R26b, a pedido del usuario).** Va después de R28 y antes de R30. Sigue la regla de §5.1 («La línea base solo crece en una sincronización con el harness»): PR propio, sin código de producción, con el análisis de la línea base vieja frente a la nueva en cuatro grupos (se mantienen, cambian de clave, desaparecen y nuevas, con ID del inventario y rebanada). **No se sincroniza mientras R27 o R28 estén en curso**, aunque el release traiga alguna regla de las propuestas 15, 18 o 19 (§6): así la línea base que mueven esas dos rebanadas no cambia a mitad de la separación. Reemplaza la condición de P3 («S5 antes de la rebanada siguiente»). R29 no la espera; R30 sí.
 
@@ -155,7 +153,7 @@ Las dependencias de cada rebanada pendiente están en el índice de §5.3. El di
 
 - `[P1]`, `[P2]` y `[P3]` son los puntos de replanificación de §5.9 (los tres hechos). No se arranca la rebanada siguiente sin cerrar el punto.
 - R21 se partió en R21a (#60) y R21b: las dos están hechas.
-- R26b se partió en R26b (D18) y R26c (D19) por el punto de corte. R26d va después de R26c (hecha), y R27 espera a R26d.
+- R26b se partió en R26b (D18) y R26c (D19) por el punto de corte. R26d (hecha) fue después de R26c; R27 ya no espera a nada.
 - S5 va después de R28 y antes de R30, nunca con R27 o R28 en curso (nota de §5.3).
 
 ### 5.5 Cambios de contrato HTTP (todos explícitos)
@@ -164,7 +162,6 @@ Aquí, las filas pendientes. Las hechas están en [`archive.md`](harness-adoptio
 
 | Rebanada | Cambio | Tests de caracterización que cambian |
 |---|---|---|
-| R26d | Ninguno: solo cambia la visibilidad de helpers de prueba | ninguno |
 | R28 | Solo si cambia el fallback: ruta desconocida sin token, de 401 a 404 | `unknown_route_without_token_returns_401` |
 | R29b | Ninguno: `app/` pasa a `apps/server` (D9) | ninguno: los tests se mueven sin cambiar (adaptación mecánica, si hace falta, de los imports) |
 | R30 | D5: Problem Details en todos los errores y en los 401 (`application/problem+json`, `title` genérico por status, el mensaje de hoy en `detail`, `code` como miembro de extensión con los mismos valores; los 401 del middleware, con cuerpo). Los status y los `code` no cambian. *(S4)* Con `unexpected(&f, r).with_code(codes::INTERNAL_ERROR)` de rc.4, el 500 queda sin el mensaje de D7 en `detail` (D14: decidido) | `assert_error` (`app/tests/common/mod.rs`) y los dos `raw_body == ""` (`communities_api.rs:47`, `auth_api.rs:643`) |
@@ -184,7 +181,7 @@ Aquí, solo los tests con entradas abiertas. Los tests en cero, la conciliación
 
 **Precondiciones de R27, R28 y R29 (P2, revalidadas en P3).** Están en el archivo de cada rebanada (`slices/R27.md`, `slices/R28.md` y `slices/R29.md`, «Precondiciones (P2)» y «Precondiciones (P3)»).
 
-**Línea base en P3 (sobre `bfea81a`).** 18 entradas, 29 violaciones, sin cambios desde R26: R27 −5 y R28 −13 la dejan vacía. R26b y R26c no la cambiaron, y R26d tampoco la cambia. La tabla de las 18, con su ID y su rebanada, está en [`archive.md`](harness-adoption/archive.md#56-cierre-de-cada-test-de-arquitectura-historia) («Línea base en P3»).
+**Línea base en P3 (sobre `bfea81a`).** 18 entradas, 29 violaciones, sin cambios desde R26: R27 −5 y R28 −13 la dejan vacía. R26b, R26c y R26d no la cambiaron. La tabla de las 18, con su ID y su rebanada, está en [`archive.md`](harness-adoption/archive.md#56-cierre-de-cada-test-de-arquitectura-historia) («Línea base en P3»).
 
 **Suma por rebanada desde S4:** R20b −1, R21 −9, R22 −4, R25 −3, R26 0, R26b 0, R26c 0, R27 −5 y R28 −13. S5 puede sumar entradas (§5.1). El detalle de cada una está en [`archive.md`](harness-adoption/archive.md#56-cierre-de-cada-test-de-arquitectura-historia).
 
@@ -254,6 +251,7 @@ Lo que el harness no cubrió o cubrió mal durante la adopción. Cada fricción 
 | 2026-11-30 | R23 | VER-1: ningún test de `tools/architecture` exige la forma de RS-3 (puertos que devuelven `BoxFuture`, con un único lifetime para `self`, los argumentos prestados y el future). Lo propuso el revisor de R23. | Hoy lo garantizan la revisión y el compilador, que también aceptaría lifetimes distintos. | sin reportar |
 | 2026-11-30 | R26 | Plantilla del stack: copiar `edge/http` antes de que lo use un crate (R26 lo copia; los contextos lo adoptan en R30) deja `edge-http` en `[workspace.dependencies]` sin usos, y cargo avisa `unused workspace dependency`. Además, el `rustfmt.toml` del proyecto (`imports_granularity = "Crate"`) reformatea los imports de `problem.rs`, así que la copia no queda idéntica a la plantilla. La skill no dice qué hacer en ninguno de los dos casos. | `edge-http` se agrega a `[workspace.dependencies]` recién con su primer dependiente; el reformateo se anotó en el commit de la copia. | sin reportar |
 | 2026-11-30 | P3 | VER-1: `err_4_core_does_not_write_to_output` solo revisa el núcleo, así que un `eprintln!` en la capa api (los `unexpected.rs` interinos) pasa, aunque ERR-4 pide que el árbol B se registre solo por el `FaultReporter`. Lo propuso el revisor de P3 (VER-1.10). | Hoy lo detecta la revisión; R30 borra los dos `eprintln!`. Si el harness agrega la regla antes de R30, la sincronización suma 2 entradas a la línea base (las dos de `unexpected.rs`), que R30 cierra. | sin reportar |
+| 2026-12-01 | R26d | VER-1: ningún test de `tools/architecture` exige que la feature `testing` de un crate se active solo desde `[dev-dependencies]`, ni que cada `mod testing;` lleve `#[cfg(any(test, feature = "testing"))]`. Desde R26d el dominio de iam tiene métodos `pub` de prueba con `expect`; un `features = ["testing"]` en `[dependencies]` los llevaría a producción sin que nada falle. Lo propuso el revisor de R26d. | Hoy nadie activa la feature fuera de los tests (revisado con grep); lo vigila la revisión. Conviene antes de R28, cuando `iam-application` active la de `iam-domain`. | sin reportar |
 | 2026-11-30 | P3 | Plantilla del stack: en `v1.0.0-rc.4` ningún adaptador hace trabajo bloqueante (iam solo trae JWT), y ni la plantilla ni la guía muestran `spawn_blocking`, ni cómo corre la batería de un adaptador así (`run: block_on` no tiene runtime de tokio). | R28 lo resuelve sin referencia (RS-3.2): `tokio` en `iam-infrastructure` y la batería de Argon2 bajo un runtime real. | sin reportar |
 
 ### Propuestas para reportar
@@ -271,3 +269,4 @@ La descripción de cada fricción está en la tabla de arriba; aquí, lo que se 
 18. **Forma de los puertos async (R23).** Un test `rs_3_ports_return_box_future_with_a_single_lifetime` que recorra los métodos de `application/ports/{inbound,outbound}` y exija `BoxFuture` y, si hay argumentos prestados, un único lifetime en `&'a self`, en cada `&'a T` y en `BoxFuture<'a, …>`, con las capacidades del kernel (`IdGenerator`, `Clock`, `FaultReporter`) exentas.
 19. **La regla de salida también en la capa api (P3).** Que `err_4_core_does_not_write_to_output` cubra la capa api, con exención para los adaptadores de capacidades (`infrastructure/stderr`), para que el árbol B se registre solo por el `FaultReporter`.
 20. **Un adaptador bloqueante en la plantilla (P3).** Un ejemplo con `spawn_blocking` (p. ej. un hasher) y la forma de correr su batería bajo un runtime real.
+21. **La feature `testing` solo en pruebas (R26d).** Un test `tdd_2_testing_feature_only_in_dev_dependencies` que recorra los `Cargo.toml` y rechace `features = ["testing"]` fuera de `[dev-dependencies]`, y otro que exija `#[cfg(any(test, feature = "testing"))]` en cada `mod testing;`.
