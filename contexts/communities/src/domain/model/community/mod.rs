@@ -3,7 +3,7 @@ pub mod community_name;
 pub mod community_slug;
 pub mod owner_id;
 
-use crate::domain::model::community::{
+use self::{
     community_id::CommunityId, community_name::CommunityName, community_slug::CommunitySlug,
     owner_id::OwnerId,
 };

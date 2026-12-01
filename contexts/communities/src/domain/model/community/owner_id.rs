@@ -1,4 +1,4 @@
-use crate::domain::errors::invalid_owner_id::InvalidOwnerId;
+use super::super::super::errors::invalid_owner_id::InvalidOwnerId;
 use std::str::FromStr;
 
 /// Who owns a community, in this context's own terms (HEX-1). It is the

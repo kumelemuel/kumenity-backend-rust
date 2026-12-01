@@ -7,10 +7,8 @@
 //! contrato (`contracts`) que los adaptadores reales. Disponibles para los
 //! tests de este crate y, con la feature `testing`, para los de otros crates.
 
-use crate::{
-    application::ports::outbound::community_repository::CommunityRepository,
-    domain::model::community::Community,
-};
+use super::ports::outbound::community_repository::CommunityRepository;
+use crate::domain::model::community::Community;
 use shared::{BoxFuture, Fault, IdGenerator};
 use std::{
     future::Future,

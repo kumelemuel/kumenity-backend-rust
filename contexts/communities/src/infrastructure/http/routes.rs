@@ -1,7 +1,5 @@
-use crate::{
-    application::ports::inbound::create_community_use_case::CreateCommunityUseCase,
-    infrastructure::http::create_community,
-};
+use super::create_community;
+use crate::application::ports::inbound::create_community_use_case::CreateCommunityUseCase;
 use axum::{Router, routing::post};
 use std::sync::Arc;
 

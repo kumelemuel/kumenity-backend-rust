@@ -1,4 +1,4 @@
-use crate::application::commands::create_community::{
+use super::super::super::commands::create_community::{
     CreateCommunityCommand, CreateCommunityError, CreateCommunityResponse,
 };
 use shared::{BoxFuture, Failure};

@@ -1,4 +1,4 @@
-use crate::domain::errors::invalid_community_slug::InvalidCommunitySlug;
+use super::super::super::errors::invalid_community_slug::InvalidCommunitySlug;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CommunitySlug(String);

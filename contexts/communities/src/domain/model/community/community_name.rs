@@ -1,4 +1,4 @@
-use crate::domain::errors::invalid_community_name::InvalidCommunityName;
+use super::super::super::errors::invalid_community_name::InvalidCommunityName;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CommunityName(String);

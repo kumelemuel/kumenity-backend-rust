@@ -6,12 +6,10 @@
 //!
 //! Los casos y los helpers son `async fn` y la macro recibe `run`.
 
-use crate::{
-    application::ports::outbound::community_repository::CommunityRepository,
-    domain::model::community::{
-        Community, community_id::CommunityId, community_name::CommunityName,
-        community_slug::CommunitySlug, owner_id::OwnerId,
-    },
+use super::super::super::ports::outbound::community_repository::CommunityRepository;
+use crate::domain::model::community::{
+    Community, community_id::CommunityId, community_name::CommunityName,
+    community_slug::CommunitySlug, owner_id::OwnerId,
 };
 
 fn slug(value: &str) -> CommunitySlug {
@@ -138,7 +136,7 @@ macro_rules! community_repository_contract {
         mod community_repository_contract {
             #[allow(unused_imports)]
             use super::*;
-            use $crate::application::testing::contracts::community_repository as contract;
+            use $crate::testing::contracts::community_repository as contract;
 
             #[test]
             fn saves_and_finds_by_slug() {

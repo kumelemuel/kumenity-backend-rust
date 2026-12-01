@@ -28,8 +28,10 @@ pub fn unexpected(fault: &Fault) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::infrastructure::http::testing::{D7_BODY, body_of};
+    use super::{
+        super::testing::{D7_BODY, body_of},
+        *,
+    };
 
     #[test]
     fn unexpected_fault_maps_to_internal_server_error() {

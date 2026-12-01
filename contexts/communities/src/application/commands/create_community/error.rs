@@ -1,4 +1,4 @@
-use crate::application::errors::{conflict::Conflict, validation::Validation};
+use super::super::super::errors::{conflict::Conflict, validation::Validation};
 
 /// Closed error contract (ERR-2): only the leaves this use case produces.
 #[derive(Debug, Clone, PartialEq, Eq)]

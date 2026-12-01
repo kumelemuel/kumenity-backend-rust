@@ -1,24 +1,22 @@
 use super::{
-    CreateCommunityCommand, CreateCommunityError, CreateCommunityField, CreateCommunityResource,
-    CreateCommunityResponse, OwnerRejection,
-};
-use crate::{
-    application::{
+    super::super::{
         errors::{conflict::Conflict, validation::Validation},
         ports::{
             inbound::create_community_use_case::CreateCommunityUseCase,
             outbound::community_repository::CommunityRepository,
         },
     },
-    domain::{
-        errors::{
-            invalid_community_name::InvalidCommunityName,
-            invalid_community_slug::InvalidCommunitySlug, invalid_owner_id::InvalidOwnerId,
-        },
-        model::community::{
-            Community, community_id::CommunityId, community_name::CommunityName,
-            community_slug::CommunitySlug, owner_id::OwnerId,
-        },
+    CreateCommunityCommand, CreateCommunityError, CreateCommunityField, CreateCommunityResource,
+    CreateCommunityResponse, OwnerRejection,
+};
+use crate::domain::{
+    errors::{
+        invalid_community_name::InvalidCommunityName, invalid_community_slug::InvalidCommunitySlug,
+        invalid_owner_id::InvalidOwnerId,
+    },
+    model::community::{
+        Community, community_id::CommunityId, community_name::CommunityName,
+        community_slug::CommunitySlug, owner_id::OwnerId,
     },
 };
 use shared::{BoxFuture, Failure, IdGenerator};
@@ -110,9 +108,11 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::application::testing::{
-        CommunityOperation, FakeCommunityAdapter, FixedIdGeneratorAdapter, block_on,
+    use super::{
+        super::super::super::testing::{
+            CommunityOperation, FakeCommunityAdapter, FixedIdGeneratorAdapter, block_on,
+        },
+        *,
     };
 
     type Outcome = Result<CreateCommunityResponse, Failure<CreateCommunityError>>;

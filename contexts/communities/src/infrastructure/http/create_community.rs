@@ -1,17 +1,15 @@
-use super::api_error_http_response::ApiErrorHttpResponse;
-use crate::{
-    application::{
-        commands::create_community::{
-            CreateCommunityCommand, CreateCommunityError, CreateCommunityField,
-            CreateCommunityResource, OwnerRejection,
-        },
-        errors::{conflict::Conflict, validation::Validation},
-        ports::inbound::create_community_use_case::CreateCommunityUseCase,
+use super::{
+    api_error_http_response::ApiErrorHttpResponse, codes,
+    requests::create::CreateCommunityHttpRequest, responses::created::CreateCommunityHttpResponse,
+    unexpected::unexpected,
+};
+use crate::application::{
+    commands::create_community::{
+        CreateCommunityCommand, CreateCommunityError, CreateCommunityField,
+        CreateCommunityResource, OwnerRejection,
     },
-    infrastructure::http::{
-        codes, requests::create::CreateCommunityHttpRequest,
-        responses::created::CreateCommunityHttpResponse, unexpected::unexpected,
-    },
+    errors::{conflict::Conflict, validation::Validation},
+    ports::inbound::create_community_use_case::CreateCommunityUseCase,
 };
 use axum::{
     Extension, Json,
@@ -97,10 +95,12 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{
-        application::{commands::create_community::CreateCommunityResponse, testing::block_on},
-        infrastructure::http::testing::{D7_BODY, body_of},
+    use super::{
+        super::testing::{D7_BODY, body_of},
+        *,
+    };
+    use crate::application::{
+        commands::create_community::CreateCommunityResponse, testing::block_on,
     };
     use shared::{BoxFuture, Fault};
     use std::{future::ready, sync::Mutex};
