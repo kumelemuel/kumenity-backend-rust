@@ -1,4 +1,4 @@
-use communities_api::routes::CommunitiesRoutes;
+use communities_api::CommunitiesApi;
 use communities_application::{
     commands::create_community::CreateCommunityHandler,
     ports::inbound::create_community_use_case::CreateCommunityUseCase,
@@ -26,7 +26,9 @@ impl CommunitiesContainer {
         }
     }
 
-    pub fn routes(&self) -> CommunitiesRoutes {
-        CommunitiesRoutes::new(self.create_community.clone())
+    pub fn api(&self) -> CommunitiesApi {
+        CommunitiesApi {
+            create_community: self.create_community.clone(),
+        }
     }
 }

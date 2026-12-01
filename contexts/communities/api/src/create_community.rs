@@ -1,5 +1,5 @@
 use super::{
-    api_error_http_response::ApiErrorHttpResponse, codes,
+    CommunitiesApi, api_error_http_response::ApiErrorHttpResponse, codes,
     requests::create::CreateCommunityHttpRequest, responses::created::CreateCommunityHttpResponse,
     unexpected::unexpected,
 };
@@ -15,14 +15,12 @@ use communities_application::{
         CreateCommunityResource, OwnerRejection,
     },
     errors::{conflict::Conflict, validation::Validation},
-    ports::inbound::create_community_use_case::CreateCommunityUseCase,
 };
 use shared::{Failure, domain::model::verified_identity::VerifiedIdentity};
-use std::sync::Arc;
 
 /// `POST /communities/create`.
 pub async fn create(
-    State(use_case): State<Arc<dyn CreateCommunityUseCase>>,
+    State(api): State<CommunitiesApi>,
     Extension(identity): Extension<VerifiedIdentity>,
     Json(request): Json<CreateCommunityHttpRequest>,
 ) -> Response {
@@ -35,7 +33,7 @@ pub async fn create(
     };
 
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
-    match use_case.execute(command).await {
+    match api.create_community.execute(command).await {
         Ok(result) => (
             StatusCode::OK,
             Json(CreateCommunityHttpResponse::from(result)),
@@ -100,10 +98,14 @@ mod tests {
         *,
     };
     use communities_application::{
-        commands::create_community::CreateCommunityResponse, testing::block_on,
+        commands::create_community::CreateCommunityResponse,
+        ports::inbound::create_community_use_case::CreateCommunityUseCase, testing::block_on,
     };
     use shared::{BoxFuture, Fault};
-    use std::{future::ready, sync::Mutex};
+    use std::{
+        future::ready,
+        sync::{Arc, Mutex},
+    };
 
     const OWNER: &str = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
 
@@ -151,7 +153,10 @@ mod tests {
             name: "Rustaceans".to_string(),
             is_public: true,
         };
-        block_on(create(State(use_case), Extension(identity), Json(request)))
+        let api = CommunitiesApi {
+            create_community: use_case,
+        };
+        block_on(create(State(api), Extension(identity), Json(request)))
     }
 
     fn respond(outcome: fn() -> Failure<CreateCommunityError>) -> Response {
