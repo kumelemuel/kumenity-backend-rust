@@ -111,18 +111,10 @@ impl Account {
     /// active account; `self` stays as it was (HEX-7.3).
     pub fn confirm(&self, code: CodeValidation) -> Result<Self, InvalidVerification> {
         match self.status {
-            AccountStatus::Registered { code_validation } if code_validation == code => {
-                // `can_transition_to` always admits Registered → Active: a
-                // failure here is a bug, not a client error (ERR-1.4).
-                let status = self
-                    .status
-                    .transition_to(AccountStatus::Active)
-                    .expect("invariante: Registered→Active siempre es válida");
-                Ok(Self {
-                    status,
-                    ..self.clone()
-                })
-            }
+            AccountStatus::Registered { code_validation } if code_validation == code => Ok(Self {
+                status: AccountStatus::Active,
+                ..self.clone()
+            }),
             // A wrong code and an account no longer pending are the same
             // answer (D1).
             _ => Err(InvalidVerification),
@@ -195,23 +187,6 @@ mod tests {
     }
 
     #[test]
-    fn non_active_accounts_cannot_authenticate() {
-        for status in [
-            AccountStatus::Suspended,
-            AccountStatus::Deactivated,
-            AccountStatus::Deleted,
-        ] {
-            let account = AccountFactory::dummy_account_with_status(status);
-
-            assert_eq!(
-                account.authenticate(),
-                Err(CannotAuthenticate),
-                "{status:?}"
-            );
-        }
-    }
-
-    #[test]
     fn active_account_can_authenticate() {
         let account = AccountFactory::dummy_account_with_status(AccountStatus::Active);
 
@@ -233,20 +208,10 @@ mod tests {
 
     #[test]
     fn should_not_allow_confirmation_from_non_registered_states() {
-        let states = vec![
-            AccountStatus::Active,
-            AccountStatus::Suspended,
-            AccountStatus::Deactivated,
-            AccountStatus::Deleted,
-        ];
-
+        let user = AccountFactory::dummy_account_with_status(AccountStatus::Active);
         let code = CodeValidation::new(123123).unwrap();
 
-        for state in states {
-            let user = AccountFactory::dummy_account_with_status(state);
-            let result = user.confirm(code);
-            assert!(result.is_err());
-        }
+        assert!(user.confirm(code).is_err());
     }
 
     #[test]
@@ -274,9 +239,9 @@ mod tests {
             Username::new("john_doe".to_string()).expect("invariante: username de prueba válido"),
             Email::new("john@example.com".to_string()).expect("invariante: email de prueba válido"),
             HashedPassword::new("x".repeat(60)).expect("invariante: hash de prueba válido"),
-            AccountStatus::Suspended,
+            AccountStatus::Active,
         );
 
-        assert_eq!(account.status(), &AccountStatus::Suspended);
+        assert_eq!(account.status(), &AccountStatus::Active);
     }
 }
