@@ -2,7 +2,7 @@
 //! stub use case (TDD-2): the api is tested without domain or infrastructure.
 
 use axum::{
-    body::Body,
+    body::{Body, to_bytes},
     http::{Request, StatusCode, header::CONTENT_TYPE},
 };
 use communities_api::CommunitiesApi;
@@ -46,4 +46,17 @@ async fn responds_401_without_authenticated_account() {
     let response = app.oneshot(request).await.expect("response");
 
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        response.headers()[CONTENT_TYPE],
+        "application/problem+json",
+        "the 401 is already Problem Details (R30 counts on it)"
+    );
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    let body = String::from_utf8_lossy(&body);
+    assert!(
+        body.contains(r#""type":"/problems/unauthorized""#),
+        "{body}"
+    );
 }
