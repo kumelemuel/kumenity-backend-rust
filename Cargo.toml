@@ -21,6 +21,7 @@ communities-application = { path = "contexts/communities/application" }
 communities-infrastructure = { path = "contexts/communities/infrastructure" }
 communities-api = { path = "contexts/communities/api" }
 shared = { path = "shared" }
+edge-http = { path = "edge/http" }
 infrastructure-stderr = { path = "infrastructure/stderr" }
 infrastructure-uuid = { path = "infrastructure/uuid" }
 

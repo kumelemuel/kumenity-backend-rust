@@ -9,6 +9,7 @@ axum.workspace = true
 serde.workspace = true
 
 communities-application.workspace = true
+edge-http.workspace = true
 shared.workspace = true
 
 [dev-dependencies]

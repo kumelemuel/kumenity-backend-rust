@@ -13,6 +13,7 @@ tower-http.workspace = true
 communities-api.workspace = true
 communities-application.workspace = true
 communities-infrastructure.workspace = true
+edge-http.workspace = true
 iam.workspace = true
 infrastructure-stderr.workspace = true
 infrastructure-uuid.workspace = true
