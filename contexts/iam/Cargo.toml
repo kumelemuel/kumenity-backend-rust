@@ -4,7 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [features]
-# Dobles y baterías de contrato de `application::testing` para otros crates.
+# Dobles y baterías de contrato de `application::testing`, y cuentas de
+# prueba de `domain::model::account::testing`, para otros crates.
 testing = []
 
 [dependencies]
