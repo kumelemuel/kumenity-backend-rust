@@ -9,8 +9,8 @@ use crate::{
         ports::inbound::create_community_use_case::CreateCommunityUseCase,
     },
     infrastructure::http::{
-        codes, requests::create::CreateRequest, responses::created::CreatedResponse,
-        unexpected::unexpected,
+        codes, requests::create::CreateCommunityHttpRequest,
+        responses::created::CreateCommunityHttpResponse, unexpected::unexpected,
     },
 };
 use axum::{
@@ -26,7 +26,7 @@ use std::sync::Arc;
 pub async fn create(
     State(use_case): State<Arc<dyn CreateCommunityUseCase>>,
     Extension(identity): Extension<VerifiedIdentity>,
-    Json(request): Json<CreateRequest>,
+    Json(request): Json<CreateCommunityHttpRequest>,
 ) -> Response {
     // The caller's identity goes inside the command (HEX-4).
     let command = CreateCommunityCommand {
@@ -38,7 +38,11 @@ pub async fn create(
 
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
     match use_case.execute(command).await {
-        Ok(result) => (StatusCode::OK, Json(CreatedResponse::from(result))).into_response(),
+        Ok(result) => (
+            StatusCode::OK,
+            Json(CreateCommunityHttpResponse::from(result)),
+        )
+            .into_response(),
         Err(Failure::Expected(error)) => match error {
             CreateCommunityError::Validation(leaf) => validation(leaf),
             CreateCommunityError::Conflict(leaf) => conflict(leaf),
@@ -142,7 +146,7 @@ mod tests {
         let identity = VerifiedIdentity {
             account_id: OWNER.to_string(),
         };
-        let request = CreateRequest {
+        let request = CreateCommunityHttpRequest {
             slug: "rustaceans".to_string(),
             name: "Rustaceans".to_string(),
             is_public: true,
