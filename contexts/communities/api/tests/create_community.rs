@@ -1,0 +1,49 @@
+//! `POST /communities/create` through `CommunitiesApi::protected()`, with a
+//! stub use case (TDD-2): the api is tested without domain or infrastructure.
+
+use axum::{
+    body::Body,
+    http::{Request, StatusCode, header::CONTENT_TYPE},
+};
+use communities_api::CommunitiesApi;
+use communities_application::{
+    commands::create_community::{
+        CreateCommunityCommand, CreateCommunityError, CreateCommunityResponse,
+    },
+    ports::inbound::create_community_use_case::CreateCommunityUseCase,
+};
+use shared::{BoxFuture, Failure, Fault};
+use std::sync::Arc;
+use tower::ServiceExt;
+
+/// Without an identity the use case is never reached: if it were, the test
+/// would see a 500.
+struct StubCreateCommunityUseCase;
+
+impl CreateCommunityUseCase for StubCreateCommunityUseCase {
+    fn execute(
+        &self,
+        _command: CreateCommunityCommand,
+    ) -> BoxFuture<'_, Result<CreateCommunityResponse, Failure<CreateCommunityError>>> {
+        Box::pin(async { Err(Failure::Unexpected(Fault::new("not reached"))) })
+    }
+}
+
+/// ERR-4.8: a route left without the auth middleware answers 401, not 500.
+#[tokio::test]
+async fn responds_401_without_authenticated_account() {
+    let app = CommunitiesApi {
+        create_community: Arc::new(StubCreateCommunityUseCase),
+    }
+    .protected();
+    let request = Request::post("/communities/create")
+        .header(CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            r#"{"slug":"rust-chile","name":"Rust Chile","is_public":true}"#,
+        ))
+        .expect("invariante: petición de prueba válida");
+
+    let response = app.oneshot(request).await.expect("response");
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}

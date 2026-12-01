@@ -183,6 +183,8 @@ dependencies = [
  "edge-http",
  "serde",
  "shared",
+ "tokio",
+ "tower",
 ]
 
 [[package]]

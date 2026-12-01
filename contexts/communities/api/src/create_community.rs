@@ -16,14 +16,21 @@ use communities_application::{
     },
     errors::{conflict::Conflict, validation::Validation},
 };
-use shared::{Failure, domain::model::verified_identity::VerifiedIdentity};
+use edge_http::{AuthenticatedAccount, Problem};
+use shared::Failure;
 
 /// `POST /communities/create`.
 pub async fn create(
     State(api): State<CommunitiesApi>,
-    Extension(identity): Extension<VerifiedIdentity>,
+    identity: Option<Extension<AuthenticatedAccount>>,
     Json(request): Json<CreateCommunityHttpRequest>,
 ) -> Response {
+    // Without the auth middleware there is no identity: 401, not a 500
+    // for a missing extension (ERR-4.8).
+    let Some(Extension(identity)) = identity else {
+        return Problem::unauthorized().into_response();
+    };
+
     // The caller's identity goes inside the command (HEX-4).
     let command = CreateCommunityCommand {
         owner_id: identity.account_id,
@@ -145,7 +152,7 @@ mod tests {
     }
 
     fn call(use_case: Arc<dyn CreateCommunityUseCase>) -> Response {
-        let identity = VerifiedIdentity {
+        let identity = AuthenticatedAccount {
             account_id: OWNER.to_string(),
         };
         let request = CreateCommunityHttpRequest {
@@ -156,7 +163,7 @@ mod tests {
         let api = CommunitiesApi {
             create_community: use_case,
         };
-        block_on(create(State(api), Extension(identity), Json(request)))
+        block_on(create(State(api), Some(Extension(identity)), Json(request)))
     }
 
     fn respond(outcome: fn() -> Failure<CreateCommunityError>) -> Response {
