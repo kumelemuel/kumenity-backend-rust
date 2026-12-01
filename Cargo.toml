@@ -1,7 +1,8 @@
 [workspace]
 members = [
     "app",
-    "contexts/*",
+    "contexts/communities/*",
+    "contexts/iam",
     "edge/*",
     "infrastructure/*",
     "tools/*",
@@ -15,7 +16,10 @@ publish = false
 
 [workspace.dependencies]
 iam = { path = "contexts/iam" }
-communities = { path = "contexts/communities" }
+communities-domain = { path = "contexts/communities/domain" }
+communities-application = { path = "contexts/communities/application" }
+communities-infrastructure = { path = "contexts/communities/infrastructure" }
+communities-api = { path = "contexts/communities/api" }
 shared = { path = "shared" }
 infrastructure-stderr = { path = "infrastructure/stderr" }
 infrastructure-uuid = { path = "infrastructure/uuid" }

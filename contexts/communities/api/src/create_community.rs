@@ -3,19 +3,19 @@ use super::{
     requests::create::CreateCommunityHttpRequest, responses::created::CreateCommunityHttpResponse,
     unexpected::unexpected,
 };
-use crate::application::{
+use axum::{
+    Extension, Json,
+    extract::State,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use communities_application::{
     commands::create_community::{
         CreateCommunityCommand, CreateCommunityError, CreateCommunityField,
         CreateCommunityResource, OwnerRejection,
     },
     errors::{conflict::Conflict, validation::Validation},
     ports::inbound::create_community_use_case::CreateCommunityUseCase,
-};
-use axum::{
-    Extension, Json,
-    extract::State,
-    http::StatusCode,
-    response::{IntoResponse, Response},
 };
 use shared::{Failure, domain::model::verified_identity::VerifiedIdentity};
 use std::sync::Arc;
@@ -99,7 +99,7 @@ mod tests {
         super::testing::{D7_BODY, body_of},
         *,
     };
-    use crate::application::{
+    use communities_application::{
         commands::create_community::CreateCommunityResponse, testing::block_on,
     };
     use shared::{BoxFuture, Fault};

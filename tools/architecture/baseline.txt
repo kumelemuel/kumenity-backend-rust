@@ -18,14 +18,11 @@
 #
 # Los IDs de hallazgo (HEX-1.1…) están en docs/harness-adoption.md.
 
-hex_2_core_depends_only_on_std_and_the_kernel contexts/communities/Cargo.toml#dependencies.axum 2
-hex_2_core_depends_only_on_std_and_the_kernel contexts/communities/Cargo.toml#dependencies.serde 2
 hex_2_core_depends_only_on_std_and_the_kernel contexts/iam/Cargo.toml#dependencies.argon2 2
 hex_2_core_depends_only_on_std_and_the_kernel contexts/iam/Cargo.toml#dependencies.axum 2
 hex_2_core_depends_only_on_std_and_the_kernel contexts/iam/Cargo.toml#dependencies.jsonwebtoken 2
 hex_2_core_depends_only_on_std_and_the_kernel contexts/iam/Cargo.toml#dependencies.rand 2
 hex_2_core_depends_only_on_std_and_the_kernel contexts/iam/Cargo.toml#dependencies.serde 2
-hex_2_server_frameworks_only_at_the_edge contexts/communities/Cargo.toml#dependencies.axum 3
 hex_2_server_frameworks_only_at_the_edge contexts/iam/Cargo.toml#dependencies.axum 3
 hex_6_transport_types_carry_the_transport_name contexts/iam/src/infrastructure/http/requests/identify.rs
 hex_6_transport_types_carry_the_transport_name contexts/iam/src/infrastructure/http/requests/sign_in.rs

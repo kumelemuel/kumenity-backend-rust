@@ -7,7 +7,7 @@
 //! Los casos y los helpers son `async fn` y la macro recibe `run`.
 
 use super::super::super::ports::outbound::community_repository::CommunityRepository;
-use crate::domain::model::community::{
+use communities_domain::model::community::{
     Community, community_id::CommunityId, community_name::CommunityName,
     community_slug::CommunitySlug, owner_id::OwnerId,
 };

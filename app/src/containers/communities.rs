@@ -1,13 +1,9 @@
-use communities::{
-    application::{
-        commands::create_community::CreateCommunityHandler,
-        ports::inbound::create_community_use_case::CreateCommunityUseCase,
-    },
-    infrastructure::{
-        http::routes::CommunitiesRoutes,
-        persistence::in_memory::in_memory_community::InMemoryCommunityAdapter,
-    },
+use communities_api::routes::CommunitiesRoutes;
+use communities_application::{
+    commands::create_community::CreateCommunityHandler,
+    ports::inbound::create_community_use_case::CreateCommunityUseCase,
 };
+use communities_infrastructure::in_memory::in_memory_community::InMemoryCommunityAdapter;
 use infrastructure_uuid::UuidIdGeneratorAdapter;
 use std::sync::Arc;
 

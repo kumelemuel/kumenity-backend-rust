@@ -1,7 +1,5 @@
-use crate::{
-    application::ports::outbound::community_repository::CommunityRepository,
-    domain::model::community::{Community, community_id::CommunityId},
-};
+use communities_application::ports::outbound::community_repository::CommunityRepository;
+use communities_domain::model::community::{Community, community_id::CommunityId};
 use shared::{BoxFuture, Fault};
 use std::{
     collections::HashMap,
@@ -56,7 +54,7 @@ impl CommunityRepository for InMemoryCommunityAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{application::testing::block_on, community_repository_contract};
+    use communities_application::{community_repository_contract, testing::block_on};
 
     community_repository_contract! {
         new_adapter: InMemoryCommunityAdapter::new(),

@@ -8,7 +8,7 @@
 //! tests de este crate y, con la feature `testing`, para los de otros crates.
 
 use super::ports::outbound::community_repository::CommunityRepository;
-use crate::domain::model::community::Community;
+use communities_domain::model::community::Community;
 use shared::{BoxFuture, Fault, IdGenerator};
 use std::{
     future::Future,
@@ -142,7 +142,7 @@ mod tests {
     }
 
     fn community(slug: &str) -> Community {
-        use crate::domain::model::community::{
+        use communities_domain::model::community::{
             community_id::CommunityId, community_name::CommunityName,
             community_slug::CommunitySlug, owner_id::OwnerId,
         };

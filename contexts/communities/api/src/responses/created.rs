@@ -1,4 +1,4 @@
-use crate::application::commands::create_community::CreateCommunityResponse;
+use communities_application::commands::create_community::CreateCommunityResponse;
 use serde::Serialize;
 
 #[derive(Serialize)]

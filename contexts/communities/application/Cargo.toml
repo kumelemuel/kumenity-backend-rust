@@ -1,16 +1,14 @@
 [package]
-name = "communities"
+name = "communities-application"
 version.workspace = true
 edition.workspace = true
 
 [features]
-# Dobles y baterías de contrato de `application::testing` para otros crates.
+# Dobles y baterías de contrato de `testing` para los tests de otros crates.
 testing = []
 
 [dependencies]
-axum.workspace = true
-serde.workspace = true
-
+communities-domain.workspace = true
 shared.workspace = true
 
 [lints]

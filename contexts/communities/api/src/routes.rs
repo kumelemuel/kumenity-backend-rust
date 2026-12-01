@@ -1,6 +1,6 @@
 use super::create_community;
-use crate::application::ports::inbound::create_community_use_case::CreateCommunityUseCase;
 use axum::{Router, routing::post};
+use communities_application::ports::inbound::create_community_use_case::CreateCommunityUseCase;
 use std::sync::Arc;
 
 pub struct CommunitiesRoutes {

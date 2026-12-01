@@ -9,7 +9,7 @@ use super::{
     CreateCommunityCommand, CreateCommunityError, CreateCommunityField, CreateCommunityResource,
     CreateCommunityResponse, OwnerRejection,
 };
-use crate::domain::{
+use communities_domain::{
     errors::{
         invalid_community_name::InvalidCommunityName, invalid_community_slug::InvalidCommunitySlug,
         invalid_owner_id::InvalidOwnerId,

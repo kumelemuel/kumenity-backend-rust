@@ -1,8 +1,8 @@
 //! Test support for the HTTP adapter. The endpoints run with
 //! `application::testing::block_on`: the doubles answer without real I/O.
 
-use crate::application::testing::block_on;
 use axum::response::Response;
+use communities_application::testing::block_on;
 
 /// Body of D7: all the client sees of a `Fault`.
 pub const D7_BODY: &str = r#"{"code":"INTERNAL_ERROR","message":"We couldn't complete your request right now. Please try again."}"#;
