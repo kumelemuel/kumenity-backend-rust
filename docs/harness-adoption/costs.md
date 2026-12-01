@@ -70,12 +70,12 @@ Tampoco tienen fila los PRs anteriores al plan (#18 a #23: caracterización, tri
 | 2: puertos salientes | R7, R8, R9, R10a, R10b | — | $21.76 |
 | 3: contratos por caso de uso | R11, R12, R12b, R13, R13b, R14, R15, R16, R16b, R17, R18, R19 | — | $47.70 |
 | 4: dominio | R20a, R20b, R21a, R21b, R22, R22b, R23, R24 | — | $32.15 |
-| 5: kernel y borde | R25, R26, R26b | — | $10.32 |
+| 5: kernel y borde | R25, R26, R26b, R26c | — | $11.63 |
 | Sincronizaciones | S1, S3 (parcial), S4 | S2, primera sesión de S3 | $8.50 |
 | P1 (con #40) | P1 | — | $4.32 |
 | P2 | P2 | — | $10.61 |
 | P3 | P3 | — | $7.40 |
 | Fuera del plan | #32 | — | $0.85 |
-| **Total** | | | **$152.99** |
+| **Total** | | | **$154.30** |
 
 R18 se cuenta en la fase 3, donde está en §5.3, aunque se hizo antes que R7. En promedio, la fase 2 costó $4.35 por rebanada y la fase 3, $3.98. En la fase 3, R11, R14 y R17 (M) costaron entre $5.03 y $6.12. R19, también M, costó $2.79, porque fue casi todo borrado. Las S y XS, entre $1.80 y $4.44.
