@@ -25,7 +25,7 @@ Este archivo guarda el estado entre sesiones de la adopción de los principios c
 ## Prioridades inmediatas
 
 1. **ERR-4.1:** `.env` ya no se versiona (0df9baa), pero `JWT_SECRET` sigue en el historial: **rotar el secreto** en cada entorno donde se haya usado.
-2. **HEX-7.15 (R26c, D19) y los helpers de prueba del dominio (R26d):** `AccountStatus` sin estados muertos y los helpers detrás de la feature `testing`, antes de separar crates, para que los movimientos de R27 y R28 sean mecánicos. ERR-2.13 ya lo cerró R26b (D18). Las precondiciones de la separación están en «Precondiciones (P3)» de `slices/R27.md` y `slices/R28.md`.
+2. **Los helpers de prueba del dominio (R26d):** detrás de la feature `testing`, antes de separar crates, para que los movimientos de R27 y R28 sean mecánicos. ERR-2.13 ya lo cerró R26b (D18), y HEX-7.15, R26c (D19). Las precondiciones de la separación están en «Precondiciones (P3)» de `slices/R27.md` y `slices/R28.md`.
 3. **RS-1 / HEX-1 / HEX-2:** separar cada contexto en crates por capa, empezando por `communities` (R27). HEX-1.1 ya está resuelto (f6bc1fd).
 
 ## 1. Resumen
@@ -43,7 +43,6 @@ En [`archive.md`](harness-adoption/archive.md#1-resumen): es la foto de la audit
 | HEX-2.1 | HEX-2 Núcleo sin framework | contexts/iam/Cargo.toml:11-15 *(P3; antes :11-17)* | `domain` y `application` comparten crate con `uuid`, `argon2`, `rand`, `jsonwebtoken`, `serde`, `chrono` y `axum`, así que todos están disponibles en el núcleo. | alta | Crates `iam-domain` e `iam-application` con solo el kernel. | abierto: R28. *(P2)* Antes salen `uuid` (R20a, hecho en d461bbc) y `chrono` (R21); quedan `argon2`, `axum`, `jsonwebtoken`, `rand` y `serde`, que la separación deja fuera de domain y application. *(R20b)* `rand` ya no se usa en el dominio (8976a8e): solo en `infrastructure/security` (Argon2 y `RandVerificationCodeAdapter`). *(R21a)* `chrono` salió (a93bb86) |
 | HEX-2.5 | HEX-2 Núcleo sin framework | contexts/communities/Cargo.toml:11-12 *(P3; antes :11-14)* | `uuid`, `axum`, `serde` y `http` (este último, visto en S1) están disponibles en `domain` y `application`. | alta | Separar crates por capa. | abierto: R27. *(R22)* `uuid` (c73cebe) y `http` (5dff186) salieron; quedan `axum` y `serde`, que la separación deja en `communities-api` |
 | HEX-6.1 | HEX-6 Transporte | iam/…/requests/sign_up.rs:6, sign_in.rs:6, verify.rs:6, identify.rs:5; responses/signed_up.rs:5, signed_in.rs:5, identified.rs:5; communities/…/requests/create.rs:4, responses/created.rs:5 *(P3)* | Los DTOs HTTP no son `{Caso}HttpRequest`/`{Caso}HttpResponse`, y `CreateRequest` colisiona con el vocabulario de puerto saliente. | baja | `RegisterAccountHttpRequest`, `CreateCommunityHttpResponse` y demás. | abierto: R27 (communities) y R28 (iam) |
-| HEX-7.15 | HEX-7 Comportamiento | contexts/iam/src/domain/model/account/account_status.rs:21-48; contexts/iam/src/domain/errors/account_status.rs:4 | Después de HEX-7.13, la máquina de estados (`can_transition_to`, `transition_to`, `is_terminal`) tiene un solo llamador de producción, `Account::confirm`, y solo para Registered → Active; las demás transiciones y `AccountStatusError` viven solo por sus tests. `AccountStatusError` no llega a ningún caso de uso: su único productor lo convierte en `expect`. Hallado en la revisión de R21b. | baja | Criterio de D4: borrar las transiciones sin llamador y `AccountStatusError`, o que `confirm` construya `AccountStatus::Active` sin pasar por `transition_to`. | abierto: R26c (D19, decidida en P3; salió de R26b por el punto de corte de 500 líneas). *(P3)* En producción solo se alcanzan `Registered` (`Account::create`, mod.rs:63) y `Active` (`confirm`, mod.rs:119); `Suspended`, `Deactivated` y `Deleted` solo aparecen en tests (mod.rs:200-202, 238-240, 277). `as_str` lo usa identify (handler.rs:65), y solo responde `"registered"` y `"active"` |
 | HEX-8.6 | HEX-8 Sin modelos | shared/src/domain/model/verified_identity.rs:2 *(P3: `auth_context.rs` ya no existe; usos en app/src/middleware/auth.rs:14, :39 y communities/…/http/create_community.rs:23, :29, :149)* | Tipos de identidad en el kernel. | media | `AuthenticatedAccount` en `edge/http`. | abierto: R18 (a603969) borró `AuthContext` (sin usos tras quitar `ListPublicCommunities`); queda `VerifiedIdentity` (R27). *(R26)* `edge_http::AuthenticatedAccount` ya existe (b145b39), sin usos. *(P3)* R27 borra `shared/src/domain/` entero (y `pub mod domain;` de `shared/src/lib.rs`): es el segundo módulo `model` de `shared` (nota de R21a) |
 | VER-1.10 | VER-1 Tests de arquitectura | tools/architecture/tests/output.rs:158 | `err_4_core_does_not_write_to_output` solo revisa el núcleo: los `eprintln!` de los `unexpected.rs` (capa api) pasan, así que nada impide registrar el árbol B fuera del `FaultReporter` en un `{ctx}-api`. Hallado en P3. | baja | Proponerlo al harness (§6, propuesta 19): la regla de salida también para la capa api, con exención para los adaptadores de capacidades. | abierto: sin rebanada (depende del harness; R30 borra los dos `eprintln!` de todos modos) |
 
@@ -131,16 +130,15 @@ En [`archive.md`](harness-adoption/archive.md#52-errores-y-estructura-recomendac
 
 Tamaños: XS (<50 líneas), S (<200), M (<500), L (>500 o muchos archivos).
 
-Las fases 0 a 3, R20a, S4, R20b, R21a, R21b, R22, R22b, R23, R24, R25, R26, P3 y R26b están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas); el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md); el de R22, en [`archive/R22.md`](harness-adoption/archive/R22.md), el de R22b, en [`archive/R22b.md`](harness-adoption/archive/R22b.md), el de R23, en [`archive/R23.md`](harness-adoption/archive/R23.md), el de R24, en [`archive/R24.md`](harness-adoption/archive/R24.md), el de R25, en [`archive/R25.md`](harness-adoption/archive/R25.md), el de R26, en [`archive/R26.md`](harness-adoption/archive/R26.md), y el de R26b, en [`archive/R26b.md`](harness-adoption/archive/R26b.md). P3 está en [`archive.md`](harness-adoption/archive.md#59-puntos-de-replanificación-p1-p2-y-p3).
+Las fases 0 a 3, R20a, S4, R20b, R21a, R21b, R22, R22b, R23, R24, R25, R26, P3, R26b y R26c están hechas: su detalle está en [`archive.md`](harness-adoption/archive.md#53-secuencia-rebanadas-hechas); el de R21a y R21b, en [`archive/R21.md`](harness-adoption/archive/R21.md); el de R22, en [`archive/R22.md`](harness-adoption/archive/R22.md), el de R22b, en [`archive/R22b.md`](harness-adoption/archive/R22b.md), el de R23, en [`archive/R23.md`](harness-adoption/archive/R23.md), el de R24, en [`archive/R24.md`](harness-adoption/archive/R24.md), el de R25, en [`archive/R25.md`](harness-adoption/archive/R25.md), el de R26, en [`archive/R26.md`](harness-adoption/archive/R26.md), y el de R26b, en [`archive/R26b.md`](harness-adoption/archive/R26b.md). P3 está en [`archive.md`](harness-adoption/archive.md#59-puntos-de-replanificación-p1-p2-y-p3).
 
 Una línea por rebanada pendiente, en el orden del plan. El detalle (alcance, IDs, línea base, rojos, riesgos, contrato, tamaño y notas) está en `harness-adoption/slices/<Rn>.md`. *Lista* quiere decir que sus dependencias (§5.4) ya están hechas.
 
 | Rebanada | Estado | Depende de | Detalle |
 |---|---|---|---|
-| R26c. `AccountStatus` sin estados muertos (D19) | lista | R26b (hecha) | [`R26c.md`](harness-adoption/slices/R26c.md) |
-| R26d. Helpers de prueba del dominio detrás de la feature `testing` | pendiente | R26c | [`R26d.md`](harness-adoption/slices/R26d.md) |
-| R27. Separar `communities` en crates por capa | pendiente | R26c, R26d (y P3, R22, R22b, R24, R25, R26 y R26b, hechas) | [`R27.md`](harness-adoption/slices/R27.md) |
-| R28. Separar `iam` y crear `IamApi::protect` | pendiente | R27, R26c, R26d, R26b (hecha), R20b (hecha), R21a (hecha), R21b (hecha), R22b (hecha), R23 (hecha), R25 (hecha), R26 (hecha) | [`R28.md`](harness-adoption/slices/R28.md) |
+| R26d. Helpers de prueba del dominio detrás de la feature `testing` | lista | R26c (hecha) | [`R26d.md`](harness-adoption/slices/R26d.md) |
+| R27. Separar `communities` en crates por capa | pendiente | R26d (y P3, R22, R22b, R24, R25, R26, R26b y R26c, hechas) | [`R27.md`](harness-adoption/slices/R27.md) |
+| R28. Separar `iam` y crear `IamApi::protect` | pendiente | R27, R26d, R26b (hecha), R26c (hecha), R20b (hecha), R21a (hecha), R21b (hecha), R22b (hecha), R23 (hecha), R25 (hecha), R26 (hecha) | [`R28.md`](harness-adoption/slices/R28.md) |
 | R29. `shared` pasa a ser `kernel/` | pendiente | R28 (`shared/` ya sin entradas, desde R25) | [`R29.md`](harness-adoption/slices/R29.md) |
 | R29b. `app/` pasa a `apps/server` (D9) | pendiente | R29 | [`R29b.md`](harness-adoption/slices/R29b.md) |
 | S5. Sincronización con ai-harness `v1.0.0-rc.5` | pendiente | R28 (ver la nota de abajo) | §5.10 y la nota de abajo |
@@ -157,16 +155,15 @@ Las dependencias de cada rebanada pendiente están en el índice de §5.3. El di
 
 - `[P1]`, `[P2]` y `[P3]` son los puntos de replanificación de §5.9 (los tres hechos). No se arranca la rebanada siguiente sin cerrar el punto.
 - R21 se partió en R21a (#60) y R21b: las dos están hechas.
-- R26b se partió en R26b (D18) y R26c (D19) por el punto de corte. R26d va después de R26c, y R27 espera a las dos.
+- R26b se partió en R26b (D18) y R26c (D19) por el punto de corte. R26d va después de R26c (hecha), y R27 espera a R26d.
 - S5 va después de R28 y antes de R30, nunca con R27 o R28 en curso (nota de §5.3).
 
 ### 5.5 Cambios de contrato HTTP (todos explícitos)
 
-Aquí, las filas pendientes. Las hechas están en [`archive.md`](harness-adoption/archive.md#55-cambios-de-contrato-http-filas-hechas); la última es la de R26b (ninguno, D18: desaparecen brazos 500 inalcanzables, no respuestas); antes, la de R26 (un panic responde el 500 de D7 en lugar de cortar la conexión, sin cobertura previa en `app/tests/`); antes, la de R25 (ninguno: `ApiErrorResponse` sale del kernel como un `ApiErrorHttpResponse` por contexto, con el mismo cuerpo); antes, la de R24 (ninguno: los puertos de communities pasan a `BoxFuture` sin cambiar las respuestas), la de R23 (ninguno, lo mismo en iam), la de R22b (ninguno: `Field` cerrado cambia los tipos de las hojas, no las respuestas) y la de R22 (D17: `OwnerId` solo en la forma canónica, de 200 a 400 `IAM_INVALID_ACCOUNT_ID_FORMAT` para las formas sin guiones, con llaves y `urn:uuid:`).
+Aquí, las filas pendientes. Las hechas están en [`archive.md`](harness-adoption/archive.md#55-cambios-de-contrato-http-filas-hechas); la última es la de R26c (ninguno, D19: `identify` sigue respondiendo `registered` o `active`); antes, la de R26b (ninguno, D18: desaparecen brazos 500 inalcanzables, no respuestas); antes, la de R26 (un panic responde el 500 de D7 en lugar de cortar la conexión, sin cobertura previa en `app/tests/`); antes, la de R25 (ninguno: `ApiErrorResponse` sale del kernel como un `ApiErrorHttpResponse` por contexto, con el mismo cuerpo); antes, la de R24 (ninguno: los puertos de communities pasan a `BoxFuture` sin cambiar las respuestas), la de R23 (ninguno, lo mismo en iam), la de R22b (ninguno: `Field` cerrado cambia los tipos de las hojas, no las respuestas) y la de R22 (D17: `OwnerId` solo en la forma canónica, de 200 a 400 `IAM_INVALID_ACCOUNT_ID_FORMAT` para las formas sin guiones, con llaves y `urn:uuid:`).
 
 | Rebanada | Cambio | Tests de caracterización que cambian |
 |---|---|---|
-| R26c | Ninguno (D19): `identify` sigue respondiendo `registered` o `active` | ninguno |
 | R26d | Ninguno: solo cambia la visibilidad de helpers de prueba | ninguno |
 | R28 | Solo si cambia el fallback: ruta desconocida sin token, de 401 a 404 | `unknown_route_without_token_returns_401` |
 | R29b | Ninguno: `app/` pasa a `apps/server` (D9) | ninguno: los tests se mueven sin cambiar (adaptación mecánica, si hace falta, de los imports) |
@@ -179,7 +176,7 @@ Desde S1 la columna cuenta entradas con el formato nuevo (una por dependencia en
 
 Aquí, solo los tests con entradas abiertas. Los tests en cero, la conciliación de P2 (las entradas, por número), las de R1, P1, S2, S3 y S4 y las sumas por rebanada anteriores están en [`archive.md`](harness-adoption/archive.md#56-cierre-de-cada-test-de-arquitectura-historia).
 
-| Test | Entradas hoy (después de R26; P3 y R26b sin cambios) | Justo antes de S1 | Queda en cero en |
+| Test | Entradas hoy (después de R26; P3, R26b y R26c sin cambios) | Justo antes de S1 | Queda en cero en |
 |---|---|---|---|
 | `hex_2_core_depends_only_on_std_and_the_kernel` | 7 (14) | 3 | R28 *(P2)*: R20a −1 (`uuid` de iam; d461bbc), R21a −2 (`chrono`; a93bb86), R22 −2 (`uuid`, c73cebe, y `http`, 5dff186, de communities), R25 −1 (`serde` de `shared`; 58203ce), R27 −2 (`axum`, `serde`), R28 −5 (`argon2`, `axum`, `jsonwebtoken`, `rand`, `serde`). Antes de P2: R21 −2, R25 −1, R27 −4, R28 −6 |
 | `hex_2_server_frameworks_only_at_the_edge` | 2 (6) | 2 | R28 (R27, R28) |
@@ -187,9 +184,9 @@ Aquí, solo los tests con entradas abiertas. Los tests en cero, la conciliación
 
 **Precondiciones de R27, R28 y R29 (P2, revalidadas en P3).** Están en el archivo de cada rebanada (`slices/R27.md`, `slices/R28.md` y `slices/R29.md`, «Precondiciones (P2)» y «Precondiciones (P3)»).
 
-**Línea base en P3 (sobre `bfea81a`).** 18 entradas, 29 violaciones, sin cambios desde R26: R27 −5 y R28 −13 la dejan vacía. R26b no la cambió, y R26c y R26d tampoco la cambian. La tabla de las 18, con su ID y su rebanada, está en [`archive.md`](harness-adoption/archive.md#56-cierre-de-cada-test-de-arquitectura-historia) («Línea base en P3»).
+**Línea base en P3 (sobre `bfea81a`).** 18 entradas, 29 violaciones, sin cambios desde R26: R27 −5 y R28 −13 la dejan vacía. R26b y R26c no la cambiaron, y R26d tampoco la cambia. La tabla de las 18, con su ID y su rebanada, está en [`archive.md`](harness-adoption/archive.md#56-cierre-de-cada-test-de-arquitectura-historia) («Línea base en P3»).
 
-**Suma por rebanada desde S4:** R20b −1, R21 −9, R22 −4, R25 −3, R26 0, R26b 0, R27 −5 y R28 −13. S5 puede sumar entradas (§5.1). El detalle de cada una está en [`archive.md`](harness-adoption/archive.md#56-cierre-de-cada-test-de-arquitectura-historia).
+**Suma por rebanada desde S4:** R20b −1, R21 −9, R22 −4, R25 −3, R26 0, R26b 0, R26c 0, R27 −5 y R28 −13. S5 puede sumar entradas (§5.1). El detalle de cada una está en [`archive.md`](harness-adoption/archive.md#56-cierre-de-cada-test-de-arquitectura-historia).
 
 Los hallazgos que no son de código no tienen rebanada:
 - ERR-4.1: rotar el secreto, una acción del usuario.
@@ -217,7 +214,7 @@ Todas decididas; el texto completo, con su planteo, está en [`archive.md`](harn
 - **D16** (R21b, 2026-11-30): `todo` en deny también en los tests; `dbg!` sí se admite en ellos (`allow-dbg-in-tests`).
 - **D17** (R22, 2026-11-30): `OwnerId` acepta solo la forma canónica del UUID (8-4-4-4-12 con guiones, en minúsculas o mayúsculas), la que emite iam, y rechaza el nil; las formas sin guiones, con llaves y `urn:uuid:` pasan a 400 `IAM_INVALID_ACCOUNT_ID_FORMAT` (§5.5).
 - **D18** (R26b, P3, 2026-11-30): ERR-2.13 se corrige antes de R27, en R26b. Cada caso de uso tiene su propio enum de campos y de recursos; desaparecen los brazos 500 por campos o recursos que el caso de uso no emite, con sus tests. No cambia el contrato HTTP.
-- **D19** (R26c, P3, 2026-11-30): HEX-7.15, `AccountStatus` queda con los estados y transiciones que se usan (`Registered` y `Active`, y `confirm` construye `Active`); se borran `AccountStatusError` y la máquina de estados. Iba en R26b; *(R26b)* salió a R26c por el punto de corte de 500 líneas.
+- **D19** (R26c, hecha; P3, 2026-11-30): HEX-7.15, `AccountStatus` queda con los estados y transiciones que se usan (`Registered` y `Active`, y `confirm` construye `Active`); se borran `AccountStatusError` y la máquina de estados. Iba en R26b; *(R26b)* salió a R26c por el punto de corte de 500 líneas.
 - **D20** (sin rebanada, R26b, 2026-11-30): ERR-3.4 y ERR-3.5 (la carrera entre la búsqueda y el `save` en los adaptadores en memoria) quedan en severidad baja porque todavía no hay usuarios reales. Se resuelven con la base de datos real y se reevalúan antes del primer despliegue con usuarios.
 
 ### 5.8 Registro de rebanadas
