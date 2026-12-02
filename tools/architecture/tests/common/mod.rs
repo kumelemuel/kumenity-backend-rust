@@ -243,6 +243,11 @@ pub fn crates_at(root: &Path) -> Vec<Crate> {
             .expect("invariante: directorio con nombre")
             .to_string_lossy()
             .to_string();
+        assert!(
+            !context_dir.join("Cargo.toml").exists(),
+            "invariante: contexts/{context} es un crate por contexto; la disposición es un \
+             crate por capa (contexts/{context}/{{domain,application,infrastructure,api}})"
+        );
         for layer_dir in subdirs(&context_dir) {
             if !layer_dir.join("Cargo.toml").exists() {
                 continue;

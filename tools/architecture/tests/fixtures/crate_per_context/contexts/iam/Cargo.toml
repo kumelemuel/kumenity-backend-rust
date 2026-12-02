@@ -1,0 +1,5 @@
+[package]
+name = "iam"
+
+[dependencies]
+kernel.workspace = true

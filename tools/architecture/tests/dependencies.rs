@@ -581,3 +581,15 @@ mod resolution {
         );
     }
 }
+
+/// Un contexto declarado como un solo crate (`contexts/{ctx}/Cargo.toml`) no
+/// tiene capas que clasificar: sin el modo legacy, ningún test lo leería.
+/// `crates()` se detiene en lugar de saltarlo en silencio.
+#[test]
+#[should_panic(expected = "contexts/iam es un crate por contexto")]
+fn a_crate_per_context_is_not_skipped() {
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/crate_per_context");
+
+    common::crates_at(&fixture);
+}

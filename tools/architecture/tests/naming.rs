@@ -1558,9 +1558,7 @@ fn outbound_type_violations(all: &[Crate]) -> (Vec<String>, usize) {
             // delante, es de otro crate (dominio, kernel, `std`).
             let is_application = |p: &[String]| {
                 let absolute = absolute(&module, p);
-                absolute.starts_with(&own_root)
-                    && !absolute.starts_with(&["crate".into(), "domain".into()])
-                    || absolute.first() == Some(&external_name)
+                absolute.starts_with(&own_root) || absolute.first() == Some(&external_name)
             };
             // Nombres sueltos importados de otro crate: no son de application.
             let mut foreign = std::collections::BTreeSet::new();
