@@ -90,16 +90,20 @@ mod tests {
     }
 
     fn respond(outcome: fn() -> Outcome) -> Response {
+        respond_reporting_to(outcome, Arc::new(SpyFaultReporterAdapter::default()))
+    }
+
+    fn respond_reporting_to(
+        outcome: fn() -> Outcome,
+        faults: Arc<SpyFaultReporterAdapter>,
+    ) -> Response {
         let use_case: Arc<dyn AuthenticateAccountUseCase> =
             Arc::new(StubAuthenticateAccountUseCase(outcome));
         let request = AuthenticateAccountHttpRequest {
             username: "ana".to_string(),
             password: "s3cret-password".to_string(),
         };
-        block_on(authenticate(
-            State((use_case, Arc::new(SpyFaultReporterAdapter::default()))),
-            Json(request),
-        ))
+        block_on(authenticate(State((use_case, faults)), Json(request)))
     }
 
     fn assert_body(response: Response, status: StatusCode, code: &str, message: &str) {
@@ -124,10 +128,16 @@ mod tests {
 
     #[test]
     fn a_fault_returns_500_with_the_d7_body() {
-        let response = respond(|| Err(Failure::Unexpected(Fault::new("jwt: clock overflow"))));
+        let faults = Arc::new(SpyFaultReporterAdapter::default());
+
+        let response = respond_reporting_to(
+            || Err(Failure::Unexpected(Fault::new("jwt: clock overflow"))),
+            faults.clone(),
+        );
 
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body_of(response), D7_BODY);
+        assert_eq!(faults.reported(), vec!["jwt: clock overflow".to_string()]);
     }
 
     #[test]

@@ -80,15 +80,19 @@ mod tests {
     }
 
     fn respond(outcome: fn() -> Outcome) -> Response {
+        respond_reporting_to(outcome, Arc::new(SpyFaultReporterAdapter::default()))
+    }
+
+    fn respond_reporting_to(
+        outcome: fn() -> Outcome,
+        faults: Arc<SpyFaultReporterAdapter>,
+    ) -> Response {
         let use_case: Arc<dyn IdentifyAccountUseCase> =
             Arc::new(StubIdentifyAccountUseCase(outcome));
         let request = IdentifyAccountHttpRequest {
             identify: "ana".to_string(),
         };
-        block_on(identify(
-            State((use_case, Arc::new(SpyFaultReporterAdapter::default()))),
-            Json(request),
-        ))
+        block_on(identify(State((use_case, faults)), Json(request)))
     }
 
     #[test]
@@ -121,9 +125,18 @@ mod tests {
 
     #[test]
     fn a_fault_returns_500_with_the_d7_body() {
-        let response = respond(|| Err(Failure::Unexpected(Fault::new("db.internal:5432 refused"))));
+        let faults = Arc::new(SpyFaultReporterAdapter::default());
+
+        let response = respond_reporting_to(
+            || Err(Failure::Unexpected(Fault::new("db.internal:5432 refused"))),
+            faults.clone(),
+        );
 
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body_of(response), D7_BODY);
+        assert_eq!(
+            faults.reported(),
+            vec!["db.internal:5432 refused".to_string()]
+        );
     }
 }
