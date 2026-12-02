@@ -1,14 +1,12 @@
 //! Adaptador driving HTTP del contexto `communities` (ERR-4: el transporte se
 //! traduce solo aquí).
 
-mod api_error_http_response;
 pub mod codes;
 pub mod create_community;
 pub mod requests;
 pub mod responses;
 #[cfg(test)]
 mod testing;
-pub mod unexpected;
 
 use axum::{Router, routing::post};
 use communities_application::ports::inbound::create_community_use_case::CreateCommunityUseCase;

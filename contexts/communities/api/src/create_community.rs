@@ -1,7 +1,6 @@
 use super::{
-    CommunitiesApi, api_error_http_response::ApiErrorHttpResponse, codes,
-    requests::create::CreateCommunityHttpRequest, responses::created::CreateCommunityHttpResponse,
-    unexpected::unexpected,
+    CommunitiesApi, codes, requests::create::CreateCommunityHttpRequest,
+    responses::created::CreateCommunityHttpResponse,
 };
 use axum::{
     Extension, Json,
@@ -16,7 +15,7 @@ use communities_application::{
     },
     errors::{conflict::Conflict, validation::Validation},
 };
-use edge_http::{AuthenticatedAccount, Problem};
+use edge_http::{AuthenticatedAccount, Problem, unexpected};
 use kernel::Failure;
 
 /// `POST /communities/create`.
@@ -50,7 +49,9 @@ pub async fn create(
             CreateCommunityError::Validation(leaf) => validation(leaf),
             CreateCommunityError::Conflict(leaf) => conflict(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault, api.faults.as_ref()),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, api.faults.as_ref())
+            .with_code(codes::INTERNAL_ERROR)
+            .into_response(),
     }
 }
 
@@ -76,7 +77,7 @@ fn validation(leaf: Validation<CreateCommunityField>) -> Response {
             codes::IAM_INVALID_ACCOUNT_ID_FORMAT_MESSAGE,
         ),
     };
-    error(StatusCode::BAD_REQUEST, code, message)
+    Problem::validation(message).with_code(code).into_response()
 }
 
 fn conflict(leaf: Conflict<CreateCommunityResource>) -> Response {
@@ -86,16 +87,7 @@ fn conflict(leaf: Conflict<CreateCommunityResource>) -> Response {
             codes::COMMUNITIES_SLUG_ALREADY_EXISTS_MESSAGE,
         ),
     };
-    error(StatusCode::CONFLICT, code, message)
-}
-
-/// Body `{code, message}` of today (until Problem Details, R30).
-fn error(status: StatusCode, code: &str, message: &str) -> Response {
-    let body = ApiErrorHttpResponse {
-        code: code.to_string(),
-        message: message.to_string(),
-    };
-    (status, Json(body)).into_response()
+    Problem::conflict(message).with_code(code).into_response()
 }
 
 #[cfg(test)]

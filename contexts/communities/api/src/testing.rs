@@ -9,9 +9,6 @@ use communities_application::testing::block_on;
 use kernel::{Fault, FaultReporter};
 use std::sync::Mutex;
 
-/// Body of D7, until `unexpected.rs` goes away with Problem Details (R30b).
-pub const D7_BODY: &str = r#"{"code":"INTERNAL_ERROR","message":"We couldn't complete your request right now. Please try again."}"#;
-
 /// Body of the 500 (D14): all the client sees of a `Fault`, without `detail`.
 pub const UNEXPECTED_PROBLEM: &str = r#"{"type":"/problems/unexpected","title":"Unexpected error","status":500,"code":"INTERNAL_ERROR"}"#;
 

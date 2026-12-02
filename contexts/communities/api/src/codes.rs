@@ -2,10 +2,8 @@
 //! live in the HTTP adapter and not in the core. Byte for byte the ones the
 //! characterization tests fix (`apps/server/tests/communities_api.rs`).
 
-/// Body of the 500 for a `Fault` (D7), until Problem Details (R30).
+/// `code` of the 500 for a `Fault` (D14), without `detail`.
 pub const INTERNAL_ERROR: &str = "INTERNAL_ERROR";
-pub const INTERNAL_ERROR_MESSAGE: &str =
-    "We couldn't complete your request right now. Please try again.";
 
 // `POST /communities/create` (CreateCommunity).
 pub const COMMUNITIES_INVALID_COMMUNITY_SLUG: &str = "COMMUNITIES_INVALID_COMMUNITY_SLUG";
