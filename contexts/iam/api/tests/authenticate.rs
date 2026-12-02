@@ -1,4 +1,4 @@
-//! `IamApi::protect` with a stub `VerifyAccessTokenUseCase` (TDD-2): the
+//! `IamApi::protect` with a spy `VerifyAccessTokenUseCase` (TDD-2): the
 //! middleware is tested without domain or infrastructure. The futures run
 //! with `iam_application::testing::block_on`: nothing here does real I/O.
 
