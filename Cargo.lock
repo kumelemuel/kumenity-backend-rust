@@ -14,7 +14,9 @@ dependencies = [
  "edge-http",
  "http",
  "http-body-util",
- "iam",
+ "iam-api",
+ "iam-application",
+ "iam-infrastructure",
  "infrastructure-stderr",
  "infrastructure-uuid",
  "jsonwebtoken",
@@ -451,11 +453,37 @@ dependencies = [
 ]
 
 [[package]]
-name = "iam"
+name = "iam-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "iam-application",
+ "serde",
+ "shared",
+]
+
+[[package]]
+name = "iam-application"
+version = "0.1.0"
+dependencies = [
+ "iam-domain",
+ "shared",
+]
+
+[[package]]
+name = "iam-domain"
+version = "0.1.0"
+dependencies = [
+ "shared",
+]
+
+[[package]]
+name = "iam-infrastructure"
 version = "0.1.0"
 dependencies = [
  "argon2",
- "axum",
+ "iam-application",
+ "iam-domain",
  "jsonwebtoken",
  "rand",
  "serde",

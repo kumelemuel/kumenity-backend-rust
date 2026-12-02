@@ -2,7 +2,10 @@
 members = [
     "app",
     "contexts/communities/*",
-    "contexts/iam",
+    "contexts/iam/domain",
+    "contexts/iam/application",
+    "contexts/iam/infrastructure",
+    "contexts/iam/api",
     "edge/*",
     "infrastructure/*",
     "tools/*",
@@ -15,11 +18,14 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
-iam = { path = "contexts/iam" }
 communities-domain = { path = "contexts/communities/domain" }
 communities-application = { path = "contexts/communities/application" }
 communities-infrastructure = { path = "contexts/communities/infrastructure" }
 communities-api = { path = "contexts/communities/api" }
+iam-domain = { path = "contexts/iam/domain" }
+iam-application = { path = "contexts/iam/application" }
+iam-infrastructure = { path = "contexts/iam/infrastructure" }
+iam-api = { path = "contexts/iam/api" }
 shared = { path = "shared" }
 edge-http = { path = "edge/http" }
 infrastructure-stderr = { path = "infrastructure/stderr" }

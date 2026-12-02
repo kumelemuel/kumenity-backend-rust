@@ -5,12 +5,10 @@ use axum::{
 };
 use edge_http::AuthenticatedAccount;
 use http::{StatusCode, header::AUTHORIZATION};
-use iam::{
-    application::{
-        ports::inbound::verify_access_token_use_case::VerifyAccessTokenUseCase,
-        queries::verify_access_token::{VerifyAccessTokenError, VerifyAccessTokenQuery},
-    },
-    infrastructure::http::unexpected::unexpected,
+use iam_api::unexpected::unexpected;
+use iam_application::{
+    ports::inbound::verify_access_token_use_case::VerifyAccessTokenUseCase,
+    queries::verify_access_token::{VerifyAccessTokenError, VerifyAccessTokenQuery},
 };
 use shared::Failure;
 use std::sync::Arc;
@@ -56,7 +54,7 @@ mod tests {
     use super::*;
     use axum::{Router, body::Body, middleware, routing::get};
     use http_body_util::BodyExt;
-    use iam::application::queries::verify_access_token::VerifyAccessTokenResponse;
+    use iam_application::queries::verify_access_token::VerifyAccessTokenResponse;
     use shared::{BoxFuture, Fault};
     use std::future::ready;
     use tower::ServiceExt;

@@ -1,0 +1,15 @@
+[package]
+name = "iam-domain"
+version.workspace = true
+edition.workspace = true
+
+[features]
+# Cuentas de prueba de `model::account::testing` para los tests de otros
+# crates (R26d).
+testing = []
+
+[dependencies]
+shared.workspace = true
+
+[lints]
+workspace = true

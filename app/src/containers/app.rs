@@ -2,7 +2,7 @@ use crate::{
     config::app::AppConfig,
     containers::{communities::CommunitiesContainer, iam::IamContainer},
 };
-use iam::infrastructure::services::jwt_access_token::JwtAccessTokenAdapter;
+use iam_infrastructure::services::jwt_access_token::JwtAccessTokenAdapter;
 use infrastructure_stderr::StderrFaultReporterAdapter;
 use shared::{Fault, FaultReporter};
 use std::sync::Arc;

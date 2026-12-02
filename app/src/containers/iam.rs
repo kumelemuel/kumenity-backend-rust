@@ -1,32 +1,30 @@
-use iam::{
-    application::{
-        commands::{
-            authenticate_account::AuthenticateAccountHandler,
-            register_account::RegisterAccountHandler, verify_account::VerifyAccountHandler,
-        },
-        ports::{
-            inbound::{
-                authenticate_account_use_case::AuthenticateAccountUseCase,
-                identify_account_use_case::IdentifyAccountUseCase,
-                register_account_use_case::RegisterAccountUseCase,
-                verify_access_token_use_case::VerifyAccessTokenUseCase,
-                verify_account_use_case::VerifyAccountUseCase,
-            },
-            outbound::password_hashing_service::PasswordHashingService,
-        },
-        queries::{
-            identify_account::IdentifyAccountHandler, verify_access_token::VerifyAccessTokenHandler,
-        },
+use iam_api::routes::IamRoutes;
+use iam_application::{
+    commands::{
+        authenticate_account::AuthenticateAccountHandler, register_account::RegisterAccountHandler,
+        verify_account::VerifyAccountHandler,
     },
-    infrastructure::{
-        http::routes::IamRoutes,
-        persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
-        security::{
-            argon2_password_hashing::Argon2PasswordHashingAdapter,
-            rand_verification_code::RandVerificationCodeAdapter,
+    ports::{
+        inbound::{
+            authenticate_account_use_case::AuthenticateAccountUseCase,
+            identify_account_use_case::IdentifyAccountUseCase,
+            register_account_use_case::RegisterAccountUseCase,
+            verify_access_token_use_case::VerifyAccessTokenUseCase,
+            verify_account_use_case::VerifyAccountUseCase,
         },
-        services::jwt_access_token::JwtAccessTokenAdapter,
+        outbound::password_hashing_service::PasswordHashingService,
     },
+    queries::{
+        identify_account::IdentifyAccountHandler, verify_access_token::VerifyAccessTokenHandler,
+    },
+};
+use iam_infrastructure::{
+    persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
+    security::{
+        argon2_password_hashing::Argon2PasswordHashingAdapter,
+        rand_verification_code::RandVerificationCodeAdapter,
+    },
+    services::jwt_access_token::JwtAccessTokenAdapter,
 };
 use infrastructure_uuid::UuidIdGeneratorAdapter;
 use shared::Fault;

@@ -1,0 +1,19 @@
+[package]
+name = "iam-application"
+version.workspace = true
+edition.workspace = true
+
+[features]
+# Dobles y baterías de contrato de `testing` para los tests de otros crates.
+# No reenvía `iam-domain/testing`: los dobles construyen con `Account::restore`.
+testing = []
+
+[dependencies]
+iam-domain.workspace = true
+shared.workspace = true
+
+[dev-dependencies]
+iam-domain = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true
