@@ -1,8 +1,7 @@
-use crate::{containers::app::AppContainer, middleware::auth::auth_middleware};
+use crate::containers::app::AppContainer;
 use axum::{
     Router,
     http::{StatusCode, header::CONTENT_TYPE},
-    middleware,
     response::{IntoResponse, Response},
 };
 use shared::{Fault, FaultReporter};
@@ -19,14 +18,11 @@ impl Server {
     pub fn build(container: &AppContainer) -> Router {
         let iam = container.iam.api();
 
-        let public = Router::new().merge(iam.public());
+        let public = iam.public();
 
-        let protected = Router::new()
-            .merge(container.communities.api().protected())
-            .layer(middleware::from_fn_with_state(
-                container.iam.verify_access_token.clone(),
-                auth_middleware,
-            ));
+        // `iam` protects the routes of the other contexts without them
+        // depending on it (HEX-1).
+        let protected = iam.protect(container.communities.api().protected());
 
         let app = Router::new().merge(public).merge(protected);
 

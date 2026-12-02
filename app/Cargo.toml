@@ -6,14 +6,12 @@ edition.workspace = true
 [dependencies]
 axum.workspace = true
 dotenvy.workspace = true
-http.workspace = true
 tokio.workspace = true
 tower-http.workspace = true
 
 communities-api.workspace = true
 communities-application.workspace = true
 communities-infrastructure.workspace = true
-edge-http.workspace = true
 iam-api.workspace = true
 iam-application.workspace = true
 iam-infrastructure.workspace = true
@@ -22,6 +20,7 @@ infrastructure-uuid.workspace = true
 shared.workspace = true
 
 [dev-dependencies]
+http.workspace = true
 http-body-util.workspace = true
 jsonwebtoken.workspace = true
 serde_json.workspace = true

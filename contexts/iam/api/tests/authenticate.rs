@@ -1,0 +1,212 @@
+//! `IamApi::protect` with a stub `VerifyAccessTokenUseCase` (TDD-2): the
+//! middleware is tested without domain or infrastructure. The futures run
+//! with `iam_application::testing::block_on`: nothing here does real I/O.
+
+use axum::{
+    Extension, Router,
+    body::{Body, to_bytes},
+    http::{Request, StatusCode, header::AUTHORIZATION},
+    routing::get,
+};
+use edge_http::AuthenticatedAccount;
+use iam_api::IamApi;
+use iam_application::{
+    commands::{
+        authenticate_account::{
+            AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountResponse,
+        },
+        register_account::{RegisterAccountCommand, RegisterAccountError, RegisterAccountResponse},
+        verify_account::{VerifyAccountCommand, VerifyAccountError, VerifyAccountResponse},
+    },
+    errors::unauthenticated::Unauthenticated,
+    ports::inbound::{
+        authenticate_account_use_case::AuthenticateAccountUseCase,
+        identify_account_use_case::IdentifyAccountUseCase,
+        register_account_use_case::RegisterAccountUseCase,
+        verify_access_token_use_case::VerifyAccessTokenUseCase,
+        verify_account_use_case::VerifyAccountUseCase,
+    },
+    queries::{
+        identify_account::{IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResponse},
+        verify_access_token::{
+            VerifyAccessTokenError, VerifyAccessTokenQuery, VerifyAccessTokenResponse,
+        },
+    },
+    testing::block_on,
+};
+use shared::{BoxFuture, Failure, Fault};
+use std::{
+    future::ready,
+    sync::{Arc, Mutex},
+};
+use tower::ServiceExt;
+
+/// Body of D7: all the client sees of a `Fault`.
+const D7_BODY: &str = r#"{"code":"INTERNAL_ERROR","message":"We couldn't complete your request right now. Please try again."}"#;
+
+type Outcome = Result<VerifyAccessTokenResponse, Failure<VerifyAccessTokenError>>;
+
+/// Answers a fixed outcome and records the tokens it received.
+struct SpyVerifyAccessTokenUseCase {
+    outcome: fn() -> Outcome,
+    tokens: Mutex<Vec<String>>,
+}
+
+impl VerifyAccessTokenUseCase for SpyVerifyAccessTokenUseCase {
+    fn execute(&self, query: VerifyAccessTokenQuery) -> BoxFuture<'_, Outcome> {
+        self.tokens
+            .lock()
+            .expect("invariante: ningún test entra en pánico con el lock")
+            .push(query.token);
+        Box::pin(ready((self.outcome)()))
+    }
+}
+
+/// The public use cases: `protect` never reaches them.
+struct StubRegisterAccountUseCase;
+struct StubAuthenticateAccountUseCase;
+struct StubVerifyAccountUseCase;
+struct StubIdentifyAccountUseCase;
+
+fn unreached<T, E>() -> BoxFuture<'static, Result<T, Failure<E>>>
+where
+    T: Send + 'static,
+    E: Send + 'static,
+{
+    Box::pin(ready(Err(Failure::Unexpected(Fault::new("not reached")))))
+}
+
+impl RegisterAccountUseCase for StubRegisterAccountUseCase {
+    fn execute(
+        &self,
+        _command: RegisterAccountCommand,
+    ) -> BoxFuture<'_, Result<RegisterAccountResponse, Failure<RegisterAccountError>>> {
+        unreached()
+    }
+}
+
+impl AuthenticateAccountUseCase for StubAuthenticateAccountUseCase {
+    fn execute(
+        &self,
+        _command: AuthenticateAccountCommand,
+    ) -> BoxFuture<'_, Result<AuthenticateAccountResponse, Failure<AuthenticateAccountError>>> {
+        unreached()
+    }
+}
+
+impl VerifyAccountUseCase for StubVerifyAccountUseCase {
+    fn execute(
+        &self,
+        _command: VerifyAccountCommand,
+    ) -> BoxFuture<'_, Result<VerifyAccountResponse, Failure<VerifyAccountError>>> {
+        unreached()
+    }
+}
+
+impl IdentifyAccountUseCase for StubIdentifyAccountUseCase {
+    fn execute(
+        &self,
+        _query: IdentifyAccountQuery,
+    ) -> BoxFuture<'_, Result<IdentifyAccountResponse, Failure<IdentifyAccountError>>> {
+        unreached()
+    }
+}
+
+struct Sent {
+    status: StatusCode,
+    body: String,
+    tokens: Vec<String>,
+}
+
+/// `GET /me` behind `protect`; the route answers the account it was given.
+fn get_protected(outcome: fn() -> Outcome, authorization: Option<&str>) -> Sent {
+    let verify_access_token = Arc::new(SpyVerifyAccessTokenUseCase {
+        outcome,
+        tokens: Mutex::new(Vec::new()),
+    });
+    let routes = Router::new().route(
+        "/me",
+        get(
+            |Extension(account): Extension<AuthenticatedAccount>| async move { account.account_id },
+        ),
+    );
+    let app = IamApi {
+        register_account: Arc::new(StubRegisterAccountUseCase),
+        authenticate_account: Arc::new(StubAuthenticateAccountUseCase),
+        verify_account: Arc::new(StubVerifyAccountUseCase),
+        identify_account: Arc::new(StubIdentifyAccountUseCase),
+        verify_access_token: verify_access_token.clone(),
+    }
+    .protect(routes);
+
+    let mut request = Request::get("/me");
+    if let Some(value) = authorization {
+        request = request.header(AUTHORIZATION, value);
+    }
+    let request = request.body(Body::empty()).expect("request");
+    let response = block_on(app.oneshot(request)).expect("response");
+    let status = response.status();
+    let bytes = block_on(to_bytes(response.into_body(), usize::MAX)).expect("body");
+
+    Sent {
+        status,
+        body: String::from_utf8(bytes.to_vec()).expect("UTF-8 body"),
+        tokens: verify_access_token
+            .tokens
+            .lock()
+            .expect("invariante: ningún test entra en pánico con el lock")
+            .clone(),
+    }
+}
+
+fn alice() -> Outcome {
+    Ok(VerifyAccessTokenResponse {
+        account_id: "alice".to_string(),
+    })
+}
+
+fn rejected() -> Outcome {
+    Err(Failure::expected(Unauthenticated))
+}
+
+fn outage() -> Outcome {
+    Err(Failure::Unexpected(Fault::new("jwt: misconfigured key")))
+}
+
+#[test]
+fn protect_inserts_authenticated_account() {
+    let sent = get_protected(alice, Some("Bearer abc.def.ghi"));
+
+    assert_eq!(sent.status, StatusCode::OK);
+    assert_eq!(sent.body, "alice");
+    assert_eq!(sent.tokens, vec!["abc.def.ghi".to_string()]);
+}
+
+/// Until R30 (D5) the 401 goes without a body.
+#[test]
+fn protect_rejects_missing_token_with_401() {
+    let sent = get_protected(alice, None);
+
+    assert_eq!(sent.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(sent.body, "");
+    assert!(sent.tokens.is_empty(), "{:?}", sent.tokens);
+}
+
+/// ERR-2.14: the `Unauthenticated` variant, produced by a double.
+#[test]
+fn protect_rejects_an_unauthenticated_token_with_401() {
+    let sent = get_protected(rejected, Some("Bearer expired"));
+
+    assert_eq!(sent.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(sent.body, "");
+    assert_eq!(sent.tokens, vec!["expired".to_string()]);
+}
+
+/// Tree B: not a 401. The 500 of D7, without the detail of the `Fault`.
+#[test]
+fn a_fault_verifying_the_token_returns_500() {
+    let sent = get_protected(outage, Some("Bearer any-token"));
+
+    assert_eq!(sent.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(sent.body, D7_BODY);
+}

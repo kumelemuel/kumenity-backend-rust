@@ -2,6 +2,7 @@
 //! solo aquí).
 
 mod api_error_http_response;
+mod authenticate;
 pub mod authenticate_account;
 pub mod codes;
 pub mod identify_account;
@@ -13,7 +14,7 @@ mod testing;
 pub mod unexpected;
 pub mod verify_account;
 
-use axum::{Router, routing::post};
+use axum::{Router, middleware::from_fn_with_state, routing::post};
 use iam_application::ports::inbound::{
     authenticate_account_use_case::AuthenticateAccountUseCase,
     identify_account_use_case::IdentifyAccountUseCase,
@@ -56,5 +57,16 @@ impl IamApi {
                 "/auth/identify",
                 post(identify_account::identify).with_state(self.identify_account.clone()),
             )
+    }
+    /// Protege las rutas de cualquier contexto: exige `Authorization: Bearer
+    /// <token>`, lo verifica y entrega la cuenta como
+    /// `edge_http::AuthenticatedAccount`. Sin token válido, responde 401 sin
+    /// llegar a la ruta. También envuelve el fallback de `routes`: una ruta
+    /// desconocida sin token responde 401.
+    ///
+    /// El composition root la aplica: `iam.protect(communities.protected())`.
+    /// Así ningún otro contexto depende de `iam` (HEX-1).
+    pub fn protect(self, routes: Router) -> Router {
+        routes.layer(from_fn_with_state(self, authenticate::handle))
     }
 }

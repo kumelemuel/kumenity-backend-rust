@@ -11,7 +11,6 @@ dependencies = [
  "communities-application",
  "communities-infrastructure",
  "dotenvy",
- "edge-http",
  "http",
  "http-body-util",
  "iam-api",
@@ -457,9 +456,11 @@ name = "iam-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "edge-http",
  "iam-application",
  "serde",
  "shared",
+ "tower",
 ]
 
 [[package]]

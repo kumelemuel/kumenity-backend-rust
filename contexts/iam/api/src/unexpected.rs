@@ -10,7 +10,7 @@ use axum::{
 use shared::Fault;
 
 /// Tree B (ERR-1): generic 500 (D7), without exposing the `Fault` detail to
-/// the client. Used by every `fold` and by the auth middleware of `app`.
+/// the client. Used by every `fold` and by the middleware of `IamApi::protect`.
 pub fn unexpected(fault: &Fault) -> Response {
     // INTERIM until R30 (ERR-4.7): the contexts do not receive the
     // `FaultReporter` yet (since R26 it is wired only in `app`). So that the
