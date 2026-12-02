@@ -51,6 +51,13 @@ mod tests {
     use super::*;
     use iam_application::testing::FixedPasswordHashingAdapter;
 
+    /// Never called: the start does not report the `Fault`, it returns it.
+    struct StubFaultReporterAdapter;
+
+    impl FaultReporter for StubFaultReporterAdapter {
+        fn report(&self, _fault: &Fault) {}
+    }
+
     /// TDD-1.8: without the decoy hash, sign-in would reveal which usernames
     /// exist (D6), so the `Fault` of the hasher stops the start.
     #[tokio::test]
@@ -60,7 +67,7 @@ mod tests {
             ..IamAdapters::doubles()
         };
 
-        let started = AppContainer::assemble(adapters, Arc::new(StderrFaultReporterAdapter)).await;
+        let started = AppContainer::assemble(adapters, Arc::new(StubFaultReporterAdapter)).await;
 
         let fault = started.err().expect("the server does not start");
         assert_eq!(fault.detail().to_string(), "fixed password hashing outage");
