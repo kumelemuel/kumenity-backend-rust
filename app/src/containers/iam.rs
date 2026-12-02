@@ -1,4 +1,4 @@
-use iam_api::routes::IamRoutes;
+use iam_api::IamApi;
 use iam_application::{
     commands::{
         authenticate_account::AuthenticateAccountHandler, register_account::RegisterAccountHandler,
@@ -77,13 +77,14 @@ impl IamContainer {
         })
     }
 
-    pub fn routes(&self) -> IamRoutes {
-        IamRoutes::new(
-            self.register_account.clone(),
-            self.authenticate_account.clone(),
-            self.verify_account.clone(),
-            self.identify_account.clone(),
-        )
+    pub fn api(&self) -> IamApi {
+        IamApi {
+            register_account: self.register_account.clone(),
+            authenticate_account: self.authenticate_account.clone(),
+            verify_account: self.verify_account.clone(),
+            identify_account: self.identify_account.clone(),
+            verify_access_token: self.verify_access_token.clone(),
+        }
     }
 }
 

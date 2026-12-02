@@ -17,12 +17,11 @@ pub struct Server {}
 
 impl Server {
     pub fn build(container: &AppContainer) -> Router {
-        let iam_routes = container.iam.routes();
+        let iam = container.iam.api();
 
-        let public = Router::new().merge(iam_routes.public());
+        let public = Router::new().merge(iam.public());
 
         let protected = Router::new()
-            .merge(iam_routes.protected())
             .merge(container.communities.api().protected())
             .layer(middleware::from_fn_with_state(
                 container.iam.verify_access_token.clone(),
