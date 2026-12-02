@@ -50,7 +50,7 @@ pub async fn create(
             CreateCommunityError::Validation(leaf) => validation(leaf),
             CreateCommunityError::Conflict(leaf) => conflict(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, api.faults.as_ref()),
     }
 }
 
@@ -101,7 +101,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, body_of},
+        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
         *,
     };
     use communities_application::{
@@ -152,6 +152,13 @@ mod tests {
     }
 
     fn call(use_case: Arc<dyn CreateCommunityUseCase>) -> Response {
+        call_reporting_to(use_case, Arc::new(SpyFaultReporterAdapter::default()))
+    }
+
+    fn call_reporting_to(
+        use_case: Arc<dyn CreateCommunityUseCase>,
+        faults: Arc<SpyFaultReporterAdapter>,
+    ) -> Response {
         let identity = AuthenticatedAccount {
             account_id: OWNER.to_string(),
         };
@@ -162,6 +169,7 @@ mod tests {
         };
         let api = CommunitiesApi {
             create_community: use_case,
+            faults,
         };
         block_on(create(State(api), Some(Extension(identity)), Json(request)))
     }
@@ -195,10 +203,21 @@ mod tests {
 
     #[test]
     fn a_fault_returns_500_with_the_d7_body() {
-        let response = respond(|| Failure::Unexpected(Fault::new("db.internal:5432 refused")));
+        let faults = Arc::new(SpyFaultReporterAdapter::default());
+
+        let response = call_reporting_to(
+            Arc::new(StubCreateCommunityUseCase(|| {
+                Failure::Unexpected(Fault::new("db.internal:5432 refused"))
+            })),
+            faults.clone(),
+        );
 
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body_of(response), D7_BODY);
+        assert_eq!(
+            faults.reported(),
+            vec!["db.internal:5432 refused".to_string()]
+        );
     }
 
     #[test]

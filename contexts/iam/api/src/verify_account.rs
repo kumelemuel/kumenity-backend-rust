@@ -18,12 +18,12 @@ use iam_application::{
     },
     ports::inbound::verify_account_use_case::VerifyAccountUseCase,
 };
-use shared::Failure;
+use shared::{Failure, FaultReporter};
 use std::sync::Arc;
 
 /// `POST /auth/verify`.
 pub async fn verify(
-    State(use_case): State<Arc<dyn VerifyAccountUseCase>>,
+    State((use_case, faults)): State<(Arc<dyn VerifyAccountUseCase>, Arc<dyn FaultReporter>)>,
     Json(request): Json<VerifyAccountHttpRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
@@ -36,7 +36,7 @@ pub async fn verify(
             VerifyAccountError::Validation(leaf) => validation(leaf),
             VerifyAccountError::InvalidVerification(leaf) => invalid_verification(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref()),
     }
 }
 
@@ -81,7 +81,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, body_of},
+        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
         *,
     };
     use iam_application::testing::block_on;
@@ -105,12 +105,19 @@ mod tests {
     fn respond(
         outcome: fn() -> Result<VerifyAccountResponse, Failure<VerifyAccountError>>,
     ) -> Response {
+        respond_reporting_to(outcome, Arc::new(SpyFaultReporterAdapter::default()))
+    }
+
+    fn respond_reporting_to(
+        outcome: fn() -> Result<VerifyAccountResponse, Failure<VerifyAccountError>>,
+        faults: Arc<SpyFaultReporterAdapter>,
+    ) -> Response {
         let use_case: Arc<dyn VerifyAccountUseCase> = Arc::new(StubVerifyAccountUseCase(outcome));
         let request = VerifyAccountHttpRequest {
             email: "ana@example.com".to_string(),
             validation_code: 123_456,
         };
-        block_on(verify(State(use_case), Json(request)))
+        block_on(verify(State((use_case, faults)), Json(request)))
     }
 
     fn assert_body(response: Response, status: StatusCode, code: &str, message: &str) {
@@ -131,10 +138,19 @@ mod tests {
 
     #[test]
     fn a_fault_returns_500_with_the_d7_body() {
-        let response = respond(|| Err(Failure::Unexpected(Fault::new("db.internal:5432 refused"))));
+        let faults = Arc::new(SpyFaultReporterAdapter::default());
+
+        let response = respond_reporting_to(
+            || Err(Failure::Unexpected(Fault::new("db.internal:5432 refused"))),
+            faults.clone(),
+        );
 
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body_of(response), D7_BODY);
+        assert_eq!(
+            faults.reported(),
+            vec!["db.internal:5432 refused".to_string()]
+        );
     }
 
     #[test]

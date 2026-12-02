@@ -14,12 +14,12 @@ use iam_application::{
     errors::{cannot_authenticate::CannotAuthenticate, login_failed::LoginFailed},
     ports::inbound::authenticate_account_use_case::AuthenticateAccountUseCase,
 };
-use shared::Failure;
+use shared::{Failure, FaultReporter};
 use std::sync::Arc;
 
 /// `POST /auth/authenticate`.
 pub async fn authenticate(
-    State(use_case): State<Arc<dyn AuthenticateAccountUseCase>>,
+    State((use_case, faults)): State<(Arc<dyn AuthenticateAccountUseCase>, Arc<dyn FaultReporter>)>,
     Json(request): Json<AuthenticateAccountHttpRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
@@ -36,7 +36,7 @@ pub async fn authenticate(
             AuthenticateAccountError::LoginFailed(leaf) => login_failed(leaf),
             AuthenticateAccountError::CannotAuthenticate(leaf) => cannot_authenticate(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref()),
     }
 }
 
@@ -69,7 +69,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, body_of},
+        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
         *,
     };
     use iam_application::{
@@ -90,13 +90,20 @@ mod tests {
     }
 
     fn respond(outcome: fn() -> Outcome) -> Response {
+        respond_reporting_to(outcome, Arc::new(SpyFaultReporterAdapter::default()))
+    }
+
+    fn respond_reporting_to(
+        outcome: fn() -> Outcome,
+        faults: Arc<SpyFaultReporterAdapter>,
+    ) -> Response {
         let use_case: Arc<dyn AuthenticateAccountUseCase> =
             Arc::new(StubAuthenticateAccountUseCase(outcome));
         let request = AuthenticateAccountHttpRequest {
             username: "ana".to_string(),
             password: "s3cret-password".to_string(),
         };
-        block_on(authenticate(State(use_case), Json(request)))
+        block_on(authenticate(State((use_case, faults)), Json(request)))
     }
 
     fn assert_body(response: Response, status: StatusCode, code: &str, message: &str) {
@@ -121,10 +128,16 @@ mod tests {
 
     #[test]
     fn a_fault_returns_500_with_the_d7_body() {
-        let response = respond(|| Err(Failure::Unexpected(Fault::new("jwt: clock overflow"))));
+        let faults = Arc::new(SpyFaultReporterAdapter::default());
+
+        let response = respond_reporting_to(
+            || Err(Failure::Unexpected(Fault::new("jwt: clock overflow"))),
+            faults.clone(),
+        );
 
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body_of(response), D7_BODY);
+        assert_eq!(faults.reported(), vec!["jwt: clock overflow".to_string()]);
     }
 
     #[test]

@@ -1,33 +1,75 @@
 use crate::{
     config::app::AppConfig,
-    containers::{communities::CommunitiesContainer, iam::IamContainer},
+    containers::{
+        communities,
+        iam::{self, IamAdapters},
+    },
 };
-use iam_infrastructure::services::jwt_access_token::JwtAccessTokenAdapter;
+use communities_api::CommunitiesApi;
+use iam_api::IamApi;
 use infrastructure_stderr::StderrFaultReporterAdapter;
 use shared::{Fault, FaultReporter};
 use std::sync::Arc;
 
+/// The apis of every context and the `FaultReporter` of tree B, built by the
+/// composition root (HEX-2): the only place that knows implementations.
 #[derive(Clone)]
 pub struct AppContainer {
-    pub iam: IamContainer,
-    pub communities: CommunitiesContainer,
-    pub fault_reporter: Arc<dyn FaultReporter>,
+    pub iam: IamApi,
+    pub communities: CommunitiesApi,
+    pub faults: Arc<dyn FaultReporter>,
 }
 
 impl AppContainer {
     pub async fn build(config: &AppConfig) -> Result<Self, Fault> {
-        let access_tokens = Arc::new(JwtAccessTokenAdapter::new(
-            config.jwt.secret.clone(),
-            config.jwt.expiration_time,
-        ));
+        Self::assemble(
+            IamAdapters::production(&config.jwt),
+            Arc::new(StderrFaultReporterAdapter),
+        )
+        .await
+    }
 
-        let iam = IamContainer::initialize(access_tokens).await?;
-        let communities = CommunitiesContainer::initialize();
+    /// The path of `build` with the adapters of `iam` and the reporter given:
+    /// a test hands in doubles here.
+    pub(crate) async fn assemble(
+        iam_adapters: IamAdapters,
+        faults: Arc<dyn FaultReporter>,
+    ) -> Result<Self, Fault> {
+        let iam = iam::api(iam_adapters, faults.clone()).await?;
+        let communities = communities::api(faults.clone());
 
-        Ok(AppContainer {
+        Ok(Self {
             iam,
             communities,
-            fault_reporter: Arc::new(StderrFaultReporterAdapter),
+            faults,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iam_application::testing::FixedPasswordHashingAdapter;
+
+    /// Never called: the start does not report the `Fault`, it returns it.
+    struct StubFaultReporterAdapter;
+
+    impl FaultReporter for StubFaultReporterAdapter {
+        fn report(&self, _fault: &Fault) {}
+    }
+
+    /// TDD-1.8: without the decoy hash, sign-in would reveal which usernames
+    /// exist (D6), so the `Fault` of the hasher stops the start.
+    #[tokio::test]
+    async fn startup_fails_when_the_decoy_hash_fails() {
+        let adapters = IamAdapters {
+            password_hasher: Arc::new(FixedPasswordHashingAdapter::failing()),
+            ..IamAdapters::doubles()
+        };
+
+        let started = AppContainer::assemble(adapters, Arc::new(StubFaultReporterAdapter)).await;
+
+        let fault = started.err().expect("the server does not start");
+        assert_eq!(fault.detail().to_string(), "fixed password hashing outage");
     }
 }

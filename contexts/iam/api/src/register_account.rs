@@ -17,12 +17,12 @@ use iam_application::{
     errors::{conflict::Conflict, validation::Validation},
     ports::inbound::register_account_use_case::RegisterAccountUseCase,
 };
-use shared::Failure;
+use shared::{Failure, FaultReporter};
 use std::sync::Arc;
 
 /// `POST /auth/register`.
 pub async fn register(
-    State(use_case): State<Arc<dyn RegisterAccountUseCase>>,
+    State((use_case, faults)): State<(Arc<dyn RegisterAccountUseCase>, Arc<dyn FaultReporter>)>,
     Json(request): Json<RegisterAccountHttpRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
@@ -39,7 +39,7 @@ pub async fn register(
             RegisterAccountError::Validation(leaf) => validation(leaf),
             RegisterAccountError::Conflict(leaf) => conflict(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref()),
     }
 }
 
@@ -87,7 +87,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, body_of},
+        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
         *,
     };
     use iam_application::{commands::register_account::RegisterAccountResponse, testing::block_on};
@@ -107,6 +107,13 @@ mod tests {
     }
 
     fn respond(outcome: fn() -> Failure<RegisterAccountError>) -> Response {
+        respond_reporting_to(outcome, Arc::new(SpyFaultReporterAdapter::default()))
+    }
+
+    fn respond_reporting_to(
+        outcome: fn() -> Failure<RegisterAccountError>,
+        faults: Arc<SpyFaultReporterAdapter>,
+    ) -> Response {
         let use_case: Arc<dyn RegisterAccountUseCase> =
             Arc::new(StubRegisterAccountUseCase(outcome));
         let request = RegisterAccountHttpRequest {
@@ -114,15 +121,24 @@ mod tests {
             email: "ana@example.com".to_string(),
             password: "s3cret-password".to_string(),
         };
-        block_on(register(State(use_case), Json(request)))
+        block_on(register(State((use_case, faults)), Json(request)))
     }
 
     #[test]
     fn a_fault_returns_500_with_the_d7_body() {
-        let response = respond(|| Failure::Unexpected(Fault::new("db.internal:5432 refused")));
+        let faults = Arc::new(SpyFaultReporterAdapter::default());
+
+        let response = respond_reporting_to(
+            || Failure::Unexpected(Fault::new("db.internal:5432 refused")),
+            faults.clone(),
+        );
 
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body_of(response), D7_BODY);
+        assert_eq!(
+            faults.reported(),
+            vec!["db.internal:5432 refused".to_string()]
+        );
     }
 
     fn assert_body(response: Response, status: StatusCode, code: &str, message: &str) {

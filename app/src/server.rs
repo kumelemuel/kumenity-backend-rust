@@ -15,20 +15,24 @@ const INTERNAL_ERROR_BODY: &str = r#"{"code":"INTERNAL_ERROR","message":"We coul
 pub struct Server {}
 
 impl Server {
-    pub fn build(container: &AppContainer) -> Router {
-        let iam = container.iam.api();
+    pub fn build(container: AppContainer) -> Router {
+        let AppContainer {
+            iam,
+            communities,
+            faults,
+        } = container;
 
         let public = iam.public();
 
         // `iam` protects the routes of the other contexts without them
         // depending on it (HEX-1).
-        let protected = iam.protect(container.communities.api().protected());
+        let protected = iam.protect(communities.protected());
 
         let app = Router::new().merge(public).merge(protected);
 
         // `CatchPanicLayer` goes inside `TraceLayer`, so the trace records
         // the 500 of a panic.
-        catch_panics(app, container.fault_reporter.clone()).layer(TraceLayer::new_for_http())
+        catch_panics(app, faults).layer(TraceLayer::new_for_http())
     }
 }
 
@@ -69,9 +73,17 @@ fn internal_error() -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::containers::iam::IamAdapters;
     use axum::{body::Body, routing::get};
     use http::Request;
     use http_body_util::BodyExt;
+    use iam_application::{
+        commands::register_account::{
+            RegisterAccountCommand, RegisterAccountError, RegisterAccountResponse,
+        },
+        ports::inbound::register_account_use_case::RegisterAccountUseCase,
+    };
+    use shared::{BoxFuture, Failure};
     use std::sync::Mutex;
     use tower::ServiceExt;
 
@@ -137,6 +149,55 @@ mod tests {
         assert_eq!(reported.len(), 1, "{reported:?}");
         assert!(
             reported[0].contains("boom: invariant broken"),
+            "{reported:?}"
+        );
+    }
+
+    /// Answers a panic: an invariant broken inside a use case.
+    struct StubRegisterAccountUseCase;
+
+    impl RegisterAccountUseCase for StubRegisterAccountUseCase {
+        fn execute(
+            &self,
+            _command: RegisterAccountCommand,
+        ) -> BoxFuture<'_, Result<RegisterAccountResponse, Failure<RegisterAccountError>>> {
+            panic!("boom: invariant broken in a use case")
+        }
+    }
+
+    /// TDD-1.9: `Server::build` itself applies `catch_panics`, by the same
+    /// path as `build_app`: a panic answers the 500 of D7 and goes to the
+    /// `FaultReporter` of the composition root.
+    #[tokio::test]
+    async fn a_panic_through_server_build_returns_500_and_is_reported() {
+        let reporter = Arc::new(SpyFaultReporterAdapter::default());
+        let mut container = AppContainer::assemble(IamAdapters::doubles(), reporter.clone())
+            .await
+            .expect("invariante: los dobles sanos arrancan");
+        container.iam.register_account = Arc::new(StubRegisterAccountUseCase);
+        let app = Server::build(container);
+        let request = Request::post("/auth/register")
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"username":"ana","email":"ana@example.com","password":"s3cret-password"}"#,
+            ))
+            .expect("request");
+
+        let response = app.oneshot(request).await.expect("response");
+
+        let status = response.status();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(String::from_utf8_lossy(&body), D7_BODY);
+        let reported = reporter.0.lock().expect("lock").clone();
+        assert_eq!(reported.len(), 1, "{reported:?}");
+        assert!(
+            reported[0].contains("boom: invariant broken in a use case"),
             "{reported:?}"
         );
     }

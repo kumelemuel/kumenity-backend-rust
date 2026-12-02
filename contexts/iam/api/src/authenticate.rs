@@ -44,8 +44,8 @@ pub(crate) async fn handle(
         Err(Failure::Expected(VerifyAccessTokenError::Unauthenticated(_))) => {
             StatusCode::UNAUTHORIZED.into_response()
         }
-        // Tree B: not a 401. `unexpected` answers the 500 of D7 and records
-        // the `Fault` (on stderr until R30).
-        Err(Failure::Unexpected(fault)) => unexpected(&fault),
+        // Tree B: not a 401. `unexpected` answers the 500 of D7 and reports
+        // the `Fault` to the `FaultReporter`.
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, api.faults.as_ref()),
     }
 }

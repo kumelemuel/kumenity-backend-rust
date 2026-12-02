@@ -1,18 +1,14 @@
+use crate::config::jwt::JwtConfig;
 use iam_api::IamApi;
 use iam_application::{
     commands::{
         authenticate_account::AuthenticateAccountHandler, register_account::RegisterAccountHandler,
         verify_account::VerifyAccountHandler,
     },
-    ports::{
-        inbound::{
-            authenticate_account_use_case::AuthenticateAccountUseCase,
-            identify_account_use_case::IdentifyAccountUseCase,
-            register_account_use_case::RegisterAccountUseCase,
-            verify_access_token_use_case::VerifyAccessTokenUseCase,
-            verify_account_use_case::VerifyAccountUseCase,
-        },
-        outbound::password_hashing_service::PasswordHashingService,
+    ports::outbound::{
+        access_token_service::AccessTokenService, account_repository::AccountRepository,
+        password_hashing_service::PasswordHashingService,
+        verification_code_service::VerificationCodeService,
     },
     queries::{
         identify_account::IdentifyAccountHandler, verify_access_token::VerifyAccessTokenHandler,
@@ -27,65 +23,93 @@ use iam_infrastructure::{
     services::jwt_access_token::JwtAccessTokenAdapter,
 };
 use infrastructure_uuid::UuidIdGeneratorAdapter;
-use shared::Fault;
+use shared::{Fault, FaultReporter, IdGenerator};
 use std::{
     hash::{BuildHasher, Hasher, RandomState},
     sync::Arc,
 };
 
-#[derive(Clone)]
-pub struct IamContainer {
-    pub register_account: Arc<dyn RegisterAccountUseCase + Send + Sync>,
-    pub authenticate_account: Arc<dyn AuthenticateAccountUseCase + Send + Sync>,
-    pub verify_account: Arc<dyn VerifyAccountUseCase + Send + Sync>,
-    pub identify_account: Arc<dyn IdentifyAccountUseCase + Send + Sync>,
-    pub verify_access_token: Arc<dyn VerifyAccessTokenUseCase>,
+/// The outbound adapters of `iam`. The composition root builds them
+/// (`production`); a test can hand in doubles instead.
+pub struct IamAdapters {
+    pub accounts: Arc<dyn AccountRepository>,
+    pub password_hasher: Arc<dyn PasswordHashingService>,
+    pub ids: Arc<dyn IdGenerator>,
+    pub verification_codes: Arc<dyn VerificationCodeService>,
+    pub access_tokens: Arc<dyn AccessTokenService>,
 }
 
-impl IamContainer {
-    /// Fails if the decoy hash cannot be generated: without it, sign-in would
-    /// reveal which usernames exist (D6), so the server does not start.
-    pub async fn initialize(access_tokens: Arc<JwtAccessTokenAdapter>) -> Result<Self, Fault> {
-        let account_repository = Arc::new(InMemoryAccountAdapter::new());
-        let password_hasher = Arc::new(Argon2PasswordHashingAdapter::new());
-
-        let register_account = RegisterAccountHandler::new(
-            account_repository.clone(),
-            password_hasher.clone(),
-            Arc::new(UuidIdGeneratorAdapter),
-            Arc::new(RandVerificationCodeAdapter),
-        );
-        // Hashed once, with the same adapter and parameters as real
-        // passwords, so verifying against it costs the same (D6).
-        let decoy_hash = password_hasher.hash(&random_decoy_password()).await?;
-        let authenticate_account = AuthenticateAccountHandler::new(
-            account_repository.clone(),
-            password_hasher.clone(),
-            access_tokens.clone(),
-            decoy_hash,
-        );
-        let verify_account = VerifyAccountHandler::new(account_repository.clone());
-        let identify_account = IdentifyAccountHandler::new(account_repository.clone());
-        let verify_access_token = VerifyAccessTokenHandler::new(access_tokens);
-
-        Ok(Self {
-            register_account: Arc::new(register_account),
-            authenticate_account: Arc::new(authenticate_account),
-            verify_account: Arc::new(verify_account),
-            identify_account: Arc::new(identify_account),
-            verify_access_token: Arc::new(verify_access_token),
-        })
-    }
-
-    pub fn api(&self) -> IamApi {
-        IamApi {
-            register_account: self.register_account.clone(),
-            authenticate_account: self.authenticate_account.clone(),
-            verify_account: self.verify_account.clone(),
-            identify_account: self.identify_account.clone(),
-            verify_access_token: self.verify_access_token.clone(),
+impl IamAdapters {
+    pub fn production(jwt: &JwtConfig) -> Self {
+        Self {
+            accounts: Arc::new(InMemoryAccountAdapter::new()),
+            password_hasher: Arc::new(Argon2PasswordHashingAdapter::new()),
+            ids: Arc::new(UuidIdGeneratorAdapter),
+            verification_codes: Arc::new(RandVerificationCodeAdapter),
+            access_tokens: Arc::new(JwtAccessTokenAdapter::new(
+                jwt.secret.clone(),
+                jwt.expiration_time,
+            )),
         }
     }
+}
+
+#[cfg(test)]
+impl IamAdapters {
+    /// Doubles of `iam_application::testing`: healthy, without real I/O.
+    pub(crate) fn doubles() -> Self {
+        use iam_application::testing::{
+            FakeAccessTokenAdapter, FakeAccountAdapter, FixedIdGeneratorAdapter,
+            FixedPasswordHashingAdapter, FixedVerificationCodeAdapter,
+        };
+
+        Self {
+            accounts: Arc::new(FakeAccountAdapter::empty()),
+            password_hasher: Arc::new(FixedPasswordHashingAdapter::new()),
+            ids: Arc::new(FixedIdGeneratorAdapter(
+                "6f1c1a9e-3a3e-4d7b-9d0c-2f5b0f6a7c11",
+            )),
+            verification_codes: Arc::new(FixedVerificationCodeAdapter::new(123_456)),
+            access_tokens: Arc::new(FakeAccessTokenAdapter::new()),
+        }
+    }
+}
+
+/// Wires the use cases of `iam` on `adapters` and hands them to its api.
+///
+/// Fails if the decoy hash cannot be generated: without it, sign-in would
+/// reveal which usernames exist (D6), so the server does not start.
+pub async fn api(adapters: IamAdapters, faults: Arc<dyn FaultReporter>) -> Result<IamApi, Fault> {
+    let IamAdapters {
+        accounts,
+        password_hasher,
+        ids,
+        verification_codes,
+        access_tokens,
+    } = adapters;
+
+    // Hashed once, with the same adapter and parameters as real
+    // passwords, so verifying against it costs the same (D6).
+    let decoy_hash = password_hasher.hash(&random_decoy_password()).await?;
+
+    Ok(IamApi {
+        register_account: Arc::new(RegisterAccountHandler::new(
+            accounts.clone(),
+            password_hasher.clone(),
+            ids,
+            verification_codes,
+        )),
+        authenticate_account: Arc::new(AuthenticateAccountHandler::new(
+            accounts.clone(),
+            password_hasher,
+            access_tokens.clone(),
+            decoy_hash,
+        )),
+        verify_account: Arc::new(VerifyAccountHandler::new(accounts.clone())),
+        identify_account: Arc::new(IdentifyAccountHandler::new(accounts)),
+        verify_access_token: Arc::new(VerifyAccessTokenHandler::new(access_tokens)),
+        faults,
+    })
 }
 
 fn random_decoy_password() -> String {

@@ -20,6 +20,7 @@ infrastructure-uuid.workspace = true
 shared.workspace = true
 
 [dev-dependencies]
+iam-application = { workspace = true, features = ["testing"] }
 http.workspace = true
 http-body-util.workspace = true
 jsonwebtoken.workspace = true
