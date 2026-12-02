@@ -1,3 +1,4 @@
+pub mod already_verified;
 pub mod cannot_authenticate;
 pub mod conflict;
 pub mod invalid_verification;

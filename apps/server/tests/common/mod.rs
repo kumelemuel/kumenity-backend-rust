@@ -22,6 +22,7 @@ pub const PASSWORD: &str = "s3cret-password";
 
 pub struct TestResponse {
     pub status: StatusCode,
+    pub content_type: Option<String>,
     pub body: Value,
     pub raw_body: String,
 }
@@ -40,6 +41,10 @@ pub async fn app() -> Router {
 pub async fn send(app: &Router, request: Request<Body>) -> TestResponse {
     let response = app.clone().oneshot(request).await.expect("request failed");
     let status = response.status();
+    let content_type = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .map(|value| value.to_str().expect("ASCII content-type").to_string());
     let bytes = response
         .into_body()
         .collect()
@@ -50,6 +55,7 @@ pub async fn send(app: &Router, request: Request<Body>) -> TestResponse {
     let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     TestResponse {
         status,
+        content_type,
         body,
         raw_body,
     }
@@ -81,9 +87,61 @@ pub async fn register(app: &Router, username: &str, email: &str, password: &str)
     .await
 }
 
+/// Problem Details (RFC 9457, D5): the generic `type` and `title` of the
+/// status, today's message in `detail` and the stable `code` as an extension
+/// member.
 pub fn assert_error(response: &TestResponse, status: StatusCode, code: &str, message: &str) {
+    let (kind, title) = problem_kind(status);
+    assert_eq!(response.status, status, "body: {}", response.raw_body);
+    assert_eq!(
+        response.content_type.as_deref(),
+        Some("application/problem+json")
+    );
+    assert_eq!(
+        response.body,
+        json!({
+            "type": kind,
+            "title": title,
+            "status": status.as_u16(),
+            "detail": message,
+            "code": code,
+        })
+    );
+}
+
+/// Interim `{code,message}` body of `communities` until R30b moves it to
+/// Problem Details. R30b deletes it and its callers go back to `assert_error`.
+pub fn assert_legacy_error(response: &TestResponse, status: StatusCode, code: &str, message: &str) {
     assert_eq!(response.status, status, "body: {}", response.raw_body);
     assert_eq!(response.body, json!({ "code": code, "message": message }));
+}
+
+/// The 401 of the bearer-token middleware (D22): a Problem without `detail`.
+pub fn assert_unauthenticated(response: &TestResponse) {
+    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        response.content_type.as_deref(),
+        Some("application/problem+json")
+    );
+    assert_eq!(
+        response.body,
+        json!({
+            "type": "/problems/unauthorized",
+            "title": "Unauthorized",
+            "status": 401,
+            "code": "IAM_UNAUTHENTICATED",
+        })
+    );
+}
+
+fn problem_kind(status: StatusCode) -> (&'static str, &'static str) {
+    match status {
+        StatusCode::BAD_REQUEST => ("/problems/validation", "Invalid request"),
+        StatusCode::UNAUTHORIZED => ("/problems/unauthorized", "Unauthorized"),
+        StatusCode::NOT_FOUND => ("/problems/not-found", "Not found"),
+        StatusCode::CONFLICT => ("/problems/conflict", "Conflict"),
+        other => panic!("no characterization test expects a Problem {other}"),
+    }
 }
 
 fn now() -> u64 {

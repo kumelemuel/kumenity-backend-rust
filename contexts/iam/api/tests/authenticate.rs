@@ -5,7 +5,10 @@
 use axum::{
     Extension, Router,
     body::{Body, to_bytes},
-    http::{Request, StatusCode, header::AUTHORIZATION},
+    http::{
+        Request, StatusCode,
+        header::{AUTHORIZATION, CONTENT_TYPE},
+    },
     routing::get,
 };
 use edge_http::AuthenticatedAccount;
@@ -41,8 +44,13 @@ use std::{
 };
 use tower::ServiceExt;
 
-/// Body of D7: all the client sees of a `Fault`.
-const D7_BODY: &str = r#"{"code":"INTERNAL_ERROR","message":"We couldn't complete your request right now. Please try again."}"#;
+/// Body of the 500 (D14): all the client sees of a `Fault`, without `detail`.
+const UNEXPECTED_PROBLEM: &str = r#"{"type":"/problems/unexpected","title":"Unexpected error","status":500,"code":"INTERNAL_ERROR"}"#;
+
+/// Body of every 401 of `protect` (D22).
+const UNAUTHENTICATED_PROBLEM: &str = r#"{"type":"/problems/unauthorized","title":"Unauthorized","status":401,"code":"IAM_UNAUTHENTICATED"}"#;
+
+const PROBLEM_JSON: &str = "application/problem+json";
 
 type Outcome = Result<VerifyAccessTokenResponse, Failure<VerifyAccessTokenError>>;
 
@@ -127,6 +135,7 @@ impl IdentifyAccountUseCase for StubIdentifyAccountUseCase {
 
 struct Sent {
     status: StatusCode,
+    content_type: Option<String>,
     body: String,
     tokens: Vec<String>,
     reported: Vec<String>,
@@ -162,10 +171,15 @@ fn get_protected(outcome: fn() -> Outcome, authorization: Option<&str>) -> Sent 
     let request = request.body(Body::empty()).expect("request");
     let response = block_on(app.oneshot(request)).expect("response");
     let status = response.status();
+    let content_type = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .map(|value| value.to_str().expect("ASCII content-type").to_string());
     let bytes = block_on(to_bytes(response.into_body(), usize::MAX)).expect("body");
 
     Sent {
         status,
+        content_type,
         body: String::from_utf8(bytes.to_vec()).expect("UTF-8 body"),
         tokens: verify_access_token
             .tokens
@@ -203,13 +217,14 @@ fn protect_inserts_authenticated_account() {
     assert_eq!(sent.tokens, vec!["abc.def.ghi".to_string()]);
 }
 
-/// Until R30 (D5) the 401 goes without a body.
+/// D22: the 401 carries a Problem with `IAM_UNAUTHENTICATED`.
 #[test]
 fn protect_rejects_missing_token_with_401() {
     let sent = get_protected(alice, None);
 
     assert_eq!(sent.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(sent.body, "");
+    assert_eq!(sent.content_type.as_deref(), Some(PROBLEM_JSON));
+    assert_eq!(sent.body, UNAUTHENTICATED_PROBLEM);
     assert!(sent.tokens.is_empty(), "{:?}", sent.tokens);
 }
 
@@ -219,16 +234,18 @@ fn protect_rejects_an_unauthenticated_token_with_401() {
     let sent = get_protected(rejected, Some("Bearer expired"));
 
     assert_eq!(sent.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(sent.body, "");
+    assert_eq!(sent.content_type.as_deref(), Some(PROBLEM_JSON));
+    assert_eq!(sent.body, UNAUTHENTICATED_PROBLEM);
     assert_eq!(sent.tokens, vec!["expired".to_string()]);
 }
 
-/// Tree B: not a 401. The 500 of D7, without the detail of the `Fault`.
+/// Tree B: not a 401. The 500 of D14, without the detail of the `Fault`.
 #[test]
 fn a_fault_verifying_the_token_returns_500() {
     let sent = get_protected(outage, Some("Bearer any-token"));
 
     assert_eq!(sent.status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert_eq!(sent.body, D7_BODY);
+    assert_eq!(sent.content_type.as_deref(), Some(PROBLEM_JSON));
+    assert_eq!(sent.body, UNEXPECTED_PROBLEM);
     assert_eq!(sent.reported, vec!["jwt: misconfigured key".to_string()]);
 }

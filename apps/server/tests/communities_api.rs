@@ -44,7 +44,7 @@ async fn assert_rejected_with(authorization: Option<&str>) {
         StatusCode::UNAUTHORIZED,
         "{authorization:?}"
     );
-    assert_eq!(response.raw_body, "", "401 has an empty body");
+    assert_unauthenticated(&response);
 }
 
 #[tokio::test]
@@ -136,7 +136,7 @@ async fn create_rejects_duplicated_slug_with_409() {
 
     let response = create(&app, community("rustaceans", "Other name")).await;
 
-    assert_error(
+    assert_legacy_error(
         &response,
         StatusCode::CONFLICT,
         "COMMUNITIES_SLUG_ALREADY_EXISTS",
@@ -187,7 +187,7 @@ async fn create_rejects_invalid_slugs() {
     ] {
         let response = create(&app, community(slug, "Valid name")).await;
 
-        assert_error(
+        assert_legacy_error(
             &response,
             StatusCode::BAD_REQUEST,
             "COMMUNITIES_INVALID_COMMUNITY_SLUG",
@@ -203,7 +203,7 @@ async fn create_rejects_invalid_names() {
     for name in ["", "    ", "abcd", &"a".repeat(65)] {
         let response = create(&app, community("rustaceans", name)).await;
 
-        assert_error(
+        assert_legacy_error(
             &response,
             StatusCode::BAD_REQUEST,
             "COMMUNITIES_INVALID_COMMUNITY_NAME",
@@ -239,7 +239,7 @@ async fn create_with_non_uuid_subject_returns_400() {
 
     let response = create_as(&app, "not-a-uuid", community("rustaceans", "Rustaceans")).await;
 
-    assert_error(
+    assert_legacy_error(
         &response,
         StatusCode::BAD_REQUEST,
         "IAM_INVALID_ACCOUNT_ID_FORMAT",
@@ -258,7 +258,7 @@ async fn create_with_nil_uuid_subject_returns_400() {
     )
     .await;
 
-    assert_error(
+    assert_legacy_error(
         &response,
         StatusCode::BAD_REQUEST,
         "IAM_INVALID_ACCOUNT_ID",
