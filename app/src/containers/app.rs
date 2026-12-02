@@ -45,3 +45,24 @@ impl AppContainer {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iam_application::testing::FixedPasswordHashingAdapter;
+
+    /// TDD-1.8: without the decoy hash, sign-in would reveal which usernames
+    /// exist (D6), so the `Fault` of the hasher stops the start.
+    #[tokio::test]
+    async fn startup_fails_when_the_decoy_hash_fails() {
+        let adapters = IamAdapters {
+            password_hasher: Arc::new(FixedPasswordHashingAdapter::failing()),
+            ..IamAdapters::doubles()
+        };
+
+        let started = AppContainer::assemble(adapters, Arc::new(StderrFaultReporterAdapter)).await;
+
+        let fault = started.err().expect("the server does not start");
+        assert_eq!(fault.detail().to_string(), "fixed password hashing outage");
+    }
+}

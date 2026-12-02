@@ -54,6 +54,27 @@ impl IamAdapters {
     }
 }
 
+#[cfg(test)]
+impl IamAdapters {
+    /// Doubles of `iam_application::testing`: healthy, without real I/O.
+    pub(crate) fn doubles() -> Self {
+        use iam_application::testing::{
+            FakeAccessTokenAdapter, FakeAccountAdapter, FixedIdGeneratorAdapter,
+            FixedPasswordHashingAdapter, FixedVerificationCodeAdapter,
+        };
+
+        Self {
+            accounts: Arc::new(FakeAccountAdapter::empty()),
+            password_hasher: Arc::new(FixedPasswordHashingAdapter::new()),
+            ids: Arc::new(FixedIdGeneratorAdapter(
+                "6f1c1a9e-3a3e-4d7b-9d0c-2f5b0f6a7c11",
+            )),
+            verification_codes: Arc::new(FixedVerificationCodeAdapter::new(123_456)),
+            access_tokens: Arc::new(FakeAccessTokenAdapter::new()),
+        }
+    }
+}
+
 /// Wires the use cases of `iam` on `adapters` and hands them to its api.
 ///
 /// Fails if the decoy hash cannot be generated: without it, sign-in would
