@@ -1,11 +1,7 @@
 [workspace]
 members = [
     "app",
-    "contexts/communities/*",
-    "contexts/iam/domain",
-    "contexts/iam/application",
-    "contexts/iam/infrastructure",
-    "contexts/iam/api",
+    "contexts/*/*",
     "edge/*",
     "infrastructure/*",
     "tools/*",
