@@ -56,11 +56,7 @@ impl AuthenticateAccountUseCase for AuthenticateAccountHandler {
             // malformed username cannot belong to any account: it takes the same
             // path as an unknown one. `?` propagates every `Fault` as tree B.
             let found = match Username::new(cmd.username) {
-                Ok(username) => {
-                    self.account_repository
-                        .find_by_username(username.value())
-                        .await?
-                }
+                Ok(username) => self.account_repository.find_by_username(&username).await?,
                 Err(UsernameError::Invalid) => None,
             };
             let Some(account) = found else {
@@ -250,6 +246,24 @@ mod tests {
         );
 
         let result = block_on(use_case.execute(command("  dummy  ", PASSWORD)));
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    /// D13 b: the username is looked up by its key, so any casing finds the
+    /// account.
+    #[test]
+    fn authenticates_with_a_username_in_another_casing() {
+        let use_case = AuthenticateAccountHandler::new(
+            Arc::new(FakeAccountAdapter::containing([dummy_account(
+                AccountStatus::Active,
+            )])),
+            Arc::new(FixedPasswordHashingAdapter::new()),
+            Arc::new(FakeAccessTokenAdapter::new()),
+            hash_of("decoy"),
+        );
+
+        let result = block_on(use_case.execute(command("DuMMY", PASSWORD)));
 
         assert!(result.is_ok(), "{result:?}");
     }

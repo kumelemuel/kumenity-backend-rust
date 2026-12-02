@@ -92,7 +92,7 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
 
             if self
                 .account_repository
-                .find_by_username(draft.username().value())
+                .find_by_username(draft.username())
                 .await?
                 .is_some()
             {
@@ -377,6 +377,29 @@ mod tests {
             repo,
             with("  john_doe ", "john@example.com", "password123456789"),
         );
+
+        assert!(
+            matches!(
+                result,
+                Err(Failure::Expected(RegisterAccountError::Conflict(
+                    Conflict {
+                        resource: RegisterAccountResource::Username
+                    }
+                )))
+            ),
+            "{result:?}"
+        );
+    }
+
+    /// The username is unique by its key, not by its casing (D13 b).
+    #[test]
+    fn fails_with_conflict_when_username_differs_only_in_casing() {
+        let repo = Arc::new(FakeAccountAdapter::containing([registered(
+            "Ana",
+            "other@example.com",
+        )]));
+
+        let result = register_with(repo, with("ana", "ana@example.com", "password123456789"));
 
         assert!(
             matches!(

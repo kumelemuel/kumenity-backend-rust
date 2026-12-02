@@ -13,7 +13,7 @@ use super::ports::outbound::{
     verification_code_service::VerificationCodeService,
 };
 use iam_domain::model::account::{
-    Account, code_validation::CodeValidation, hashed_password::HashedPassword,
+    Account, code_validation::CodeValidation, hashed_password::HashedPassword, username::Username,
 };
 use kernel::{BoxFuture, Fault, IdGenerator};
 use std::{
@@ -113,13 +113,13 @@ impl FakeAccountAdapter {
 impl AccountRepository for FakeAccountAdapter {
     fn find_by_username<'a>(
         &'a self,
-        username: &'a str,
+        username: &'a Username,
     ) -> BoxFuture<'a, Result<Option<Account>, Fault>> {
         Box::pin(async move {
             let accounts = self.store(AccountOperation::FindByUsername)?;
             Ok(accounts
                 .iter()
-                .find(|account| account.username().value() == username)
+                .find(|account| account.username().key() == username.key())
                 .cloned())
         })
     }

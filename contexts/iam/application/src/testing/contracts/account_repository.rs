@@ -64,8 +64,9 @@ async fn by_email(adapter: &impl AccountRepository, value: &str) -> Option<Snaps
 }
 
 async fn by_username(adapter: &impl AccountRepository, value: &str) -> Option<Snapshot> {
+    let username = Username::new(value.into()).expect("invariante: username de prueba válido");
     adapter
-        .find_by_username(value)
+        .find_by_username(&username)
         .await
         .expect("contrato: find_by_username no falla con el adaptador sano")
         .as_ref()
@@ -155,6 +156,48 @@ pub async fn finds_by_the_normalized_email_and_username<R: AccountRepository>(
         by_username(&adapter, username.value()).await,
         Some(snapshot(&saved))
     );
+}
+
+/// El username se busca por su clave canónica (D13 b): cualquier combinación
+/// de mayúsculas encuentra la cuenta, y la cuenta conserva la forma con la que
+/// se escribió al registrarse.
+pub async fn finds_by_the_username_key_and_keeps_the_written_form<R: AccountRepository>(
+    new_adapter: impl Fn() -> R,
+) {
+    let adapter = new_adapter();
+    let saved = account("Ana", "ana@example.com");
+    save(&adapter, &saved).await;
+
+    for casing in ["Ana", "ana", "ANA", "aNa"] {
+        let found = by_username(&adapter, casing).await;
+
+        assert_eq!(found, Some(snapshot(&saved)), "{casing:?}");
+        assert_eq!(
+            found
+                .map(|(_, username, ..)| username.value().clone())
+                .as_deref(),
+            Some("Ana"),
+            "{casing:?}"
+        );
+    }
+}
+
+/// La clave es la de `Username::key()`, calculada con las minúsculas de
+/// Unicode, no las del motor: un username no ASCII se encuentra en otras
+/// mayúsculas, y un `_` es un carácter, no un comodín. Un adaptador que
+/// delegue la comparación en `lower()` con una collation sin Unicode, o en
+/// `ILIKE`, no pasa este caso.
+pub async fn compares_the_username_key_by_unicode_lowercase_and_literally<R: AccountRepository>(
+    new_adapter: impl Fn() -> R,
+) {
+    let adapter = new_adapter();
+    let nandu = account("Ñandú", "nandu@example.com");
+    save(&adapter, &nandu).await;
+    save(&adapter, &account("ana_b", "ana_b@example.com")).await;
+
+    assert_eq!(by_username(&adapter, "ÑANDÚ").await, Some(snapshot(&nandu)));
+    assert_eq!(by_username(&adapter, "ñandú").await, Some(snapshot(&nandu)));
+    assert_eq!(by_username(&adapter, "ANAXB").await, None);
 }
 
 /// Con varias cuentas, cada email y cada username encuentran la suya.
@@ -262,6 +305,22 @@ macro_rules! account_repository_contract {
                 ($run)(contract::finds_by_the_normalized_email_and_username(|| {
                     $new_adapter
                 }));
+            }
+
+            #[test]
+            fn finds_by_the_username_key_and_keeps_the_written_form() {
+                ($run)(
+                    contract::finds_by_the_username_key_and_keeps_the_written_form(|| $new_adapter),
+                );
+            }
+
+            #[test]
+            fn compares_the_username_key_by_unicode_lowercase_and_literally() {
+                ($run)(
+                    contract::compares_the_username_key_by_unicode_lowercase_and_literally(|| {
+                        $new_adapter
+                    }),
+                );
             }
 
             #[test]
