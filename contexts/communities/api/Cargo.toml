@@ -14,7 +14,7 @@ kernel.workspace = true
 
 [dev-dependencies]
 communities-application = { workspace = true, features = ["testing"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["full"] }
 tower = { workspace = true, features = ["util"] }
 
 [lints]

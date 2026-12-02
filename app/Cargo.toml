@@ -6,7 +6,7 @@ edition.workspace = true
 [dependencies]
 axum.workspace = true
 dotenvy.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["full"] }
 tower-http.workspace = true
 
 communities-api.workspace = true
