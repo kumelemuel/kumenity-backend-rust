@@ -1,6 +1,5 @@
 pub mod config;
 mod containers;
-mod middleware;
 mod server;
 
 use crate::{config::app::AppConfig, containers::app::AppContainer, server::Server};

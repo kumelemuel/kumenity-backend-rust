@@ -1,0 +1,20 @@
+[package]
+name = "iam-infrastructure"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+argon2.workspace = true
+jsonwebtoken.workspace = true
+rand.workspace = true
+serde.workspace = true
+
+iam-application.workspace = true
+iam-domain.workspace = true
+shared.workspace = true
+
+[dev-dependencies]
+iam-application = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true
