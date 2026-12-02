@@ -1,8 +1,0 @@
-# Fixture de tools/architecture (tests/dependencies.rs): un contexto declarado como
-# un solo crate (`contexts/iam/Cargo.toml`), sin crates por capa. No es miembro
-# de ningún workspace real; los tests solo lo leen.
-[workspace]
-members = ["kernel", "contexts/iam"]
-
-[workspace.dependencies]
-kernel = { path = "kernel" }

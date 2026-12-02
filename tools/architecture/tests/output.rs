@@ -2,12 +2,15 @@
 //!
 //! HEX-2 impide los crates de logging en `domain` y `application`; este test
 //! cubre lo que el lenguaje trae sin dependencias: las macros de `std` que
-//! escriben en stdout o stderr. El árbol B se registra en el borde, a través
-//! de `FaultReporter`.
+//! escriben en stdout o stderr. El núcleo es el kernel, `domain` y
+//! `application`. El árbol B se registra en el borde, a través de
+//! `FaultReporter`: tampoco escriben la capa api ni `edge/*`
+//! (`err_4_driving_adapters_do_not_write_to_output`). Escribe el adaptador del
+//! reporter (`infrastructure/*`), y el composition root al arrancar.
 
 mod common;
 
-use common::{Layer, assert_no_violations, crates, parse, relative};
+use common::{Crate, Layer, assert_no_violations, crates, crates_at, parse, relative};
 use proc_macro2::{TokenStream, TokenTree};
 use std::{
     fs,
@@ -154,14 +157,13 @@ fn invocations(tokens: TokenStream, found: &mut Vec<(usize, String)>) {
     }
 }
 
-#[test]
-fn err_4_core_does_not_write_to_output() {
-    let mut violations = Vec::new();
+/// Invocaciones de salida (`println!`, `eprintln!`, `print!`, `eprint!`,
+/// `dbg!`) en `src/` de los crates de `layers`, fuera de lo que compila solo
+/// con `test`: `(archivo:línea, macro)` y los archivos revisados.
+fn output_invocations(all: &[Crate], layers: &[Layer]) -> (Vec<(String, String)>, usize) {
+    let mut found_all = Vec::new();
     let mut checked = 0;
-    for krate in crates()
-        .into_iter()
-        .filter(|c| matches!(c.layer, Layer::Domain | Layer::Application))
-    {
+    for krate in all.iter().filter(|c| layers.contains(&c.layer)) {
         let files = krate.files("src");
         let mut test_files: Vec<PathBuf> = Vec::new();
         let mut per_file = Vec::new();
@@ -190,24 +192,107 @@ fn err_4_core_does_not_write_to_output() {
             invocations(tokens, &mut found);
             for (line, name) in found {
                 if !lines.iter().any(|(a, b)| (*a..=*b).contains(&line)) {
-                    violations.push(format!(
-                        "{}:{line}: `{name}` — el núcleo no escribe en la salida; devolver el \
-                         error (árbol A) o propagarlo como `Fault` (árbol B)",
-                        relative(file)
-                    ));
+                    found_all.push((format!("{}:{line}", relative(file)), name));
                 }
             }
         }
     }
+    (found_all, checked)
+}
+
+/// El núcleo (ERR-4): el kernel también (HEX-8: solo `std`).
+const CORE_LAYERS: &[Layer] = &[Layer::Kernel, Layer::Domain, Layer::Application];
+
+#[test]
+fn err_4_core_does_not_write_to_output() {
+    let (found, checked) = output_invocations(&crates(), CORE_LAYERS);
+    let violations = found
+        .into_iter()
+        .map(|(at, name)| {
+            format!(
+                "{at}: `{name}` — el núcleo no escribe en la salida; devolver el \
+                 error (árbol A) o propagarlo como `Fault` (árbol B)"
+            )
+        })
+        .collect();
     assert_no_violations(
         "err_4_core_does_not_write_to_output",
-        "ERR-4: `domain` y `application` no invocan `println!`, `eprintln!`, `print!`, \
-         `eprint!` ni `dbg!` fuera de `#[cfg(test)]` (el registro ocurre en el borde)",
+        "ERR-4: el kernel, `domain` y `application` no invocan `println!`, `eprintln!`, \
+         `print!`, `eprint!` ni `dbg!` fuera de `#[cfg(test)]` (el registro ocurre en el borde)",
         &[(
-            "archivos de domain y application que compilan sin test",
+            "archivos del kernel, domain y application que compilan sin test",
             checked,
         )],
         violations,
+    );
+}
+
+/// Capas driving: el `fold` de `api` y el borde compartido traducen el árbol B
+/// con `unexpected(&fault, reporter)`; el registro es del `FaultReporter`
+/// (ERR-4), cuyo adaptador vive en `infrastructure/*`, fuera de estas capas.
+const DRIVING_LAYERS: &[Layer] = &[Layer::Api, Layer::Edge];
+
+#[test]
+fn err_4_driving_adapters_do_not_write_to_output() {
+    let (found, checked) = output_invocations(&crates(), DRIVING_LAYERS);
+    let violations = found
+        .into_iter()
+        .map(|(at, name)| {
+            format!(
+                "{at}: `{name}` — la capa api y el borde no escriben en la salida; el árbol B \
+                 se traduce con `unexpected(&fault, reporter)` y lo registra el `FaultReporter`"
+            )
+        })
+        .collect();
+    assert_no_violations(
+        "err_4_driving_adapters_do_not_write_to_output",
+        "ERR-4: `api` y `edge/*` no invocan `println!`, `eprintln!`, `print!`, `eprint!` ni \
+         `dbg!` fuera de `#[cfg(test)]` (el registro es del `FaultReporter`)",
+        &[("archivos de api y edge que compilan sin test", checked)],
+        violations,
+    );
+}
+
+fn legacy_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy")
+}
+
+#[test]
+fn err_4_core_output_covers_the_kernel() {
+    let (found, _) = output_invocations(&crates_at(&legacy_fixture()), CORE_LAYERS);
+    let found: Vec<String> = found
+        .into_iter()
+        .map(|(at, name)| {
+            let at = at
+                .rsplit("fixtures/legacy/")
+                .next()
+                .unwrap_or(&at)
+                .to_string();
+            format!("{at} {name}")
+        })
+        .collect();
+    assert_eq!(found, ["shared/src/trace.rs:4 println!"]);
+}
+
+#[test]
+fn err_4_driving_output_is_checked_in_legacy_contexts() {
+    let (found, _) = output_invocations(&crates_at(&legacy_fixture()), DRIVING_LAYERS);
+    let found: Vec<String> = found
+        .into_iter()
+        .map(|(at, name)| {
+            let at = at
+                .rsplit("fixtures/legacy/")
+                .next()
+                .unwrap_or(&at)
+                .to_string();
+            format!("{at} {name}")
+        })
+        .collect();
+    // `infrastructure/trace.rs` (Infrastructure) y el `#[cfg(test)]` de
+    // `unexpected.rs` no cuentan.
+    assert_eq!(
+        found,
+        ["contexts/iam/src/infrastructure/http/unexpected.rs:6 eprintln!"]
     );
 }
 
@@ -253,15 +338,15 @@ fn unnamed_expects(tokens: TokenStream, found: &mut Vec<(usize, String)>) {
     }
 }
 
-/// RS-2: un `expect` de producción nombra el invariante que se rompió
-/// (`"invariante: …"`). Recorre `src/` del kernel, los contextos, `edge/*`, la
-/// infraestructura compartida y `apps/*` (no `tools/*`), sin lo que está bajo
-/// un `cfg` que menciona `test`: los tests y los dobles
-/// (`#[cfg(any(test, feature = "testing"))] mod testing;`), por su atributo y no
-/// por su nombre. Un método propio llamado `expect` también cuenta.
-#[test]
-fn rs_2_expect_names_the_invariant() {
-    let mut violations = Vec::new();
+/// Hallazgos de `find` en `src/` de producción: el kernel, los contextos,
+/// `edge/*`, la infraestructura compartida y `apps/*` (no `tools/*`), sin lo que
+/// está bajo un `cfg` que menciona `test` (los tests y los dobles,
+/// `#[cfg(any(test, feature = "testing"))] mod testing;`), por su atributo y no
+/// por su nombre. Devuelve `(archivo, línea, hallazgo)` y los archivos revisados.
+fn production_findings(
+    find: fn(TokenStream, &mut Vec<(usize, String)>),
+) -> (Vec<(String, usize, String)>, usize) {
+    let mut findings = Vec::new();
     let mut checked = 0;
     for krate in crates() {
         let files = krate.files("src");
@@ -288,22 +373,60 @@ fn rs_2_expect_names_the_invariant() {
             let text = fs::read_to_string(file).expect("invariante: archivo legible");
             let tokens: TokenStream = text.parse().expect("invariante: tokens válidos");
             let mut found = Vec::new();
-            unnamed_expects(tokens, &mut found);
+            find(tokens, &mut found);
             for (line, message) in found {
                 if !lines.iter().any(|(a, b)| (*a..=*b).contains(&line)) {
-                    violations.push(format!(
-                        "{}:{line}: `expect({message})` — el mensaje nombra el invariante: \
-                         `expect(\"invariante: …\")`; una falla técnica es `Fault`, no un pánico",
-                        relative(file)
-                    ));
+                    findings.push((relative(file), line, message));
                 }
             }
         }
     }
+    (findings, checked)
+}
+
+/// RS-2: un `expect` de producción nombra el invariante que se rompió
+/// (`"invariante: …"`). Un método propio llamado `expect` también cuenta.
+#[test]
+fn rs_2_expect_names_the_invariant() {
+    let (findings, checked) = production_findings(unnamed_expects);
+    let violations = findings
+        .into_iter()
+        .map(|(file, line, message)| {
+            format!(
+                "{file}:{line}: `expect({message})` — el mensaje nombra el invariante: \
+                 `expect(\"invariante: …\")`; una falla técnica es `Fault`, no un pánico"
+            )
+        })
+        .collect();
     assert_no_violations(
         "rs_2_expect_names_the_invariant",
         "RS-2: cada `expect` de producción empieza con \"invariante:\" (o \"pendiente:\", \
          transitorio, TDD-1)",
+        &[("archivos de producción", checked)],
+        violations,
+    );
+}
+
+/// RS-2: un `panic!` o `unreachable!` de producción nombra el invariante que se
+/// rompió, como un `expect`. Sin mensaje, `unreachable!()` no dice por qué el
+/// brazo no se alcanza; si se alcanza, es un caso que el tipo debería excluir.
+#[test]
+fn rs_2_panics_name_the_invariant() {
+    let (findings, checked) = production_findings(unnamed_panics);
+    let violations = findings
+        .into_iter()
+        .map(|(file, line, call)| {
+            format!(
+                "{file}:{line}: `{call}` — el mensaje nombra el invariante: \
+                 `panic!(\"invariante: …\")`; una falla técnica es `Fault`, y un caso \
+                 imposible se excluye con el tipo"
+            )
+        })
+        .collect();
+    assert_no_violations(
+        "rs_2_panics_name_the_invariant",
+        "RS-2: cada `panic!` y `unreachable!` de producción empieza con \"invariante:\" (o \
+         \"pendiente:\", transitorio, TDD-1)",
         &[("archivos de producción", checked)],
         violations,
     );
@@ -379,6 +502,126 @@ mod expects {
     fn a_method_named_expect_without_a_dot_is_ignored() {
         assert_eq!(
             found(r#"fn expect(m: &str) {} fn f() { expect("x"); }"#),
+            Vec::<String>::new()
+        );
+    }
+}
+
+/// Macros que entran en pánico y llevan mensaje (RS-2). `todo!` y
+/// `unimplemented!` no están: son código sin terminar, y los prohíbe clippy
+/// (`todo`, `unimplemented` en deny). `std::panic::panic_any` y los `assert*!`
+/// con mensaje tampoco: los revisa el revisor.
+const PANIC_MACROS: &[&str] = &["panic", "unreachable"];
+
+/// `panic!`/`unreachable!` de un archivo cuyo mensaje no empieza con
+/// `"invariante:"` ni con `"pendiente:"` (el brazo del `fold` de una variante
+/// nueva en el commit del contrato, TDD-1; transitorio, como en `expect`): `(línea, macro y mensaje)`. Sin mensaje, o con uno que no
+/// es un literal, también cuenta.
+fn unnamed_panics(tokens: TokenStream, found: &mut Vec<(usize, String)>) {
+    let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+    for (i, token) in tokens.iter().enumerate() {
+        match token {
+            TokenTree::Ident(ident)
+                if PANIC_MACROS.contains(&ident.to_string().as_str())
+                    && matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '!') =>
+            {
+                let Some(TokenTree::Group(args)) = tokens.get(i + 2) else {
+                    continue;
+                };
+                let args: Vec<TokenTree> = args.stream().into_iter().collect();
+                let message = match args.as_slice() {
+                    [] => String::new(),
+                    [TokenTree::Literal(lit), rest @ ..]
+                        if rest.is_empty()
+                            || matches!(&rest[0], TokenTree::Punct(p) if p.as_char() == ',') =>
+                    {
+                        let text = lit.to_string();
+                        let named = syn::parse_str::<syn::LitStr>(&text).is_ok_and(|m| {
+                            EXPECT_PREFIXES.iter().any(|p| m.value().starts_with(p))
+                        });
+                        if named {
+                            continue;
+                        }
+                        text
+                    }
+                    _ => "no es un literal".into(),
+                };
+                found.push((ident.span().start().line, format!("{ident}!({message})")));
+            }
+            TokenTree::Group(group) => unnamed_panics(group.stream(), found),
+            _ => {}
+        }
+    }
+}
+
+mod panics {
+    use super::*;
+
+    fn found(code: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        unnamed_panics(
+            code.parse().expect("invariante: tokens de prueba"),
+            &mut found,
+        );
+        found.into_iter().map(|(_, m)| m).collect()
+    }
+
+    #[test]
+    fn a_named_invariant_passes() {
+        assert_eq!(
+            found(
+                r#"fn f() { panic!("invariante: {x} sin dueño"); unreachable!("invariante: y"); }"#
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_message_without_the_prefix_is_found() {
+        assert_eq!(
+            found(r#"fn f() { panic!("boom"); std::unreachable!("nunca"); }"#),
+            ["panic!(\"boom\")", "unreachable!(\"nunca\")"]
+        );
+    }
+
+    /// El brazo del `fold` de una variante nueva, en el commit del contrato
+    /// (TDD-1): transitorio, como `expect("pendiente: …")`.
+    #[test]
+    fn a_pending_fold_arm_passes() {
+        assert_eq!(
+            found(r#"fn f() { unreachable!("pendiente: traducir la variante con su test"); }"#),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_panic_without_a_message_is_found() {
+        assert_eq!(
+            found(r#"fn f() { unreachable!(); panic!(); }"#),
+            ["unreachable!()", "panic!()"]
+        );
+    }
+
+    #[test]
+    fn a_message_that_is_not_a_literal_is_found() {
+        assert_eq!(
+            found(r#"fn f() { panic!(m); }"#),
+            ["panic!(no es un literal)"]
+        );
+    }
+
+    #[test]
+    fn panics_inside_other_macros_and_brackets_are_found() {
+        assert_eq!(
+            found(r#"fn f() { m!(panic!["x"]); match a { _ => unreachable!{"y"} } }"#),
+            ["panic!(\"x\")", "unreachable!(\"y\")"]
+        );
+    }
+
+    #[test]
+    fn a_function_or_path_named_panic_is_ignored() {
+        assert_eq!(
+            found(r#"fn f() { panic("x"); std::panic::catch_unwind(g); }"#),
             Vec::<String>::new()
         );
     }

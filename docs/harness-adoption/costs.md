@@ -56,6 +56,7 @@ Una fila por rebanada fusionada. **Tokens** es el consumo de la sesión que hizo
 | R28a | #73 | `a14544a`, `5383184`, `90be78c`, `12f609b`, `ad94f25`, `ce5f226`, `625d6d0`, `512ffd5`, `a012db0`, docs | `nightly-2026-11-19` | $6.89 (opus-5-5: 10.3k input, 86.0k output, 14.6m cache read, 303.2k cache write; 13m 8s API, 16m 50s wall) | sí, dos hallazgos bajos de la rebanada corregidos (ver PR) | Primera mitad de R28 (partida a pedido del usuario; R28b: RS-3.2, TDD-1.8 y TDD-1.9). `iam` en cuatro crates por capa e `IamApi::protect`. Movimiento verificado: 105 `.rs` renombrados, solo cambian líneas `use`. 4 tests nuevos (uno movido de `app`); 436 tests. Línea base: −13 entradas, −20 violaciones, **vacía**. +760 −582 sin `Cargo.lock` ni la documentación. |
 | R28b | #74 | `5486452`, `5431c17`, `c93b0f1`, `5a865aa`, `8802732`, `5f66005`, `ce4be2a`, `cc69ee6`, `c3a4f35`, docs | `nightly-2026-11-19` | $6.11 (opus-5-5: 29.4k input, 78.4k output, 12.4m cache read, 267.0k cache write; 11m 53s API, 14m 26s wall) | sí, tres hallazgos bajos de la rebanada corregidos y uno nuevo inventariado (TDD-1.10; ver PR) | Segunda mitad de R28. RS-3.2 (Argon2 en `spawn_blocking`, receta de rc.5), la costura del composition root (`IamAdapters`, `AppContainer::assemble`) con TDD-1.8 y TDD-1.9, y el `FaultReporter` en `IamApi` y `CommunitiesApi` (a pedido del usuario: `unexpected` reporta en lugar de `eprintln!`). 8 tests nuevos (uno reemplazado); 444 tests. Línea base sin cambios (vacía). `app/tests/` sin cambios. |
 | R29 | #75 | `77e2fb4`, `9f26ff9`, `2ae312b`, `0466503`, `44b5b42`, `3a83b93`, `dd9c214`, docs | `nightly-2026-11-19` | $6.47 (opus-5-5: 8.9k input, 79.1k output, 14.4m cache read, 276.7k cache write; 12m 36s API, 6h 39m wall, casi todo inactividad entre turnos) | sí, tres hallazgos de la rebanada corregidos y tres anotados (ver PR) | RS-1.2: `shared` pasa a `kernel/` (movimiento verificado con `tools/scripts/check_moves.py`, nuevo), sale el modo legacy de `tools/architecture` y `tokio` declara sus features en cada crate (efectivas sin cambios). 430 tests (−15 legacy, +1). Línea base sin cambios (vacía). `app/tests/` sin cambios. |
+| S5 | #76 | `681a5f0`, `9565014`, docs | `nightly-2026-11-19` | $2.82 (opus-5-5: 206 input, 34.4k output, 5.1m cache read, 139.2k cache write; 5m 17s API, 10m 20s wall) | no: no toca código de producción | `tools/architecture` desde ai-harness `v1.0.0-rc.5`, como copia fiel (vuelven el modo legacy y sus fixtures; 0 contextos legacy). Línea base 0 → 0: rc.5 no cambia claves, y las 2 entradas de `unexpected.rs` que preveía ya no existen desde R28b. VER-1.10 resuelto. Única divergencia de lógica: la condición de `hex_6`. `unimplemented = "deny"`. 11 fricciones y las propuestas 10 a 19, corregidas. fmt, clippy, 480 tests y `ARCH_REQUIRE_MATERIAL=1` en verde. |
 
 **Costos que no se pueden completar (revisado en P2).** Se buscó el `/cost` en el cuerpo y los comentarios de #18 a #53, y en los mensajes de commit. Solo apareció el de #32 (arriba). Siguen sin registro:
 - R1 (#24, #25);
@@ -77,11 +78,11 @@ Tampoco tienen fila los PRs anteriores al plan (#18 a #23: caracterización, tri
 | 4: dominio | R20a, R20b, R21a, R21b, R22, R22b, R23, R24 | — | $32.15 |
 | 5: kernel y borde | R25, R26, R26b, R26c, R26d | — | $13.41 |
 | 6: crates por capa | R27, R28a, R28b, R29 | — | $25.92 |
-| Sincronizaciones | S1, S3 (parcial), S4 | S2, primera sesión de S3 | $8.50 |
+| Sincronizaciones | S1, S3 (parcial), S4, S5 | S2, primera sesión de S3 | $11.32 |
 | P1 (con #40) | P1 | — | $4.32 |
 | P2 | P2 | — | $10.61 |
 | P3 | P3 | — | $7.40 |
 | Fuera del plan | #32 | — | $0.85 |
-| **Total** | | | **$182.00** |
+| **Total** | | | **$184.82** |
 
 R18 se cuenta en la fase 3, donde está en §5.3, aunque se hizo antes que R7. En promedio, la fase 2 costó $4.35 por rebanada y la fase 3, $3.98. En la fase 3, R11, R14 y R17 (M) costaron entre $5.03 y $6.12. R19, también M, costó $2.79, porque fue casi todo borrado. Las S y XS, entre $1.80 y $4.44.
