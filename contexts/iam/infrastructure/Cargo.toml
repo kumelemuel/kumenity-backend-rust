@@ -12,7 +12,7 @@ tokio.workspace = true
 
 iam-application.workspace = true
 iam-domain.workspace = true
-shared.workspace = true
+kernel.workspace = true
 
 [dev-dependencies]
 iam-application = { workspace = true, features = ["testing"] }

@@ -9,7 +9,7 @@ testing = []
 
 [dependencies]
 communities-domain.workspace = true
-shared.workspace = true
+kernel.workspace = true
 
 [lints]
 workspace = true

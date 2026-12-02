@@ -1,5 +1,5 @@
 use super::super::super::errors::hashed_password::HashedPasswordError;
-use shared::ValueObject;
+use kernel::ValueObject;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HashedPassword(String);

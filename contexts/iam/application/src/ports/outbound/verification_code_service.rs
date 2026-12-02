@@ -1,5 +1,5 @@
 use iam_domain::model::account::code_validation::CodeValidation;
-use shared::{BoxFuture, Fault};
+use kernel::{BoxFuture, Fault};
 
 /// Generates the code that confirms a registration. The domain does not
 /// draw it (HEX-2.3): `RegisterAccountHandler` asks this port and hands the

@@ -4,8 +4,8 @@ use axum::{
     http::{StatusCode, header::CONTENT_TYPE},
     response::{IntoResponse, Response},
 };
+use kernel::{Fault, FaultReporter};
 use serde::Serialize;
-use shared::{Fault, FaultReporter};
 
 pub const CONTENT_TYPE_PROBLEM: &str = "application/problem+json";
 

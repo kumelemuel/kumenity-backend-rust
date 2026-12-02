@@ -23,7 +23,7 @@ use iam_infrastructure::{
     services::jwt_access_token::JwtAccessTokenAdapter,
 };
 use infrastructure_uuid::UuidIdGeneratorAdapter;
-use shared::{Fault, FaultReporter, IdGenerator};
+use kernel::{Fault, FaultReporter, IdGenerator};
 use std::{
     hash::{BuildHasher, Hasher, RandomState},
     sync::Arc,

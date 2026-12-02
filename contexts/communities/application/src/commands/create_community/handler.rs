@@ -19,7 +19,7 @@ use communities_domain::{
         community_slug::CommunitySlug, owner_id::OwnerId,
     },
 };
-use shared::{BoxFuture, Failure, IdGenerator};
+use kernel::{BoxFuture, Failure, IdGenerator};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): builds the value objects, checks the slug for a

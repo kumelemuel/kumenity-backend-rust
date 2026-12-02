@@ -1,5 +1,5 @@
 use super::dtos::access_token_payloads::AccessTokenVerdict;
-use shared::{BoxFuture, Fault};
+use kernel::{BoxFuture, Fault};
 
 /// Issues access tokens for an account and verifies them (HEX-5). `Service`
 /// is the last-resort role: signing and checking a token is a local

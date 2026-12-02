@@ -10,7 +10,7 @@ testing = []
 
 [dependencies]
 iam-domain.workspace = true
-shared.workspace = true
+kernel.workspace = true
 
 [dev-dependencies]
 iam-domain = { workspace = true, features = ["testing"] }

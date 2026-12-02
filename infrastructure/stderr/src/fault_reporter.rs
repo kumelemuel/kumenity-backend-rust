@@ -1,4 +1,4 @@
-use shared::{Fault, FaultReporter};
+use kernel::{Fault, FaultReporter};
 
 /// Registro del árbol B en stderr (HEX-5: `{Tecnología}{Concepto}Adapter`). En
 /// producción, otro adaptador de la misma capacidad: tracing, Sentry, etc.

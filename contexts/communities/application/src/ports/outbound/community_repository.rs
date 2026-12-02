@@ -1,5 +1,5 @@
 use communities_domain::model::community::Community;
-use shared::{BoxFuture, Fault};
+use kernel::{BoxFuture, Fault};
 
 /// Persistencia de `Community`. No declara errores (ERR-3): cualquier falla
 /// técnica es `Fault` (árbol B).

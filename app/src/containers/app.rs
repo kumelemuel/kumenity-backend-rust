@@ -8,7 +8,7 @@ use crate::{
 use communities_api::CommunitiesApi;
 use iam_api::IamApi;
 use infrastructure_stderr::StderrFaultReporterAdapter;
-use shared::{Fault, FaultReporter};
+use kernel::{Fault, FaultReporter};
 use std::sync::Arc;
 
 /// The apis of every context and the `FaultReporter` of tree B, built by the

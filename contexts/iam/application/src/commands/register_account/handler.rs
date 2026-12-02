@@ -19,7 +19,7 @@ use iam_domain::{
     },
     model::account::{Account, account_factory::AccountFactory, account_id::AccountId},
 };
-use shared::{BoxFuture, Failure, IdGenerator};
+use kernel::{BoxFuture, Failure, IdGenerator};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): asks the factory for a draft, checks for conflicts

@@ -1,5 +1,5 @@
 use iam_domain::model::account::Account;
-use shared::{BoxFuture, Fault};
+use kernel::{BoxFuture, Fault};
 
 /// Persistencia de cuentas. No declara errores (ERR-3): cualquier falla técnica
 /// es `Fault` (árbol B). "No existe" no es un error: `find_*` devuelve `None`.

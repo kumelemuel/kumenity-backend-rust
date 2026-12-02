@@ -4,8 +4,8 @@ use argon2::{
 };
 use iam_application::ports::outbound::password_hashing_service::PasswordHashingService;
 use iam_domain::model::account::hashed_password::HashedPassword;
+use kernel::{BoxFuture, Fault};
 use rand::rngs::OsRng;
-use shared::{BoxFuture, Fault};
 
 /// `PasswordHashingService` with Argon2 (default parameters, random salt).
 ///

@@ -17,7 +17,7 @@ use communities_application::{
     errors::{conflict::Conflict, validation::Validation},
 };
 use edge_http::{AuthenticatedAccount, Problem};
-use shared::Failure;
+use kernel::Failure;
 
 /// `POST /communities/create`.
 pub async fn create(
@@ -108,7 +108,7 @@ mod tests {
         commands::create_community::CreateCommunityResponse,
         ports::inbound::create_community_use_case::CreateCommunityUseCase, testing::block_on,
     };
-    use shared::{BoxFuture, Fault};
+    use kernel::{BoxFuture, Fault};
     use std::{
         future::ready,
         sync::{Arc, Mutex},

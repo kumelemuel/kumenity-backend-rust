@@ -6,7 +6,7 @@ edition.workspace = true
 [dependencies]
 communities-application.workspace = true
 communities-domain.workspace = true
-shared.workspace = true
+kernel.workspace = true
 
 [dev-dependencies]
 communities-application = { workspace = true, features = ["testing"] }

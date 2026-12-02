@@ -1,6 +1,6 @@
 use iam_application::ports::outbound::account_repository::AccountRepository;
 use iam_domain::model::account::{Account, account_id::AccountId};
-use shared::{BoxFuture, Fault};
+use kernel::{BoxFuture, Fault};
 use std::{
     collections::HashMap,
     sync::{Mutex, MutexGuard},

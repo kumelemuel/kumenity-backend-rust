@@ -14,7 +14,7 @@ use self::{
     username::Username,
 };
 use super::super::errors::{CannotAuthenticate, InvalidVerification};
-use shared::{AggregateRoot, Entity};
+use kernel::{AggregateRoot, Entity};
 
 #[derive(Debug, Clone)]
 pub struct Account {

@@ -1,7 +1,7 @@
 use super::super::super::commands::create_community::{
     CreateCommunityCommand, CreateCommunityError, CreateCommunityResponse,
 };
-use shared::{BoxFuture, Failure};
+use kernel::{BoxFuture, Failure};
 
 pub trait CreateCommunityUseCase: Send + Sync {
     fn execute(

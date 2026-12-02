@@ -1,4 +1,4 @@
-use shared::IdGenerator;
+use kernel::IdGenerator;
 
 /// UUID v4 en texto (HEX-5: `{Tecnología}{Concepto}Adapter`).
 pub struct UuidIdGeneratorAdapter;

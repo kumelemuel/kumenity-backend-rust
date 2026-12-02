@@ -22,7 +22,7 @@ use iam_application::ports::inbound::{
     verify_access_token_use_case::VerifyAccessTokenUseCase,
     verify_account_use_case::VerifyAccountUseCase,
 };
-use shared::FaultReporter;
+use kernel::FaultReporter;
 use std::sync::Arc;
 
 /// Lo que este adaptador necesita: contratos (`UseCase`) y el `FaultReporter`

@@ -1,6 +1,6 @@
 use app::{build_app, config::app::AppConfig};
 use infrastructure_stderr::StderrFaultReporterAdapter;
-use shared::FaultReporter;
+use kernel::FaultReporter;
 
 #[tokio::main]
 async fn main() {

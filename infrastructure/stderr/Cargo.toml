@@ -8,7 +8,7 @@ publish.workspace = true
 # de las capacidades del kernel. Solo ve el kernel (HEX-1), que en legacy es
 # `shared` hasta R29; la cablea el composition root.
 [dependencies]
-shared.workspace = true
+kernel.workspace = true
 
 [lints]
 workspace = true

@@ -40,7 +40,7 @@ use iam_infrastructure::{
     },
     services::jwt_access_token::JwtAccessTokenAdapter,
 };
-use shared::{Failure, IdGenerator};
+use kernel::{Failure, IdGenerator};
 use std::{future::Future, sync::Arc};
 
 /// Runs a future on a real, single-threaded tokio runtime, like the Argon2

@@ -12,7 +12,7 @@ pub mod unexpected;
 
 use axum::{Router, routing::post};
 use communities_application::ports::inbound::create_community_use_case::CreateCommunityUseCase;
-use shared::FaultReporter;
+use kernel::FaultReporter;
 use std::sync::Arc;
 
 /// Lo que este adaptador necesita: contratos (`UseCase`) y el `FaultReporter`

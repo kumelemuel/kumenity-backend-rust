@@ -9,7 +9,7 @@ publish.workspace = true
 # legacy es `shared` hasta R29; la cablea el composition root en cada
 # contexto que genera ids.
 [dependencies]
-shared.workspace = true
+kernel.workspace = true
 uuid.workspace = true
 
 [lints]

@@ -9,7 +9,7 @@
 
 use super::ports::outbound::community_repository::CommunityRepository;
 use communities_domain::model::community::Community;
-use shared::{BoxFuture, Fault, IdGenerator};
+use kernel::{BoxFuture, Fault, IdGenerator};
 use std::{
     future::Future,
     pin::pin,
