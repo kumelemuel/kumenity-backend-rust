@@ -1,16 +1,12 @@
 use crate::containers::app::AppContainer;
-use axum::{
-    Router,
-    http::{StatusCode, header::CONTENT_TYPE},
-    response::{IntoResponse, Response},
-};
+use axum::{Router, response::IntoResponse};
+use edge_http::unexpected;
 use kernel::{Fault, FaultReporter};
 use std::{any::Any, sync::Arc};
 use tower_http::{catch_panic::CatchPanicLayer, trace::TraceLayer};
 
-/// Interim body of every 500 (D7) until R30 moves the errors to Problem
-/// Details. Hand-written so that `app` does not need `serde`.
-const INTERNAL_ERROR_BODY: &str = r#"{"code":"INTERNAL_ERROR","message":"We couldn't complete your request right now. Please try again."}"#;
+/// `code` of the 500 of a panic (D14), the same as the contexts' own.
+const INTERNAL_ERROR: &str = "INTERNAL_ERROR";
 
 pub struct Server {}
 
@@ -37,16 +33,18 @@ impl Server {
 }
 
 /// Global handler of tree B for panics (ERR-4.7): a panic answers the 500
-/// of D7 instead of dropping the connection, and its payload goes to the
+/// of D14 instead of dropping the connection, and its payload goes to the
 /// `FaultReporter`, never to the client (ERR-4).
 fn catch_panics(router: Router, reporter: Arc<dyn FaultReporter>) -> Router {
     router.layer(CatchPanicLayer::custom(
         move |payload: Box<dyn Any + Send + 'static>| {
-            reporter.report(&Fault::new(format!(
+            let fault = Fault::new(format!(
                 "panic while handling a request: {}",
                 panic_message(payload.as_ref())
-            )));
-            internal_error()
+            ));
+            unexpected(&fault, reporter.as_ref())
+                .with_code(INTERNAL_ERROR)
+                .into_response()
         },
     ))
 }
@@ -61,20 +59,15 @@ fn panic_message(payload: &(dyn Any + Send)) -> &str {
     }
 }
 
-fn internal_error() -> Response {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        [(CONTENT_TYPE, "application/json")],
-        INTERNAL_ERROR_BODY,
-    )
-        .into_response()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::containers::iam::IamAdapters;
-    use axum::{body::Body, routing::get};
+    use axum::{
+        body::Body,
+        http::{StatusCode, header::CONTENT_TYPE},
+        routing::get,
+    };
     use http::Request;
     use http_body_util::BodyExt;
     use iam_application::{
