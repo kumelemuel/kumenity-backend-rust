@@ -28,6 +28,8 @@ pub const IAM_INVALID_CODE_VALIDATION: &str = "IAM_INVALID_CODE_VALIDATION";
 pub const IAM_INVALID_CODE_VALIDATION_MESSAGE: &str = "The verification code is invalid.";
 pub const IAM_ACCOUNT_INVALID_VERIFICATION: &str = "IAM_ACCOUNT_INVALID_VERIFICATION";
 pub const IAM_ACCOUNT_INVALID_VERIFICATION_MESSAGE: &str = "Verification process is invalid.";
+pub const IAM_ACCOUNT_ALREADY_VERIFIED: &str = "IAM_ACCOUNT_ALREADY_VERIFIED";
+pub const IAM_ACCOUNT_ALREADY_VERIFIED_MESSAGE: &str = "This account is already verified.";
 
 // `POST /auth/authenticate` (AuthenticateAccount).
 pub const IAM_LOGIN_FAILED: &str = "IAM_LOGIN_FAILED";

@@ -12,7 +12,8 @@ use iam_application::{
         VerifyAccountResponse,
     },
     errors::{
-        invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
+        already_verified::AlreadyVerified, invalid_verification::InvalidVerification,
+        not_found::NotFound, validation::Validation,
     },
     ports::inbound::verify_account_use_case::VerifyAccountUseCase,
 };
@@ -33,9 +34,7 @@ pub async fn verify(
             VerifyAccountError::NotFound(leaf) => not_found(leaf),
             VerifyAccountError::Validation(leaf) => validation(leaf),
             VerifyAccountError::InvalidVerification(leaf) => invalid_verification(leaf),
-            VerifyAccountError::AlreadyVerified(_) => {
-                unreachable!("pendiente: traducir AlreadyVerified con su test")
-            }
+            VerifyAccountError::AlreadyVerified(leaf) => already_verified(leaf),
         },
         Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref())
             .with_code(codes::INTERNAL_ERROR)
@@ -63,6 +62,13 @@ fn validation(leaf: Validation<VerifyAccountField>) -> Response {
 fn invalid_verification(_leaf: InvalidVerification) -> Response {
     Problem::validation(codes::IAM_ACCOUNT_INVALID_VERIFICATION_MESSAGE)
         .with_code(codes::IAM_ACCOUNT_INVALID_VERIFICATION)
+        .into_response()
+}
+
+/// D21: the account was already verified; a wrong code stays a 400.
+fn already_verified(_leaf: AlreadyVerified) -> Response {
+    Problem::conflict(codes::IAM_ACCOUNT_ALREADY_VERIFIED_MESSAGE)
+        .with_code(codes::IAM_ACCOUNT_ALREADY_VERIFIED)
         .into_response()
 }
 
@@ -159,6 +165,18 @@ mod tests {
             StatusCode::BAD_REQUEST,
             "IAM_INVALID_CODE_VALIDATION",
             "The verification code is invalid.",
+        );
+    }
+
+    /// D21: an account already verified is a 409, not the 400 of a wrong
+    /// code.
+    #[test]
+    fn an_already_verified_account_returns_409_iam_account_already_verified() {
+        assert_problem(
+            respond(|| Err(Failure::expected(AlreadyVerified))),
+            StatusCode::CONFLICT,
+            "IAM_ACCOUNT_ALREADY_VERIFIED",
+            "This account is already verified.",
         );
     }
 
