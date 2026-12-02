@@ -109,13 +109,6 @@ pub fn assert_error(response: &TestResponse, status: StatusCode, code: &str, mes
     );
 }
 
-/// Interim `{code,message}` body of `communities` until R30b moves it to
-/// Problem Details. R30b deletes it and its callers go back to `assert_error`.
-pub fn assert_legacy_error(response: &TestResponse, status: StatusCode, code: &str, message: &str) {
-    assert_eq!(response.status, status, "body: {}", response.raw_body);
-    assert_eq!(response.body, json!({ "code": code, "message": message }));
-}
-
 /// The 401 of the bearer-token middleware (D22): a Problem without `detail`.
 pub fn assert_unauthenticated(response: &TestResponse) {
     assert_eq!(response.status, StatusCode::UNAUTHORIZED);

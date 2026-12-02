@@ -1,7 +1,6 @@
 use super::{
-    CommunitiesApi, api_error_http_response::ApiErrorHttpResponse, codes,
-    requests::create::CreateCommunityHttpRequest, responses::created::CreateCommunityHttpResponse,
-    unexpected::unexpected,
+    CommunitiesApi, codes, requests::create::CreateCommunityHttpRequest,
+    responses::created::CreateCommunityHttpResponse,
 };
 use axum::{
     Extension, Json,
@@ -16,7 +15,7 @@ use communities_application::{
     },
     errors::{conflict::Conflict, validation::Validation},
 };
-use edge_http::{AuthenticatedAccount, Problem};
+use edge_http::{AuthenticatedAccount, Problem, unexpected};
 use kernel::Failure;
 
 /// `POST /communities/create`.
@@ -50,7 +49,9 @@ pub async fn create(
             CreateCommunityError::Validation(leaf) => validation(leaf),
             CreateCommunityError::Conflict(leaf) => conflict(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault, api.faults.as_ref()),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, api.faults.as_ref())
+            .with_code(codes::INTERNAL_ERROR)
+            .into_response(),
     }
 }
 
@@ -76,7 +77,7 @@ fn validation(leaf: Validation<CreateCommunityField>) -> Response {
             codes::IAM_INVALID_ACCOUNT_ID_FORMAT_MESSAGE,
         ),
     };
-    error(StatusCode::BAD_REQUEST, code, message)
+    Problem::validation(message).with_code(code).into_response()
 }
 
 fn conflict(leaf: Conflict<CreateCommunityResource>) -> Response {
@@ -86,22 +87,13 @@ fn conflict(leaf: Conflict<CreateCommunityResource>) -> Response {
             codes::COMMUNITIES_SLUG_ALREADY_EXISTS_MESSAGE,
         ),
     };
-    error(StatusCode::CONFLICT, code, message)
-}
-
-/// Body `{code, message}` of today (until Problem Details, R30).
-fn error(status: StatusCode, code: &str, message: &str) -> Response {
-    let body = ApiErrorHttpResponse {
-        code: code.to_string(),
-        message: message.to_string(),
-    };
-    (status, Json(body)).into_response()
+    Problem::conflict(message).with_code(code).into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
+        super::testing::{SpyFaultReporterAdapter, assert_problem, assert_unexpected_problem},
         *,
     };
     use communities_application::{
@@ -178,14 +170,6 @@ mod tests {
         call(Arc::new(StubCreateCommunityUseCase(outcome)))
     }
 
-    fn assert_body(response: Response, status: StatusCode, code: &str, message: &str) {
-        assert_eq!(response.status(), status);
-        assert_eq!(
-            body_of(response),
-            format!(r#"{{"code":"{code}","message":"{message}"}}"#)
-        );
-    }
-
     #[test]
     fn the_identity_subject_is_the_owner_of_the_command() {
         let spy = Arc::new(SpyCreateCommunityUseCase::default());
@@ -202,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fault_returns_500_with_the_d7_body() {
+    fn a_fault_returns_500_with_the_unexpected_problem() {
         let faults = Arc::new(SpyFaultReporterAdapter::default());
 
         let response = call_reporting_to(
@@ -212,8 +196,7 @@ mod tests {
             faults.clone(),
         );
 
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body_of(response), D7_BODY);
+        assert_unexpected_problem(response);
         assert_eq!(
             faults.reported(),
             vec!["db.internal:5432 refused".to_string()]
@@ -222,7 +205,7 @@ mod tests {
 
     #[test]
     fn a_slug_validation_returns_400_communities_invalid_community_slug() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Validation {
                     field: CreateCommunityField::Slug,
@@ -236,7 +219,7 @@ mod tests {
 
     #[test]
     fn a_name_validation_returns_400_communities_invalid_community_name() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Validation {
                     field: CreateCommunityField::Name,
@@ -250,7 +233,7 @@ mod tests {
 
     #[test]
     fn a_slug_conflict_returns_409_communities_slug_already_exists() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Conflict {
                     resource: CreateCommunityResource::Slug,
@@ -264,7 +247,7 @@ mod tests {
 
     #[test]
     fn a_nil_owner_returns_400_iam_invalid_account_id() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Validation {
                     field: CreateCommunityField::Owner(OwnerRejection::Nil),
@@ -278,7 +261,7 @@ mod tests {
 
     #[test]
     fn a_malformed_owner_returns_400_iam_invalid_account_id_format() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Validation {
                     field: CreateCommunityField::Owner(OwnerRejection::WrongFormat),
