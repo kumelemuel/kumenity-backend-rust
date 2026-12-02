@@ -129,6 +129,26 @@ async fn register_rejects_same_username_with_surrounding_spaces_with_409() {
     );
 }
 
+/// D13 b (R31): the username is unique by its key, not by its casing. Before
+/// R31 the second registration was a 201. The response keeps the username as
+/// it was written.
+#[tokio::test]
+async fn register_rejects_same_username_with_different_casing_with_409() {
+    let app = app().await;
+    let first = register(&app, "Ana", "ana@example.com", PASSWORD).await;
+
+    let response = register(&app, "ana", "other@example.com", PASSWORD).await;
+
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.raw_body);
+    assert_eq!(first.body["username"], "Ana");
+    assert_error(
+        &response,
+        StatusCode::CONFLICT,
+        "IAM_ACCOUNT_USERNAME_ALREADY_EXISTS",
+        "This username is already in use.",
+    );
+}
+
 /// Format before conflict: an invalid username is a 400 even if the email is
 /// taken.
 #[tokio::test]
@@ -351,6 +371,28 @@ async fn authenticate_finds_the_account_with_surrounding_spaces_in_the_username(
         "IAM_CANNOT_AUTHENTICATE",
         "This account is not allowed to sign in at the moment.",
     );
+}
+
+/// D13 b (R31), with the whole flow: "Ana" registers and verifies, and signs
+/// in as "ANA" with a token for her account. Before R31 this was a 401
+/// IAM_LOGIN_FAILED.
+#[tokio::test]
+async fn authenticate_finds_the_account_with_a_username_in_another_casing() {
+    let app = app().await;
+    let registered = register(&app, "Ana", "ana@example.com", PASSWORD).await;
+    let verified = verify(&app, "ana@example.com", VERIFICATION_CODE).await;
+
+    let authenticated = authenticate(&app, "ANA", PASSWORD).await;
+
+    assert_eq!(verified.status, StatusCode::OK, "{}", verified.raw_body);
+    assert_eq!(
+        authenticated.status,
+        StatusCode::OK,
+        "{}",
+        authenticated.raw_body
+    );
+    let token = authenticated.body["token"].as_str().expect("token");
+    assert_eq!(subject_of(token), registered.body["uuid"]);
 }
 
 /// Not a valid username (inner space): answered like an unknown username.
@@ -652,6 +694,23 @@ async fn identify_with_surrounding_spaces_returns_200() {
             json!({ "username": "ana", "status": "registered" })
         );
     }
+}
+
+/// D13 b (R31): found by the key of the username, and answered with the
+/// username as it was registered, not as it was sent. Before R31 this was a
+/// 404.
+#[tokio::test]
+async fn identify_with_a_username_in_another_casing_returns_the_registered_username() {
+    let app = app().await;
+    register(&app, "Ana", "ana@example.com", PASSWORD).await;
+
+    let response = identify(&app, "aNA").await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw_body);
+    assert_eq!(
+        response.body,
+        json!({ "username": "Ana", "status": "registered" })
+    );
 }
 
 #[tokio::test]
