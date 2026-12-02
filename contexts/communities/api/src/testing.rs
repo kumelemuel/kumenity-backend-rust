@@ -19,6 +19,15 @@ pub fn body_of(response: Response) -> String {
 #[derive(Default)]
 pub struct SpyFaultReporterAdapter(Mutex<Vec<String>>);
 
+impl SpyFaultReporterAdapter {
+    pub fn reported(&self) -> Vec<String> {
+        self.0
+            .lock()
+            .expect("invariante: ningún test entra en pánico con el lock")
+            .clone()
+    }
+}
+
 impl FaultReporter for SpyFaultReporterAdapter {
     fn report(&self, fault: &Fault) {
         self.0

@@ -129,6 +129,7 @@ struct Sent {
     status: StatusCode,
     body: String,
     tokens: Vec<String>,
+    reported: Vec<String>,
 }
 
 /// `GET /me` behind `protect`; the route answers the account it was given.
@@ -168,6 +169,11 @@ fn get_protected(outcome: fn() -> Outcome, authorization: Option<&str>) -> Sent 
         body: String::from_utf8(bytes.to_vec()).expect("UTF-8 body"),
         tokens: verify_access_token
             .tokens
+            .lock()
+            .expect("invariante: ningún test entra en pánico con el lock")
+            .clone(),
+        reported: faults
+            .0
             .lock()
             .expect("invariante: ningún test entra en pánico con el lock")
             .clone(),
@@ -224,4 +230,5 @@ fn a_fault_verifying_the_token_returns_500() {
 
     assert_eq!(sent.status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(sent.body, D7_BODY);
+    assert_eq!(sent.reported, vec!["jwt: misconfigured key".to_string()]);
 }
