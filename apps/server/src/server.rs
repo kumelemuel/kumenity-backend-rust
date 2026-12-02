@@ -87,8 +87,9 @@ mod tests {
     use std::sync::Mutex;
     use tower::ServiceExt;
 
-    /// Body of D7: all the client sees of a `Fault`.
-    const D7_BODY: &str = r#"{"code":"INTERNAL_ERROR","message":"We couldn't complete your request right now. Please try again."}"#;
+    /// Body of the 500 (D14): all the client sees of a panic, without
+    /// `detail`.
+    const UNEXPECTED_PROBLEM: &str = r#"{"type":"/problems/unexpected","title":"Unexpected error","status":500,"code":"INTERNAL_ERROR"}"#;
 
     #[derive(Default)]
     struct SpyFaultReporterAdapter(Mutex<Vec<String>>);
@@ -128,6 +129,7 @@ mod tests {
         let response = app.oneshot(get_panic()).await.expect("response");
 
         let status = response.status();
+        let content_type = response.headers()[CONTENT_TYPE].clone();
         let body = response
             .into_body()
             .collect()
@@ -135,7 +137,8 @@ mod tests {
             .expect("body")
             .to_bytes();
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(String::from_utf8_lossy(&body), D7_BODY);
+        assert_eq!(content_type, "application/problem+json");
+        assert_eq!(String::from_utf8_lossy(&body), UNEXPECTED_PROBLEM);
     }
 
     #[tokio::test]
@@ -166,7 +169,7 @@ mod tests {
     }
 
     /// TDD-1.9: `Server::build` itself applies `catch_panics`, by the same
-    /// path as `build_app`: a panic answers the 500 of D7 and goes to the
+    /// path as `build_app`: a panic answers the 500 of D14 and goes to the
     /// `FaultReporter` of the composition root.
     #[tokio::test]
     async fn a_panic_through_server_build_returns_500_and_is_reported() {
@@ -186,6 +189,7 @@ mod tests {
         let response = app.oneshot(request).await.expect("response");
 
         let status = response.status();
+        let content_type = response.headers()[CONTENT_TYPE].clone();
         let body = response
             .into_body()
             .collect()
@@ -193,7 +197,8 @@ mod tests {
             .expect("body")
             .to_bytes();
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(String::from_utf8_lossy(&body), D7_BODY);
+        assert_eq!(content_type, "application/problem+json");
+        assert_eq!(String::from_utf8_lossy(&body), UNEXPECTED_PROBLEM);
         let reported = reporter.0.lock().expect("lock").clone();
         assert_eq!(reported.len(), 1, "{reported:?}");
         assert!(
