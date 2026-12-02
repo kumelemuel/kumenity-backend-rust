@@ -84,10 +84,20 @@ fn fault(context: &str, error: password_hash::Error) -> Fault {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iam_application::{password_hashing_service_contract, testing::block_on};
+    use iam_application::password_hashing_service_contract;
+    use std::future::Future;
+
+    /// Runs a future on a real, single-threaded tokio runtime (RS-3): the
+    /// adapter hashes on tokio's blocking pool, which `block_on` lacks.
+    fn on_tokio<F: Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("invariante: el runtime de tokio de los tests arranca")
+            .block_on(future)
+    }
 
     password_hashing_service_contract! {
         new_service: Argon2PasswordHashingAdapter::new(),
-        run: block_on,
+        run: on_tokio,
     }
 }

@@ -41,25 +41,15 @@ use iam_infrastructure::{
     services::jwt_access_token::JwtAccessTokenAdapter,
 };
 use shared::{Failure, IdGenerator};
-use std::{
-    future::Future,
-    pin::pin,
-    sync::Arc,
-    task::{Context, Poll, Waker},
-};
+use std::{future::Future, sync::Arc};
 
-/// Runs a future without an external runtime, like
-/// `iam::application::testing::block_on` (out of reach here without the
-/// `testing` feature). The adapters answer without real I/O.
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future = pin!(future);
-    let mut context = Context::from_waker(Waker::noop());
-    loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return output;
-        }
-        std::thread::yield_now();
-    }
+/// Runs a future on a real, single-threaded tokio runtime, like the Argon2
+/// battery: the hasher works on tokio's blocking pool, which needs one.
+fn on_tokio<F: Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("invariante: el runtime de tokio de los tests arranca")
+        .block_on(future)
 }
 
 const PASSWORD: &str = "s3cret-password";
@@ -86,7 +76,7 @@ struct Iam {
 fn iam() -> Iam {
     let repository = Arc::new(InMemoryAccountAdapter::new());
     let hasher = Arc::new(Argon2PasswordHashingAdapter::new());
-    let decoy_hash = block_on(hasher.hash("lifecycle-decoy")).expect("decoy hash");
+    let decoy_hash = on_tokio(hasher.hash("lifecycle-decoy")).expect("decoy hash");
     let jwt = Arc::new(JwtAccessTokenAdapter::new("lifecycle-secret".into(), 3600));
     Iam {
         register: RegisterAccountHandler::new(
@@ -110,7 +100,7 @@ fn iam() -> Iam {
 
 impl Iam {
     fn register_ana(&self) -> String {
-        block_on(self.register.execute(RegisterAccountCommand {
+        on_tokio(self.register.execute(RegisterAccountCommand {
             username: "ana".into(),
             email: "ana@example.com".into(),
             password: PASSWORD.into(),
@@ -121,7 +111,7 @@ impl Iam {
 
     /// Reads the verification code that would be sent to the user.
     fn delivered_code(&self, email: &str) -> u32 {
-        match *block_on(self.repository.find_by_email(email))
+        match *on_tokio(self.repository.find_by_email(email))
             .expect("repository answers")
             .expect("account was registered")
             .status()
@@ -132,14 +122,14 @@ impl Iam {
     }
 
     fn verify_with(&self, code: u32) -> Result<VerifyAccountResponse, Failure<VerifyAccountError>> {
-        block_on(self.verify.execute(VerifyAccountCommand {
+        on_tokio(self.verify.execute(VerifyAccountCommand {
             email: "ana@example.com".into(),
             code,
         }))
     }
 
     fn sign_in(&self, password: &str) -> Result<String, Failure<AuthenticateAccountError>> {
-        block_on(self.authenticate.execute(AuthenticateAccountCommand {
+        on_tokio(self.authenticate.execute(AuthenticateAccountCommand {
             username: "ana".into(),
             password: password.into(),
         }))
@@ -147,7 +137,7 @@ impl Iam {
     }
 
     fn status_of(&self, identify: &str) -> String {
-        block_on(self.identify.execute(IdentifyAccountQuery {
+        on_tokio(self.identify.execute(IdentifyAccountQuery {
             identify: identify.into(),
         }))
         .expect("account can be identified")
@@ -166,7 +156,7 @@ fn verified_account_signs_in_with_a_token_whose_subject_is_the_account_id() {
 
     assert_eq!(iam.status_of("ana"), "active");
     assert_eq!(
-        block_on(iam.jwt.verify(&token)).unwrap(),
+        on_tokio(iam.jwt.verify(&token)).unwrap(),
         AccessTokenVerdict::Valid { account_id }
     );
 }
@@ -252,7 +242,7 @@ fn password_is_not_stored_in_plain_text() {
     let iam = iam();
     iam.register_ana();
 
-    let account = block_on(iam.repository.find_by_email("ana@example.com"))
+    let account = on_tokio(iam.repository.find_by_email("ana@example.com"))
         .unwrap()
         .unwrap();
 
