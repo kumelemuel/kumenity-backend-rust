@@ -12,5 +12,5 @@ use shared::Fault;
 /// before serving (the decoy hash of D6).
 pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
     let container = AppContainer::build(config).await?;
-    Ok(Server::build(&container))
+    Ok(Server::build(container))
 }

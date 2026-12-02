@@ -22,11 +22,12 @@ use iam_application::ports::inbound::{
     verify_access_token_use_case::VerifyAccessTokenUseCase,
     verify_account_use_case::VerifyAccountUseCase,
 };
+use shared::FaultReporter;
 use std::sync::Arc;
 
-/// Lo que este adaptador necesita: contratos (`UseCase`), nunca
-/// implementaciones (HEX-4). El `FaultReporter` de la plantilla llega con R30,
-/// cuando el `fold` use `edge_http::unexpected`.
+/// Lo que este adaptador necesita: contratos (`UseCase`) y el `FaultReporter`
+/// del árbol B, nunca implementaciones (HEX-4). Los construye el composition
+/// root.
 #[derive(Clone)]
 pub struct IamApi {
     pub register_account: Arc<dyn RegisterAccountUseCase>,
@@ -34,6 +35,7 @@ pub struct IamApi {
     pub verify_account: Arc<dyn VerifyAccountUseCase>,
     pub identify_account: Arc<dyn IdentifyAccountUseCase>,
     pub verify_access_token: Arc<dyn VerifyAccessTokenUseCase>,
+    pub faults: Arc<dyn FaultReporter>,
 }
 
 impl IamApi {
@@ -42,20 +44,23 @@ impl IamApi {
         Router::new()
             .route(
                 "/auth/register",
-                post(register_account::register).with_state(self.register_account.clone()),
+                post(register_account::register)
+                    .with_state((self.register_account.clone(), self.faults.clone())),
             )
             .route(
                 "/auth/authenticate",
                 post(authenticate_account::authenticate)
-                    .with_state(self.authenticate_account.clone()),
+                    .with_state((self.authenticate_account.clone(), self.faults.clone())),
             )
             .route(
                 "/auth/verify",
-                post(verify_account::verify).with_state(self.verify_account.clone()),
+                post(verify_account::verify)
+                    .with_state((self.verify_account.clone(), self.faults.clone())),
             )
             .route(
                 "/auth/identify",
-                post(identify_account::identify).with_state(self.identify_account.clone()),
+                post(identify_account::identify)
+                    .with_state((self.identify_account.clone(), self.faults.clone())),
             )
     }
     /// Protege las rutas de cualquier contexto: exige `Authorization: Bearer

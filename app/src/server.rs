@@ -15,20 +15,24 @@ const INTERNAL_ERROR_BODY: &str = r#"{"code":"INTERNAL_ERROR","message":"We coul
 pub struct Server {}
 
 impl Server {
-    pub fn build(container: &AppContainer) -> Router {
-        let iam = container.iam.api();
+    pub fn build(container: AppContainer) -> Router {
+        let AppContainer {
+            iam,
+            communities,
+            faults,
+        } = container;
 
         let public = iam.public();
 
         // `iam` protects the routes of the other contexts without them
         // depending on it (HEX-1).
-        let protected = iam.protect(container.communities.api().protected());
+        let protected = iam.protect(communities.protected());
 
         let app = Router::new().merge(public).merge(protected);
 
         // `CatchPanicLayer` goes inside `TraceLayer`, so the trace records
         // the 500 of a panic.
-        catch_panics(app, container.fault_reporter.clone()).layer(TraceLayer::new_for_http())
+        catch_panics(app, faults).layer(TraceLayer::new_for_http())
     }
 }
 

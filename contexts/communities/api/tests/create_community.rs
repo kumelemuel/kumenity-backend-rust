@@ -12,7 +12,7 @@ use communities_application::{
     },
     ports::inbound::create_community_use_case::CreateCommunityUseCase,
 };
-use shared::{BoxFuture, Failure, Fault};
+use shared::{BoxFuture, Failure, Fault, FaultReporter};
 use std::sync::Arc;
 use tower::ServiceExt;
 
@@ -29,11 +29,19 @@ impl CreateCommunityUseCase for StubCreateCommunityUseCase {
     }
 }
 
+/// Never called here: no test reaches a `Fault`.
+struct StubFaultReporterAdapter;
+
+impl FaultReporter for StubFaultReporterAdapter {
+    fn report(&self, _fault: &Fault) {}
+}
+
 /// ERR-4.8: a route left without the auth middleware answers 401, not 500.
 #[tokio::test]
 async fn responds_401_without_authenticated_account() {
     let app = CommunitiesApi {
         create_community: Arc::new(StubCreateCommunityUseCase),
+        faults: Arc::new(StubFaultReporterAdapter),
     }
     .protected();
     let request = Request::post("/communities/create")

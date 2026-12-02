@@ -46,6 +46,6 @@ pub(crate) async fn handle(
         }
         // Tree B: not a 401. `unexpected` answers the 500 of D7 and records
         // the `Fault` (on stderr until R30).
-        Err(Failure::Unexpected(fault)) => unexpected(&fault),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, api.faults.as_ref()),
     }
 }

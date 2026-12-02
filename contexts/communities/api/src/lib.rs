@@ -12,14 +12,16 @@ pub mod unexpected;
 
 use axum::{Router, routing::post};
 use communities_application::ports::inbound::create_community_use_case::CreateCommunityUseCase;
+use shared::FaultReporter;
 use std::sync::Arc;
 
-/// Lo que este adaptador necesita: contratos (`UseCase`), nunca
-/// implementaciones (HEX-4). El `FaultReporter` de la plantilla llega con R30,
-/// cuando el `fold` use `edge_http::unexpected`.
+/// Lo que este adaptador necesita: contratos (`UseCase`) y el `FaultReporter`
+/// del árbol B, nunca implementaciones (HEX-4). Los construye el composition
+/// root.
 #[derive(Clone)]
 pub struct CommunitiesApi {
     pub create_community: Arc<dyn CreateCommunityUseCase>,
+    pub faults: Arc<dyn FaultReporter>,
 }
 
 impl CommunitiesApi {

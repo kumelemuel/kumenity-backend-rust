@@ -50,7 +50,7 @@ pub async fn create(
             CreateCommunityError::Validation(leaf) => validation(leaf),
             CreateCommunityError::Conflict(leaf) => conflict(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, api.faults.as_ref()),
     }
 }
 
@@ -101,7 +101,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, body_of},
+        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
         *,
     };
     use communities_application::{
@@ -162,6 +162,7 @@ mod tests {
         };
         let api = CommunitiesApi {
             create_community: use_case,
+            faults: Arc::new(SpyFaultReporterAdapter::default()),
         };
         block_on(create(State(api), Some(Extension(identity)), Json(request)))
     }

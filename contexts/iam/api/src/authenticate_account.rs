@@ -14,12 +14,12 @@ use iam_application::{
     errors::{cannot_authenticate::CannotAuthenticate, login_failed::LoginFailed},
     ports::inbound::authenticate_account_use_case::AuthenticateAccountUseCase,
 };
-use shared::Failure;
+use shared::{Failure, FaultReporter};
 use std::sync::Arc;
 
 /// `POST /auth/authenticate`.
 pub async fn authenticate(
-    State(use_case): State<Arc<dyn AuthenticateAccountUseCase>>,
+    State((use_case, faults)): State<(Arc<dyn AuthenticateAccountUseCase>, Arc<dyn FaultReporter>)>,
     Json(request): Json<AuthenticateAccountHttpRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
@@ -36,7 +36,7 @@ pub async fn authenticate(
             AuthenticateAccountError::LoginFailed(leaf) => login_failed(leaf),
             AuthenticateAccountError::CannotAuthenticate(leaf) => cannot_authenticate(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref()),
     }
 }
 
@@ -69,7 +69,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, body_of},
+        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
         *,
     };
     use iam_application::{
@@ -96,7 +96,10 @@ mod tests {
             username: "ana".to_string(),
             password: "s3cret-password".to_string(),
         };
-        block_on(authenticate(State(use_case), Json(request)))
+        block_on(authenticate(
+            State((use_case, Arc::new(SpyFaultReporterAdapter::default()))),
+            Json(request),
+        ))
     }
 
     fn assert_body(response: Response, status: StatusCode, code: &str, message: &str) {

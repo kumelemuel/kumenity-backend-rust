@@ -16,12 +16,12 @@ use iam_application::{
         IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResource,
     },
 };
-use shared::Failure;
+use shared::{Failure, FaultReporter};
 use std::sync::Arc;
 
 /// `POST /auth/identify`.
 pub async fn identify(
-    State(use_case): State<Arc<dyn IdentifyAccountUseCase>>,
+    State((use_case, faults)): State<(Arc<dyn IdentifyAccountUseCase>, Arc<dyn FaultReporter>)>,
     Json(request): Json<IdentifyAccountHttpRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
@@ -34,7 +34,7 @@ pub async fn identify(
         Err(Failure::Expected(error)) => match error {
             IdentifyAccountError::NotFound(leaf) => not_found(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref()),
     }
 }
 
@@ -61,7 +61,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, body_of},
+        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
         *,
     };
     use iam_application::{queries::identify_account::IdentifyAccountResponse, testing::block_on};
@@ -85,7 +85,10 @@ mod tests {
         let request = IdentifyAccountHttpRequest {
             identify: "ana".to_string(),
         };
-        block_on(identify(State(use_case), Json(request)))
+        block_on(identify(
+            State((use_case, Arc::new(SpyFaultReporterAdapter::default()))),
+            Json(request),
+        ))
     }
 
     #[test]

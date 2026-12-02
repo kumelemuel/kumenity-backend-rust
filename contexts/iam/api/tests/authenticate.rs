@@ -34,7 +34,7 @@ use iam_application::{
     },
     testing::block_on,
 };
-use shared::{BoxFuture, Failure, Fault};
+use shared::{BoxFuture, Failure, Fault, FaultReporter};
 use std::{
     future::ready,
     sync::{Arc, Mutex},
@@ -59,6 +59,19 @@ impl VerifyAccessTokenUseCase for SpyVerifyAccessTokenUseCase {
             .expect("invariante: ningún test entra en pánico con el lock")
             .push(query.token);
         Box::pin(ready((self.outcome)()))
+    }
+}
+
+/// Records the detail of every `Fault` it receives.
+#[derive(Default)]
+struct SpyFaultReporterAdapter(Mutex<Vec<String>>);
+
+impl FaultReporter for SpyFaultReporterAdapter {
+    fn report(&self, fault: &Fault) {
+        self.0
+            .lock()
+            .expect("invariante: ningún test entra en pánico con el lock")
+            .push(fault.detail().to_string());
     }
 }
 
@@ -124,6 +137,7 @@ fn get_protected(outcome: fn() -> Outcome, authorization: Option<&str>) -> Sent 
         outcome,
         tokens: Mutex::new(Vec::new()),
     });
+    let faults = Arc::new(SpyFaultReporterAdapter::default());
     let routes = Router::new().route(
         "/me",
         get(
@@ -136,6 +150,7 @@ fn get_protected(outcome: fn() -> Outcome, authorization: Option<&str>) -> Sent 
         verify_account: Arc::new(StubVerifyAccountUseCase),
         identify_account: Arc::new(StubIdentifyAccountUseCase),
         verify_access_token: verify_access_token.clone(),
+        faults: faults.clone(),
     }
     .protect(routes);
 
