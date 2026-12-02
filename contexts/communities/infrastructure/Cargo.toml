@@ -1,0 +1,15 @@
+[package]
+name = "communities-infrastructure"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+communities-application.workspace = true
+communities-domain.workspace = true
+shared.workspace = true
+
+[dev-dependencies]
+communities-application = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "communities-application"
+version.workspace = true
+edition.workspace = true
+
+[features]
+# Dobles y baterías de contrato de `testing` para los tests de otros crates.
+testing = []
+
+[dependencies]
+communities-domain.workspace = true
+shared.workspace = true
+
+[lints]
+workspace = true

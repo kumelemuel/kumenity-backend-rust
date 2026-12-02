@@ -3,6 +3,7 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
+use edge_http::AuthenticatedAccount;
 use http::{StatusCode, header::AUTHORIZATION};
 use iam::{
     application::{
@@ -11,7 +12,7 @@ use iam::{
     },
     infrastructure::http::unexpected::unexpected,
 };
-use shared::{Failure, domain::model::verified_identity::VerifiedIdentity};
+use shared::Failure;
 use std::sync::Arc;
 
 pub async fn auth_middleware(
@@ -36,7 +37,7 @@ pub async fn auth_middleware(
         .await
     {
         Ok(response) => {
-            request.extensions_mut().insert(VerifiedIdentity {
+            request.extensions_mut().insert(AuthenticatedAccount {
                 account_id: response.account_id,
             });
             next.run(request).await

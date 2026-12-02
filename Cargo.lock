@@ -7,8 +7,11 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "axum",
- "communities",
+ "communities-api",
+ "communities-application",
+ "communities-infrastructure",
  "dotenvy",
+ "edge-http",
  "http",
  "http-body-util",
  "iam",
@@ -172,11 +175,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 
 [[package]]
-name = "communities"
+name = "communities-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "communities-application",
+ "edge-http",
  "serde",
+ "shared",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "communities-application"
+version = "0.1.0"
+dependencies = [
+ "communities-domain",
+ "shared",
+]
+
+[[package]]
+name = "communities-domain"
+version = "0.1.0"
+
+[[package]]
+name = "communities-infrastructure"
+version = "0.1.0"
+dependencies = [
+ "communities-application",
+ "communities-domain",
  "shared",
 ]
 
