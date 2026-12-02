@@ -1,9 +1,5 @@
 use super::{
-    PasswordRejection, RegisterAccountCommand, RegisterAccountError, RegisterAccountField,
-    RegisterAccountResource, RegisterAccountResponse,
-};
-use crate::{
-    application::{
+    super::super::{
         errors::{conflict::Conflict, validation::Validation},
         ports::{
             inbound::register_account_use_case::RegisterAccountUseCase,
@@ -14,12 +10,14 @@ use crate::{
             },
         },
     },
-    domain::{
-        errors::{
-            AccountCreationError, EmailError, UsernameError, password_policy::PasswordPolicyError,
-        },
-        model::account::{Account, account_factory::AccountFactory, account_id::AccountId},
+    PasswordRejection, RegisterAccountCommand, RegisterAccountError, RegisterAccountField,
+    RegisterAccountResource, RegisterAccountResponse,
+};
+use crate::domain::{
+    errors::{
+        AccountCreationError, EmailError, UsernameError, password_policy::PasswordPolicyError,
     },
+    model::account::{Account, account_factory::AccountFactory, account_id::AccountId},
 };
 use shared::{BoxFuture, Failure, IdGenerator};
 use std::sync::Arc;
@@ -122,17 +120,17 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{
-        application::testing::{
+    use super::{
+        super::super::super::testing::{
             AccountOperation, FakeAccountAdapter, FixedIdGeneratorAdapter,
             FixedPasswordHashingAdapter, FixedVerificationCodeAdapter, PasswordHashingOperation,
             block_on,
         },
-        domain::model::account::{
-            account_status::AccountStatus, code_validation::CodeValidation,
-            hashed_password::HashedPassword,
-        },
+        *,
+    };
+    use crate::domain::model::account::{
+        account_status::AccountStatus, code_validation::CodeValidation,
+        hashed_password::HashedPassword,
     };
 
     type Outcome = Result<RegisterAccountResponse, Failure<RegisterAccountError>>;

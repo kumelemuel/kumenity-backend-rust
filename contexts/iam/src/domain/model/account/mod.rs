@@ -8,14 +8,12 @@ pub mod hashed_password;
 pub mod testing;
 pub mod username;
 
-use crate::domain::{
-    errors::{CannotAuthenticate, InvalidVerification},
-    model::account::{
-        account_factory::AccountDraft, account_id::AccountId, account_status::AccountStatus,
-        code_validation::CodeValidation, email::Email, hashed_password::HashedPassword,
-        username::Username,
-    },
+use self::{
+    account_factory::AccountDraft, account_id::AccountId, account_status::AccountStatus,
+    code_validation::CodeValidation, email::Email, hashed_password::HashedPassword,
+    username::Username,
 };
+use super::super::errors::{CannotAuthenticate, InvalidVerification};
 use shared::{AggregateRoot, Entity};
 
 #[derive(Debug, Clone)]
@@ -126,8 +124,7 @@ impl Account {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::domain::model::account::account_factory::AccountFactory;
+    use super::{account_factory::AccountFactory, *};
     #[test]
     fn create_uses_the_given_id_and_code() {
         let draft = AccountFactory::draft(

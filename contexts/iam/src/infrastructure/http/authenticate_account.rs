@@ -1,14 +1,12 @@
-use super::api_error_http_response::ApiErrorHttpResponse;
-use crate::{
-    application::{
-        commands::authenticate_account::{AuthenticateAccountCommand, AuthenticateAccountError},
-        errors::{cannot_authenticate::CannotAuthenticate, login_failed::LoginFailed},
-        ports::inbound::authenticate_account_use_case::AuthenticateAccountUseCase,
-    },
-    infrastructure::http::{
-        codes, requests::sign_in::AuthenticateAccountHttpRequest,
-        responses::signed_in::AuthenticateAccountHttpResponse, unexpected::unexpected,
-    },
+use super::{
+    api_error_http_response::ApiErrorHttpResponse, codes,
+    requests::sign_in::AuthenticateAccountHttpRequest,
+    responses::signed_in::AuthenticateAccountHttpResponse, unexpected::unexpected,
+};
+use crate::application::{
+    commands::authenticate_account::{AuthenticateAccountCommand, AuthenticateAccountError},
+    errors::{cannot_authenticate::CannotAuthenticate, login_failed::LoginFailed},
+    ports::inbound::authenticate_account_use_case::AuthenticateAccountUseCase,
 };
 use axum::{
     Json,
@@ -70,12 +68,12 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{
-        application::{
-            commands::authenticate_account::AuthenticateAccountResponse, testing::block_on,
-        },
-        infrastructure::http::testing::{D7_BODY, body_of},
+    use super::{
+        super::testing::{D7_BODY, body_of},
+        *,
+    };
+    use crate::application::{
+        commands::authenticate_account::AuthenticateAccountResponse, testing::block_on,
     };
     use shared::{BoxFuture, Fault};
     use std::future::ready;

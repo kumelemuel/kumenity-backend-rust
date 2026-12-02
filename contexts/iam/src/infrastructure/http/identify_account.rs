@@ -1,15 +1,13 @@
-use super::api_error_http_response::ApiErrorHttpResponse;
-use crate::{
-    application::{
-        errors::not_found::NotFound,
-        ports::inbound::identify_account_use_case::IdentifyAccountUseCase,
-        queries::identify_account::{
-            IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResource,
-        },
-    },
-    infrastructure::http::{
-        codes, requests::identify::IdentifyAccountHttpRequest,
-        responses::identified::IdentifyAccountHttpResponse, unexpected::unexpected,
+use super::{
+    api_error_http_response::ApiErrorHttpResponse, codes,
+    requests::identify::IdentifyAccountHttpRequest,
+    responses::identified::IdentifyAccountHttpResponse, unexpected::unexpected,
+};
+use crate::application::{
+    errors::not_found::NotFound,
+    ports::inbound::identify_account_use_case::IdentifyAccountUseCase,
+    queries::identify_account::{
+        IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResource,
     },
 };
 use axum::{
@@ -62,10 +60,12 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{
-        application::{queries::identify_account::IdentifyAccountResponse, testing::block_on},
-        infrastructure::http::testing::{D7_BODY, body_of},
+    use super::{
+        super::testing::{D7_BODY, body_of},
+        *,
+    };
+    use crate::application::{
+        queries::identify_account::IdentifyAccountResponse, testing::block_on,
     };
     use shared::{BoxFuture, Fault};
     use std::future::ready;

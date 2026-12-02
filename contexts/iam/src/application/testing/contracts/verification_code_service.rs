@@ -10,7 +10,7 @@
 //! `docs/harness-adoption.md`): los casos son `async fn` y la macro recibe
 //! `run`. Desde R23 el puerto devuelve `BoxFuture` y lo esperan con `.await`.
 
-use crate::application::ports::outbound::verification_code_service::VerificationCodeService;
+use super::super::super::ports::outbound::verification_code_service::VerificationCodeService;
 
 /// Un adaptador sano responde un código. Que tenga seis dígitos lo asegura
 /// el tipo: `generate` responde un `CodeValidation`, que no admite otro rango.
@@ -34,7 +34,7 @@ macro_rules! verification_code_service_contract {
         mod verification_code_service_contract {
             #[allow(unused_imports)]
             use super::*;
-            use $crate::application::testing::contracts::verification_code_service as contract;
+            use $crate::testing::contracts::verification_code_service as contract;
 
             #[test]
             fn healthy_adapter_answers_a_code() {

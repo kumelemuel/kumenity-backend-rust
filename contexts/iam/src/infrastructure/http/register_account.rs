@@ -1,17 +1,15 @@
-use super::api_error_http_response::ApiErrorHttpResponse;
-use crate::{
-    application::{
-        commands::register_account::{
-            PasswordRejection, RegisterAccountCommand, RegisterAccountError, RegisterAccountField,
-            RegisterAccountResource,
-        },
-        errors::{conflict::Conflict, validation::Validation},
-        ports::inbound::register_account_use_case::RegisterAccountUseCase,
+use super::{
+    api_error_http_response::ApiErrorHttpResponse, codes,
+    requests::sign_up::RegisterAccountHttpRequest,
+    responses::signed_up::RegisterAccountHttpResponse, unexpected::unexpected,
+};
+use crate::application::{
+    commands::register_account::{
+        PasswordRejection, RegisterAccountCommand, RegisterAccountError, RegisterAccountField,
+        RegisterAccountResource,
     },
-    infrastructure::http::{
-        codes, requests::sign_up::RegisterAccountHttpRequest,
-        responses::signed_up::RegisterAccountHttpResponse, unexpected::unexpected,
-    },
+    errors::{conflict::Conflict, validation::Validation},
+    ports::inbound::register_account_use_case::RegisterAccountUseCase,
 };
 use axum::{
     Json,
@@ -88,10 +86,12 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{
-        application::{commands::register_account::RegisterAccountResponse, testing::block_on},
-        infrastructure::http::testing::{D7_BODY, body_of},
+    use super::{
+        super::testing::{D7_BODY, body_of},
+        *,
+    };
+    use crate::application::{
+        commands::register_account::RegisterAccountResponse, testing::block_on,
     };
     use shared::{BoxFuture, Fault};
     use std::future::ready;

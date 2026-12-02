@@ -1,6 +1,5 @@
-use super::{AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountResponse};
-use crate::{
-    application::{
+use super::{
+    super::super::{
         errors::{cannot_authenticate::CannotAuthenticate, login_failed::LoginFailed},
         ports::{
             inbound::authenticate_account_use_case::AuthenticateAccountUseCase,
@@ -10,10 +9,11 @@ use crate::{
             },
         },
     },
-    domain::{
-        errors::{CannotAuthenticate as AccountCannotAuthenticate, UsernameError},
-        model::account::{hashed_password::HashedPassword, username::Username},
-    },
+    AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountResponse,
+};
+use crate::domain::{
+    errors::{CannotAuthenticate as AccountCannotAuthenticate, UsernameError},
+    model::account::{hashed_password::HashedPassword, username::Username},
 };
 use shared::{BoxFuture, Failure};
 use std::sync::Arc;
@@ -98,9 +98,8 @@ impl AuthenticateAccountUseCase for AuthenticateAccountHandler {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{
-        application::{
+    use super::{
+        super::super::super::{
             ports::outbound::{
                 access_token_service::AccessTokenService,
                 dtos::access_token_payloads::AccessTokenVerdict,
@@ -112,11 +111,12 @@ mod tests {
                 block_on,
             },
         },
-        domain::model::account::{
-            Account, account_factory::AccountFactory, account_id::AccountId,
-            account_status::AccountStatus, email::Email, hashed_password::HashedPassword,
-            username::Username,
-        },
+        *,
+    };
+    use crate::domain::model::account::{
+        Account, account_factory::AccountFactory, account_id::AccountId,
+        account_status::AccountStatus, email::Email, hashed_password::HashedPassword,
+        username::Username,
     };
     const PASSWORD: &str = "dummy-password";
 

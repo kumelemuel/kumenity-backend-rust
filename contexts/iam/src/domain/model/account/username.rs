@@ -1,4 +1,4 @@
-use crate::domain::errors::username::UsernameError;
+use super::super::super::errors::username::UsernameError;
 use shared::ValueObject;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

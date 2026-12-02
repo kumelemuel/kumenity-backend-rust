@@ -1,18 +1,16 @@
 use super::{
-    IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResource, IdentifyAccountResponse,
-};
-use crate::{
-    application::{
+    super::super::{
         errors::not_found::NotFound,
         ports::{
             inbound::identify_account_use_case::IdentifyAccountUseCase,
             outbound::account_repository::AccountRepository,
         },
     },
-    domain::{
-        errors::{EmailError, UsernameError},
-        model::account::{email::Email, username::Username},
-    },
+    IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResource, IdentifyAccountResponse,
+};
+use crate::domain::{
+    errors::{EmailError, UsernameError},
+    model::account::{email::Email, username::Username},
 };
 use shared::{BoxFuture, Failure};
 use std::sync::Arc;
@@ -72,11 +70,11 @@ impl IdentifyAccountUseCase for IdentifyAccountHandler {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{
-        application::testing::{AccountOperation, FakeAccountAdapter, block_on},
-        domain::model::account::account_factory::AccountFactory,
+    use super::{
+        super::super::super::testing::{AccountOperation, FakeAccountAdapter, block_on},
+        *,
     };
+    use crate::domain::model::account::account_factory::AccountFactory;
 
     type Outcome = Result<IdentifyAccountResponse, Failure<IdentifyAccountError>>;
 

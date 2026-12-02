@@ -1,4 +1,4 @@
-use crate::application::queries::verify_access_token::{
+use super::super::super::queries::verify_access_token::{
     VerifyAccessTokenError, VerifyAccessTokenQuery, VerifyAccessTokenResponse,
 };
 use shared::{BoxFuture, Failure};

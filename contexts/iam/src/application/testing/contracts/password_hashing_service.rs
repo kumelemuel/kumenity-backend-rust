@@ -9,10 +9,8 @@
 //! Los casos y los helpers son `async fn` y la macro recibe `run` (D12, R16b);
 //! desde R23 el puerto devuelve `BoxFuture` y lo esperan con `.await`.
 
-use crate::{
-    application::ports::outbound::password_hashing_service::PasswordHashingService,
-    domain::model::account::hashed_password::HashedPassword,
-};
+use super::super::super::ports::outbound::password_hashing_service::PasswordHashingService;
+use crate::domain::model::account::hashed_password::HashedPassword;
 
 const PASSWORD: &str = "correct horse battery staple";
 const ANOTHER: &str = "correct horse battery stapler";
@@ -103,7 +101,7 @@ macro_rules! password_hashing_service_contract {
         mod password_hashing_service_contract {
             #[allow(unused_imports)]
             use super::*;
-            use $crate::application::testing::contracts::password_hashing_service as contract;
+            use $crate::testing::contracts::password_hashing_service as contract;
 
             #[test]
             fn verify_accepts_the_hashed_password_and_rejects_another() {

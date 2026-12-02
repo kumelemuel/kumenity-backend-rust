@@ -1,4 +1,4 @@
-use crate::application::queries::identify_account::{
+use super::super::super::queries::identify_account::{
     IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResponse,
 };
 use shared::{BoxFuture, Failure};

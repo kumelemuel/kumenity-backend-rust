@@ -1,4 +1,4 @@
-use crate::application::ports::outbound::dtos::access_token_payloads::AccessTokenVerdict;
+use super::dtos::access_token_payloads::AccessTokenVerdict;
 use shared::{BoxFuture, Fault};
 
 /// Issues access tokens for an account and verifies them (HEX-5). `Service`

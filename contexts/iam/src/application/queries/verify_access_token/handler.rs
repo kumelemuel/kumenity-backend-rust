@@ -1,13 +1,15 @@
-use super::{VerifyAccessTokenError, VerifyAccessTokenQuery, VerifyAccessTokenResponse};
-use crate::application::{
-    errors::unauthenticated::Unauthenticated,
-    ports::{
-        inbound::verify_access_token_use_case::VerifyAccessTokenUseCase,
-        outbound::{
-            access_token_service::AccessTokenService,
-            dtos::access_token_payloads::AccessTokenVerdict,
+use super::{
+    super::super::{
+        errors::unauthenticated::Unauthenticated,
+        ports::{
+            inbound::verify_access_token_use_case::VerifyAccessTokenUseCase,
+            outbound::{
+                access_token_service::AccessTokenService,
+                dtos::access_token_payloads::AccessTokenVerdict,
+            },
         },
     },
+    VerifyAccessTokenError, VerifyAccessTokenQuery, VerifyAccessTokenResponse,
 };
 use shared::{BoxFuture, Failure};
 use std::sync::Arc;
@@ -47,8 +49,10 @@ impl VerifyAccessTokenUseCase for VerifyAccessTokenHandler {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::application::testing::{AccessTokenOperation, FakeAccessTokenAdapter, block_on};
+    use super::{
+        super::super::super::testing::{AccessTokenOperation, FakeAccessTokenAdapter, block_on},
+        *,
+    };
 
     const ACCOUNT_ID: &str = "6f1c1b2e-3d4a-4b5c-8d9e-0f1a2b3c4d5e";
 

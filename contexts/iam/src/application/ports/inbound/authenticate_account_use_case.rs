@@ -1,4 +1,4 @@
-use crate::application::commands::authenticate_account::{
+use super::super::super::commands::authenticate_account::{
     AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountResponse,
 };
 use shared::{BoxFuture, Failure};

@@ -102,7 +102,7 @@ fn is_about_the_token(kind: &ErrorKind) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::testing::block_on;
+    use crate::{access_token_service_contract, application::testing::block_on};
     use jsonwebtoken::get_current_timestamp;
 
     const SECRET: &str = "test-secret";
@@ -141,7 +141,7 @@ mod tests {
         assert!(result.is_err(), "{result:?}");
     }
 
-    crate::access_token_service_contract! {
+    access_token_service_contract! {
         new_service: JwtAccessTokenAdapter::new(SECRET.into(), 3600),
         expired_token: expired_token,
         another_issuer: JwtAccessTokenAdapter::new("another-secret".into(), 3600),

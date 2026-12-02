@@ -1,4 +1,4 @@
-use crate::domain::errors::CodeValidationError;
+use super::super::super::errors::CodeValidationError;
 use shared::ValueObject;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

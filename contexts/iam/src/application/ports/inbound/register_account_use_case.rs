@@ -1,4 +1,4 @@
-use crate::application::commands::register_account::{
+use super::super::super::commands::register_account::{
     RegisterAccountCommand, RegisterAccountError, RegisterAccountResponse,
 };
 use shared::{BoxFuture, Failure};

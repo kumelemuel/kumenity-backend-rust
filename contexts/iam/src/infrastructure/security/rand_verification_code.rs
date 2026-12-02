@@ -23,9 +23,9 @@ impl VerificationCodeService for RandVerificationCodeAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::testing::block_on;
+    use crate::{application::testing::block_on, verification_code_service_contract};
 
-    crate::verification_code_service_contract! {
+    verification_code_service_contract! {
         new_service: RandVerificationCodeAdapter,
         run: block_on,
     }

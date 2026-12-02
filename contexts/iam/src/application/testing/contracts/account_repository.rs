@@ -7,13 +7,10 @@
 //! Los casos y los helpers son `async fn` y la macro recibe `run` (D12, R16b);
 //! desde R23 el puerto devuelve `BoxFuture` y lo esperan con `.await`.
 
-use crate::{
-    application::ports::outbound::account_repository::AccountRepository,
-    domain::model::account::{
-        Account, account_id::AccountId, account_status::AccountStatus,
-        code_validation::CodeValidation, email::Email, hashed_password::HashedPassword,
-        username::Username,
-    },
+use super::super::super::ports::outbound::account_repository::AccountRepository;
+use crate::domain::model::account::{
+    Account, account_id::AccountId, account_status::AccountStatus, code_validation::CodeValidation,
+    email::Email, hashed_password::HashedPassword, username::Username,
 };
 
 const HASH: &str =
@@ -220,7 +217,7 @@ macro_rules! account_repository_contract {
         mod account_repository_contract {
             #[allow(unused_imports)]
             use super::*;
-            use $crate::application::testing::contracts::account_repository as contract;
+            use $crate::testing::contracts::account_repository as contract;
 
             #[test]
             fn finds_by_email_what_was_saved() {

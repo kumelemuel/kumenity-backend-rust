@@ -86,9 +86,9 @@ fn fault(context: &str, error: password_hash::Error) -> Fault {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::testing::block_on;
+    use crate::{application::testing::block_on, password_hashing_service_contract};
 
-    crate::password_hashing_service_contract! {
+    password_hashing_service_contract! {
         new_service: Argon2PasswordHashingAdapter::new(),
         run: block_on,
     }

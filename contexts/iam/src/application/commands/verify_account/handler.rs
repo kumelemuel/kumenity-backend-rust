@@ -1,9 +1,5 @@
 use super::{
-    VerifyAccountCommand, VerifyAccountError, VerifyAccountField, VerifyAccountResource,
-    VerifyAccountResponse,
-};
-use crate::{
-    application::{
+    super::super::{
         errors::{
             invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
         },
@@ -12,12 +8,12 @@ use crate::{
             outbound::account_repository::AccountRepository,
         },
     },
-    domain::{
-        errors::{
-            CodeValidationError, EmailError, InvalidVerification as AccountInvalidVerification,
-        },
-        model::account::{code_validation::CodeValidation, email::Email},
-    },
+    VerifyAccountCommand, VerifyAccountError, VerifyAccountField, VerifyAccountResource,
+    VerifyAccountResponse,
+};
+use crate::domain::{
+    errors::{CodeValidationError, EmailError, InvalidVerification as AccountInvalidVerification},
+    model::account::{code_validation::CodeValidation, email::Email},
 };
 use shared::{BoxFuture, Failure};
 use std::sync::Arc;
@@ -85,11 +81,11 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{
-        application::testing::{AccountOperation, FakeAccountAdapter, block_on},
-        domain::model::account::account_factory::AccountFactory,
+    use super::{
+        super::super::super::testing::{AccountOperation, FakeAccountAdapter, block_on},
+        *,
     };
+    use crate::domain::model::account::account_factory::AccountFactory;
 
     type Outcome = Result<VerifyAccountResponse, Failure<VerifyAccountError>>;
 

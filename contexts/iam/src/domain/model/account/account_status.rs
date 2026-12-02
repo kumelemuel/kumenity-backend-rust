@@ -1,4 +1,4 @@
-use crate::domain::model::account::code_validation::CodeValidation;
+use super::code_validation::CodeValidation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountStatus {

@@ -1,7 +1,7 @@
-use crate::domain::{
-    errors::AccountCreationError,
-    model::account::{email::Email, username::Username},
-    services::password_policy::PasswordPolicy,
+use super::{
+    super::super::{errors::AccountCreationError, services::password_policy::PasswordPolicy},
+    email::Email,
+    username::Username,
 };
 
 /// What a registration asks for, already checked against the rules of the
@@ -47,8 +47,12 @@ impl AccountFactory {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::domain::errors::{EmailError, UsernameError, password_policy::PasswordPolicyError};
+    use super::{
+        super::super::super::errors::{
+            EmailError, UsernameError, password_policy::PasswordPolicyError,
+        },
+        *,
+    };
 
     fn draft(
         username: &str,

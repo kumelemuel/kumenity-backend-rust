@@ -1,18 +1,16 @@
-use super::api_error_http_response::ApiErrorHttpResponse;
-use crate::{
-    application::{
-        commands::verify_account::{
-            VerifyAccountCommand, VerifyAccountError, VerifyAccountField, VerifyAccountResource,
-            VerifyAccountResponse,
-        },
-        errors::{
-            invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
-        },
-        ports::inbound::verify_account_use_case::VerifyAccountUseCase,
+use super::{
+    api_error_http_response::ApiErrorHttpResponse, codes,
+    requests::verify::VerifyAccountHttpRequest, unexpected::unexpected,
+};
+use crate::application::{
+    commands::verify_account::{
+        VerifyAccountCommand, VerifyAccountError, VerifyAccountField, VerifyAccountResource,
+        VerifyAccountResponse,
     },
-    infrastructure::http::{
-        codes, requests::verify::VerifyAccountHttpRequest, unexpected::unexpected,
+    errors::{
+        invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
     },
+    ports::inbound::verify_account_use_case::VerifyAccountUseCase,
 };
 use axum::{
     Json,
@@ -82,11 +80,11 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{
-        application::testing::block_on,
-        infrastructure::http::testing::{D7_BODY, body_of},
+    use super::{
+        super::testing::{D7_BODY, body_of},
+        *,
     };
+    use crate::application::testing::block_on;
     use shared::{BoxFuture, Fault};
     use std::future::ready;
 

@@ -1,4 +1,4 @@
-use crate::domain::errors::EmailError;
+use super::super::super::errors::EmailError;
 use shared::ValueObject;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

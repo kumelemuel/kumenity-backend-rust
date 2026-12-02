@@ -6,16 +6,14 @@
 //! fijo, `Spy` si registran llamadas. Disponibles para los tests de este crate
 //! y, con la feature `testing`, para los de otros crates.
 
-use crate::{
-    application::ports::outbound::{
-        access_token_service::AccessTokenService, account_repository::AccountRepository,
-        dtos::access_token_payloads::AccessTokenVerdict,
-        password_hashing_service::PasswordHashingService,
-        verification_code_service::VerificationCodeService,
-    },
-    domain::model::account::{
-        Account, code_validation::CodeValidation, hashed_password::HashedPassword,
-    },
+use super::ports::outbound::{
+    access_token_service::AccessTokenService, account_repository::AccountRepository,
+    dtos::access_token_payloads::AccessTokenVerdict,
+    password_hashing_service::PasswordHashingService,
+    verification_code_service::VerificationCodeService,
+};
+use crate::domain::model::account::{
+    Account, code_validation::CodeValidation, hashed_password::HashedPassword,
 };
 use shared::{BoxFuture, Fault, IdGenerator};
 use std::{

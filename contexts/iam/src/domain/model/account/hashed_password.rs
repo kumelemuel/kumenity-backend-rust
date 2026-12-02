@@ -1,4 +1,4 @@
-use crate::domain::errors::hashed_password::HashedPasswordError;
+use super::super::super::errors::hashed_password::HashedPasswordError;
 use shared::ValueObject;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

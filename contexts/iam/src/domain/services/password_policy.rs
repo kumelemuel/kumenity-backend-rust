@@ -1,4 +1,4 @@
-use crate::domain::errors::password_policy::PasswordPolicyError;
+use super::super::errors::password_policy::PasswordPolicyError;
 
 pub struct PasswordPolicy;
 

@@ -2,7 +2,7 @@
 //! `application::testing`. Disponibles para los tests de este crate y, con la
 //! feature `testing`, para los de otros crates.
 
-use crate::domain::model::account::{
+use super::{
     Account, account_factory::AccountFactory, account_id::AccountId, account_status::AccountStatus,
     code_validation::CodeValidation, email::Email, hashed_password::HashedPassword,
     username::Username,

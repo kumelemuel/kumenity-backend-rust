@@ -14,7 +14,7 @@
 //! Los casos y los helpers son `async fn` y la macro recibe `run` (D12, R16b);
 //! desde R23 el puerto devuelve `BoxFuture` y lo esperan con `.await`.
 
-use crate::application::ports::outbound::{
+use super::super::super::ports::outbound::{
     access_token_service::AccessTokenService, dtos::access_token_payloads::AccessTokenVerdict,
 };
 
@@ -142,7 +142,7 @@ macro_rules! access_token_service_contract {
         mod access_token_service_contract {
             #[allow(unused_imports)]
             use super::*;
-            use $crate::application::testing::contracts::access_token_service as contract;
+            use $crate::testing::contracts::access_token_service as contract;
 
             #[test]
             fn issued_token_is_valid_for_its_account() {

@@ -1,4 +1,4 @@
-use crate::application::commands::verify_account::{
+use super::super::super::commands::verify_account::{
     VerifyAccountCommand, VerifyAccountError, VerifyAccountResponse,
 };
 use shared::{BoxFuture, Failure};

@@ -1,13 +1,9 @@
-use crate::{
-    application::ports::inbound::{
-        authenticate_account_use_case::AuthenticateAccountUseCase,
-        identify_account_use_case::IdentifyAccountUseCase,
-        register_account_use_case::RegisterAccountUseCase,
-        verify_account_use_case::VerifyAccountUseCase,
-    },
-    infrastructure::http::{
-        authenticate_account, identify_account, register_account, verify_account,
-    },
+use super::{authenticate_account, identify_account, register_account, verify_account};
+use crate::application::ports::inbound::{
+    authenticate_account_use_case::AuthenticateAccountUseCase,
+    identify_account_use_case::IdentifyAccountUseCase,
+    register_account_use_case::RegisterAccountUseCase,
+    verify_account_use_case::VerifyAccountUseCase,
 };
 use axum::{Router, routing::post};
 use std::sync::Arc;
