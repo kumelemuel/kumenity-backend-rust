@@ -3,24 +3,24 @@ use serde::Deserialize;
 use std::fmt;
 
 #[derive(Deserialize)]
-pub struct VerifyRequest {
+pub struct VerifyAccountHttpRequest {
     pub email: String,
     pub validation_code: u32,
 }
 
 /// By hand, so a future `{:?}` (a log, a `TraceLayer` with the body) never
 /// prints the code that verifies the account (ERR-4.14).
-impl fmt::Debug for VerifyRequest {
+impl fmt::Debug for VerifyAccountHttpRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("VerifyRequest")
+        f.debug_struct("VerifyAccountHttpRequest")
             .field("email", &self.email)
             .field("validation_code", &"<redacted>")
             .finish()
     }
 }
 
-impl From<VerifyRequest> for VerifyAccountCommand {
-    fn from(req: VerifyRequest) -> Self {
+impl From<VerifyAccountHttpRequest> for VerifyAccountCommand {
+    fn from(req: VerifyAccountHttpRequest) -> Self {
         VerifyAccountCommand {
             email: req.email,
             code: req.validation_code,
@@ -34,7 +34,7 @@ mod tests {
 
     #[test]
     fn debug_does_not_reveal_the_validation_code() {
-        let request = VerifyRequest {
+        let request = VerifyAccountHttpRequest {
             email: "ana@example.com".to_string(),
             validation_code: 481_516,
         };

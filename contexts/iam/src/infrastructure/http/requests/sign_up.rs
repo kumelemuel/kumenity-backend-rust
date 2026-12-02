@@ -3,7 +3,7 @@ use serde::Deserialize;
 use std::fmt;
 
 #[derive(Deserialize)]
-pub struct SignUpRequest {
+pub struct RegisterAccountHttpRequest {
     pub username: String,
     pub email: String,
     pub password: String,
@@ -11,9 +11,9 @@ pub struct SignUpRequest {
 
 /// By hand, so a future `{:?}` (a log, a `TraceLayer` with the body) never
 /// prints the password (ERR-4.10).
-impl fmt::Debug for SignUpRequest {
+impl fmt::Debug for RegisterAccountHttpRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SignUpRequest")
+        f.debug_struct("RegisterAccountHttpRequest")
             .field("username", &self.username)
             .field("email", &self.email)
             .field("password", &"<redacted>")
@@ -21,8 +21,8 @@ impl fmt::Debug for SignUpRequest {
     }
 }
 
-impl From<SignUpRequest> for RegisterAccountCommand {
-    fn from(req: SignUpRequest) -> Self {
+impl From<RegisterAccountHttpRequest> for RegisterAccountCommand {
+    fn from(req: RegisterAccountHttpRequest) -> Self {
         RegisterAccountCommand {
             username: req.username,
             email: req.email,
@@ -37,7 +37,7 @@ mod tests {
 
     #[test]
     fn debug_does_not_reveal_the_password() {
-        let request = SignUpRequest {
+        let request = RegisterAccountHttpRequest {
             username: "ana".to_string(),
             email: "ana@example.com".to_string(),
             password: "s3cret-password".to_string(),

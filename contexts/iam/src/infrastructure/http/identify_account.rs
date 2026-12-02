@@ -8,8 +8,8 @@ use crate::{
         },
     },
     infrastructure::http::{
-        codes, requests::identify::IdentifyRequest, responses::identified::IdentifiedResponse,
-        unexpected::unexpected,
+        codes, requests::identify::IdentifyAccountHttpRequest,
+        responses::identified::IdentifyAccountHttpResponse, unexpected::unexpected,
     },
 };
 use axum::{
@@ -24,11 +24,15 @@ use std::sync::Arc;
 /// `POST /auth/identify`.
 pub async fn identify(
     State(use_case): State<Arc<dyn IdentifyAccountUseCase>>,
-    Json(request): Json<IdentifyRequest>,
+    Json(request): Json<IdentifyAccountHttpRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
     match use_case.execute(IdentifyAccountQuery::from(request)).await {
-        Ok(found) => (StatusCode::OK, Json(IdentifiedResponse::from(found))).into_response(),
+        Ok(found) => (
+            StatusCode::OK,
+            Json(IdentifyAccountHttpResponse::from(found)),
+        )
+            .into_response(),
         Err(Failure::Expected(error)) => match error {
             IdentifyAccountError::NotFound(leaf) => not_found(leaf),
         },
@@ -80,7 +84,7 @@ mod tests {
     fn respond(outcome: fn() -> Outcome) -> Response {
         let use_case: Arc<dyn IdentifyAccountUseCase> =
             Arc::new(StubIdentifyAccountUseCase(outcome));
-        let request = IdentifyRequest {
+        let request = IdentifyAccountHttpRequest {
             identify: "ana".to_string(),
         };
         block_on(identify(State(use_case), Json(request)))

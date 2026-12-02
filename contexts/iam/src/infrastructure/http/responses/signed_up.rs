@@ -2,13 +2,13 @@ use crate::application::commands::register_account::RegisterAccountResponse;
 use serde::Serialize;
 
 #[derive(Serialize)]
-pub struct SignedUpResponse {
+pub struct RegisterAccountHttpResponse {
     pub uuid: String,
     pub username: String,
     pub email: String,
 }
 
-impl From<RegisterAccountResponse> for SignedUpResponse {
+impl From<RegisterAccountResponse> for RegisterAccountHttpResponse {
     fn from(dto: RegisterAccountResponse) -> Self {
         Self {
             uuid: dto.id,

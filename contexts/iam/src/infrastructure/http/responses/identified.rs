@@ -2,12 +2,12 @@ use crate::application::queries::identify_account::IdentifyAccountResponse;
 use serde::Serialize;
 
 #[derive(Serialize)]
-pub struct IdentifiedResponse {
+pub struct IdentifyAccountHttpResponse {
     pub username: String,
     pub status: String,
 }
 
-impl From<IdentifyAccountResponse> for IdentifiedResponse {
+impl From<IdentifyAccountResponse> for IdentifyAccountHttpResponse {
     fn from(dto: IdentifyAccountResponse) -> Self {
         Self {
             username: dto.username,

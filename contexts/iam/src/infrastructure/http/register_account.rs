@@ -9,8 +9,8 @@ use crate::{
         ports::inbound::register_account_use_case::RegisterAccountUseCase,
     },
     infrastructure::http::{
-        codes, requests::sign_up::SignUpRequest, responses::signed_up::SignedUpResponse,
-        unexpected::unexpected,
+        codes, requests::sign_up::RegisterAccountHttpRequest,
+        responses::signed_up::RegisterAccountHttpResponse, unexpected::unexpected,
     },
 };
 use axum::{
@@ -25,14 +25,18 @@ use std::sync::Arc;
 /// `POST /auth/register`.
 pub async fn register(
     State(use_case): State<Arc<dyn RegisterAccountUseCase>>,
-    Json(request): Json<SignUpRequest>,
+    Json(request): Json<RegisterAccountHttpRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
     match use_case
         .execute(RegisterAccountCommand::from(request))
         .await
     {
-        Ok(result) => (StatusCode::CREATED, Json(SignedUpResponse::from(result))).into_response(),
+        Ok(result) => (
+            StatusCode::CREATED,
+            Json(RegisterAccountHttpResponse::from(result)),
+        )
+            .into_response(),
         Err(Failure::Expected(error)) => match error {
             RegisterAccountError::Validation(leaf) => validation(leaf),
             RegisterAccountError::Conflict(leaf) => conflict(leaf),
@@ -107,7 +111,7 @@ mod tests {
     fn respond(outcome: fn() -> Failure<RegisterAccountError>) -> Response {
         let use_case: Arc<dyn RegisterAccountUseCase> =
             Arc::new(StubRegisterAccountUseCase(outcome));
-        let request = SignUpRequest {
+        let request = RegisterAccountHttpRequest {
             username: "ana".to_string(),
             email: "ana@example.com".to_string(),
             password: "s3cret-password".to_string(),

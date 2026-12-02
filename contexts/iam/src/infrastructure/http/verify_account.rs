@@ -10,7 +10,9 @@ use crate::{
         },
         ports::inbound::verify_account_use_case::VerifyAccountUseCase,
     },
-    infrastructure::http::{codes, requests::verify::VerifyRequest, unexpected::unexpected},
+    infrastructure::http::{
+        codes, requests::verify::VerifyAccountHttpRequest, unexpected::unexpected,
+    },
 };
 use axum::{
     Json,
@@ -24,7 +26,7 @@ use std::sync::Arc;
 /// `POST /auth/verify`.
 pub async fn verify(
     State(use_case): State<Arc<dyn VerifyAccountUseCase>>,
-    Json(request): Json<VerifyRequest>,
+    Json(request): Json<VerifyAccountHttpRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
     match use_case.execute(VerifyAccountCommand::from(request)).await {
@@ -106,7 +108,7 @@ mod tests {
         outcome: fn() -> Result<VerifyAccountResponse, Failure<VerifyAccountError>>,
     ) -> Response {
         let use_case: Arc<dyn VerifyAccountUseCase> = Arc::new(StubVerifyAccountUseCase(outcome));
-        let request = VerifyRequest {
+        let request = VerifyAccountHttpRequest {
             email: "ana@example.com".to_string(),
             validation_code: 123_456,
         };

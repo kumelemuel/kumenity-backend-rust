@@ -2,12 +2,12 @@ use crate::application::queries::identify_account::IdentifyAccountQuery;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
-pub struct IdentifyRequest {
+pub struct IdentifyAccountHttpRequest {
     pub identify: String,
 }
 
-impl From<IdentifyRequest> for IdentifyAccountQuery {
-    fn from(req: IdentifyRequest) -> Self {
+impl From<IdentifyAccountHttpRequest> for IdentifyAccountQuery {
+    fn from(req: IdentifyAccountHttpRequest) -> Self {
         IdentifyAccountQuery {
             identify: req.identify,
         }

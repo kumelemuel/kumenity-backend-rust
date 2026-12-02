@@ -2,11 +2,11 @@ use crate::application::commands::authenticate_account::AuthenticateAccountRespo
 use serde::Serialize;
 
 #[derive(Serialize)]
-pub struct SignedInResponse {
+pub struct AuthenticateAccountHttpResponse {
     pub token: String,
 }
 
-impl From<AuthenticateAccountResponse> for SignedInResponse {
+impl From<AuthenticateAccountResponse> for AuthenticateAccountHttpResponse {
     fn from(dto: AuthenticateAccountResponse) -> Self {
         Self { token: dto.token }
     }

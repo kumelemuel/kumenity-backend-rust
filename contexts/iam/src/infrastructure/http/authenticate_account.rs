@@ -6,8 +6,8 @@ use crate::{
         ports::inbound::authenticate_account_use_case::AuthenticateAccountUseCase,
     },
     infrastructure::http::{
-        codes, requests::sign_in::SignInRequest, responses::signed_in::SignedInResponse,
-        unexpected::unexpected,
+        codes, requests::sign_in::AuthenticateAccountHttpRequest,
+        responses::signed_in::AuthenticateAccountHttpResponse, unexpected::unexpected,
     },
 };
 use axum::{
@@ -22,14 +22,18 @@ use std::sync::Arc;
 /// `POST /auth/authenticate`.
 pub async fn authenticate(
     State(use_case): State<Arc<dyn AuthenticateAccountUseCase>>,
-    Json(request): Json<SignInRequest>,
+    Json(request): Json<AuthenticateAccountHttpRequest>,
 ) -> Response {
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
     match use_case
         .execute(AuthenticateAccountCommand::from(request))
         .await
     {
-        Ok(response) => (StatusCode::OK, Json(SignedInResponse::from(response))).into_response(),
+        Ok(response) => (
+            StatusCode::OK,
+            Json(AuthenticateAccountHttpResponse::from(response)),
+        )
+            .into_response(),
         Err(Failure::Expected(error)) => match error {
             AuthenticateAccountError::LoginFailed(leaf) => login_failed(leaf),
             AuthenticateAccountError::CannotAuthenticate(leaf) => cannot_authenticate(leaf),
@@ -90,7 +94,7 @@ mod tests {
     fn respond(outcome: fn() -> Outcome) -> Response {
         let use_case: Arc<dyn AuthenticateAccountUseCase> =
             Arc::new(StubAuthenticateAccountUseCase(outcome));
-        let request = SignInRequest {
+        let request = AuthenticateAccountHttpRequest {
             username: "ana".to_string(),
             password: "s3cret-password".to_string(),
         };
