@@ -27,8 +27,7 @@ const RESERVED_SUFFIXES: &[&str] = &["Command", "Query", "Response", "Result"];
 const CONTRACT_SUFFIXES: &[&str] = &["Command", "Query", "Response", "Error"];
 
 /// `true` si `file` (relativo a la raíz, como lo da `scan`) está bajo alguno de
-/// `dirs`. Compara rutas resueltas por capa, no texto: en legacy,
-/// `src/workflows` es `src/application/workflows`.
+/// `dirs`. Compara rutas resueltas por capa, no texto.
 fn under(file: &str, dirs: &[PathBuf]) -> bool {
     let absolute = common::root().join(file);
     dirs.iter().any(|d| absolute.starts_with(d))
@@ -38,7 +37,7 @@ fn dirs_of(layer: Layer, sub: &str) -> Vec<PathBuf> {
     crates()
         .into_iter()
         .filter(|c| c.layer == layer)
-        .filter_map(|c| c.path(sub))
+        .map(|c| c.path(sub))
         .filter(|d| d.exists())
         .collect()
 }
@@ -587,26 +586,6 @@ fn hex_4_a_unit_response_is_one_violation() {
     }
 }
 
-/// En legacy, `commands/` es `src/application/commands`.
-#[test]
-fn hex_4_use_case_signatures_are_checked_in_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
-
-    let (violations, use_cases) = signature_violations(&common::crates_at(&fixture));
-
-    assert_eq!(use_cases, 1, "{violations:#?}");
-    let found = |needle: &str| violations.iter().any(|v| v.contains(needle));
-    assert!(found("recibe 0 argumentos"), "{violations:#?}");
-    // El tipo existe, bajo src/application/commands/register/: el mensaje dice
-    // dónde está y dónde se espera.
-    assert!(
-        found(
-            "`RegisterAccountResponse` está en commands/register/: se espera en commands/register_account/"
-        ),
-        "{violations:#?}"
-    );
-}
-
 #[test]
 fn hex_4_snake_case_groups_acronyms() {
     assert_eq!(snake_case("CreateCommunity"), "create_community");
@@ -619,9 +598,7 @@ fn hex_4_snake_case_groups_acronyms() {
 fn case_types(app: &Crate) -> std::collections::BTreeMap<String, String> {
     let mut found = std::collections::BTreeMap::new();
     for kind in ["commands", "queries"] {
-        let Some(root) = app.path(&format!("src/{kind}")) else {
-            continue;
-        };
+        let root = app.path(&format!("src/{kind}"));
         let Ok(entries) = std::fs::read_dir(&root) else {
             continue;
         };
@@ -642,10 +619,7 @@ fn signature_violations(all: &[Crate]) -> (Vec<String>, usize) {
     let mut violations = Vec::new();
     let mut use_cases = 0;
     for app in all.iter().filter(|c| c.layer == Layer::Application) {
-        let Some(inbound) = app.path("src/ports/inbound") else {
-            continue;
-        };
-        for path in rust_files(&inbound) {
+        for path in rust_files(&app.path("src/ports/inbound")) {
             let syntax = parse(&path);
             let file = relative(&path);
             for item in items_of(&syntax.items) {
@@ -663,8 +637,7 @@ fn signature_violations(all: &[Crate]) -> (Vec<String>, usize) {
                 let snake = snake_case(stem);
                 let dirs: Vec<PathBuf> = ["src/commands", "src/queries"]
                     .iter()
-                    .filter_map(|d| app.path(d))
-                    .map(|d| d.join(&snake))
+                    .map(|d| app.path(d).join(&snake))
                     .collect();
                 let defined: Vec<String> =
                     dirs.iter().flat_map(|d| types_defined_under(d)).collect();
@@ -717,22 +690,18 @@ fn signature_violations(all: &[Crate]) -> (Vec<String>, usize) {
 
 /// Nombres con los que un archivo de `application` alcanza el crate de dominio.
 struct DomainNames {
-    /// Ruta raíz del dominio: `["communities_domain"]`, o `["crate", "domain"]`
-    /// en un contexto legacy.
+    /// Ruta raíz del dominio: `["communities_domain"]`.
     root: Vec<String>,
     /// El dominio del kernel, también dominio para los contratos:
-    /// `["kernel", "domain"]`, o `["shared", "domain"]` con el kernel legacy.
+    /// `["kernel", "domain"]`.
     kernel_domain: Vec<String>,
     /// Nombres locales importados con `use` desde ese crate (tipos o módulos).
     local: Vec<String>,
     /// `use {ctx}_domain::…::*`: cualquier nombre podría venir del dominio.
     glob: bool,
-    /// legacy: ruta del módulo del archivo (`["application", "commands", …]`),
-    /// para resolver `super::` y `self::` contra `crate::`.
-    module: Option<Vec<String>>,
 }
 
-/// legacy: ruta de módulo de `file` dentro de `src` (sin `mod`, `lib` ni `main`).
+/// Ruta de módulo de `file` dentro de `src` (sin `mod`, `lib` ni `main`).
 fn module_path(src: &Path, file: &Path) -> Vec<String> {
     let relative = file.strip_prefix(src).unwrap_or(file).with_extension("");
     relative
@@ -742,32 +711,29 @@ fn module_path(src: &Path, file: &Path) -> Vec<String> {
         .collect()
 }
 
-impl DomainNames {
-    /// legacy: ruta absoluta (`crate::…`) de una que empieza por `super` o `self`.
-    fn absolute(&self, path: &[String]) -> Vec<String> {
-        let Some(module) = &self.module else {
-            return path.to_vec();
-        };
-        let ups = path.iter().take_while(|s| *s == "super").count();
-        let rest = if ups > 0 {
-            &path[ups..]
-        } else if path.first().is_some_and(|s| s == "self") {
-            &path[1..]
-        } else {
-            return path.to_vec();
-        };
-        let base = &module[..module.len().saturating_sub(ups)];
-        std::iter::once("crate".to_string())
-            .chain(base.iter().cloned())
-            .chain(rest.iter().cloned())
-            .collect()
-    }
+/// Ruta absoluta (`crate::…`) de una que empieza por `super` o `self`, vista
+/// desde `module`; las demás quedan igual.
+fn absolute(module: &[String], path: &[String]) -> Vec<String> {
+    let ups = path.iter().take_while(|s| *s == "super").count();
+    let rest = if ups > 0 {
+        &path[ups..]
+    } else if path.first().is_some_and(|s| s == "self") {
+        &path[1..]
+    } else {
+        return path.to_vec();
+    };
+    let base = &module[..module.len().saturating_sub(ups)];
+    std::iter::once("crate".to_string())
+        .chain(base.iter().cloned())
+        .chain(rest.iter().cloned())
+        .collect()
+}
 
-    fn of(root: &[String], kernel: &str, module: Option<Vec<String>>, file: &syn::File) -> Self {
+impl DomainNames {
+    fn of(root: &[String], file: &syn::File) -> Self {
         let mut names = Self {
             root: root.to_vec(),
-            kernel_domain: vec![kernel.to_string(), "domain".to_string()],
-            module,
+            kernel_domain: vec!["kernel".to_string(), "domain".to_string()],
             local: Vec::new(),
             glob: false,
         };
@@ -804,9 +770,8 @@ impl DomainNames {
 }
 
 fn self_is_domain(names: &DomainNames, path: &[String]) -> bool {
-    let absolute = names.absolute(path);
-    absolute.starts_with(&names.root)
-        || absolute.starts_with(&names.kernel_domain)
+    path.starts_with(&names.root)
+        || path.starts_with(&names.kernel_domain)
         || path
             .first()
             .is_some_and(|first| names.local.contains(first))
@@ -910,21 +875,15 @@ fn items_of(items: &[syn::Item]) -> Vec<&syn::Item> {
 }
 
 fn is_under(file: &Path, krate: &Crate, subdirs: &[&str]) -> bool {
-    subdirs
-        .iter()
-        .any(|sub| krate.path(sub).is_some_and(|p| file.starts_with(p)))
+    subdirs.iter().any(|sub| file.starts_with(krate.path(sub)))
 }
 
 /// Ruta del dominio del mismo contexto, vista desde `application`: el crate
-/// `{ctx}-domain` si lo declara, o `crate::domain` en un contexto legacy.
+/// `{ctx}-domain` si lo declara.
 fn domain_crate_of(application: &Crate, all: &[Crate]) -> Option<Vec<String>> {
     let domain = all
         .iter()
         .find(|c| c.layer == Layer::Domain && c.context == application.context)?;
-    // legacy: el dominio es un módulo del mismo crate.
-    if application.legacy {
-        return Some(vec!["crate".into(), "domain".into()]);
-    }
     application
         .dependencies()
         .contains(&domain.name)
@@ -935,10 +894,6 @@ fn domain_crate_of(application: &Crate, all: &[Crate]) -> Option<Vec<String>> {
 fn contract_violations(all: &[Crate]) -> (Vec<String>, usize) {
     let mut violations = Vec::new();
     let mut contracts = 0;
-    let kernel = all
-        .iter()
-        .find(|c| c.layer == Layer::Kernel)
-        .map_or_else(|| "kernel".into(), |k| k.name.replace('-', "_"));
 
     for app in all.iter().filter(|c| c.layer == Layer::Application) {
         let Some(krate) = domain_crate_of(app, all) else {
@@ -946,8 +901,7 @@ fn contract_violations(all: &[Crate]) -> (Vec<String>, usize) {
         };
         for path in app.files("src") {
             let syntax = parse(&path);
-            let module = app.legacy.then(|| module_path(&app.dir.join("src"), &path));
-            let names = DomainNames::of(&krate, &kernel, module, &syntax);
+            let names = DomainNames::of(&krate, &syntax);
             let file = relative(&path);
             let in_cases = is_under(&path, app, &["src/commands", "src/queries"]);
             let in_inbound = is_under(&path, app, &["src/ports/inbound"]);
@@ -1225,8 +1179,8 @@ fn trait_impls(krate: &Crate) -> Vec<(PathBuf, syn::ItemImpl, bool)> {
     parsed
         .into_iter()
         .flat_map(|(file, found)| {
-            let file_is_test = tests_dir.as_ref().is_some_and(|t| file.starts_with(t))
-                || test_paths.iter().any(|t| file.starts_with(t));
+            let file_is_test =
+                file.starts_with(&tests_dir) || test_paths.iter().any(|t| file.starts_with(t));
             found
                 .into_iter()
                 .map(move |(imp, test)| (file.clone(), imp, test || file_is_test))
@@ -1250,14 +1204,7 @@ fn hex_5_adapters_are_named_by_technology_and_concept() {
     let ports: Vec<String> = all
         .iter()
         .filter(|c| c.layer == Layer::Application)
-        .flat_map(|app| {
-            scan(
-                &app.path("src/ports/outbound")
-                    .into_iter()
-                    .collect::<Vec<_>>(),
-                Some("dtos"),
-            )
-        })
+        .flat_map(|app| scan(&[app.path("src/ports/outbound")], Some("dtos")))
         .flat_map(|(_, items)| items.traits.into_iter().map(|t| t.ident.to_string()))
         .collect();
     let mut violations = Vec::new();
@@ -1412,23 +1359,6 @@ fn hex_8_capability_adapters_are_shared_infrastructure() {
     );
 }
 
-/// En legacy, la capa virtual `infrastructure` es de un contexto, y un alias
-/// del import no esconde la capacidad.
-#[test]
-fn hex_8_capability_adapters_are_checked_in_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
-
-    let (violations, implementations) = capability_violations(&common::crates_at(&fixture));
-
-    assert_eq!(implementations, 1, "{violations:#?}");
-    assert!(
-        violations
-            .iter()
-            .any(|v| v.contains("implementa `IdGenerator`") && v.contains("en `iam`")),
-        "{violations:#?}"
-    );
-}
-
 #[test]
 fn hex_8_renames_resolve_to_the_original_name() {
     let syntax: syn::File = syn::parse_str(
@@ -1446,31 +1376,8 @@ fn hex_8_renames_resolve_to_the_original_name() {
     assert_eq!(renames.get("Clock"), None);
 }
 
-/// Nombres con que el código de `from` escribe el crate `to`: la clave de la
-/// dependencia si la renombra (`identity = { package = "iam" }`), si no el
-/// `[lib] name` de `to`, si no su paquete; con `_`. Vacío si `from` no lo
-/// declara: entonces Cargo ya impide nombrarlo.
-fn extern_names(from: &Crate, to: &Crate) -> Vec<String> {
-    let lib = to
-        .manifest
-        .get("lib")
-        .and_then(|l| l.get("name"))
-        .and_then(|n| n.as_str())
-        .unwrap_or(&to.name)
-        .to_string();
-    common::declared_dependencies(&from.manifest)
-        .into_iter()
-        .map(|(_, key, _)| key)
-        .zip(from.dependencies())
-        .filter(|(_, package)| *package == to.name)
-        .map(|(key, package)| if key == package { lib.clone() } else { key })
-        .map(|name| name.replace('-', "_"))
-        .collect()
-}
-
-/// HEX-1: violaciones de los adaptadores driving (`api`, también la capa
-/// virtual `infrastructure/http` de un contexto legacy) que nombran el dominio
-/// o un puerto saliente, y cuántos archivos revisó.
+/// HEX-1: violaciones de los adaptadores driving (`api`) que nombran el
+/// dominio o un puerto saliente, y cuántos archivos revisó.
 fn driving_import_violations(all: &[Crate]) -> (Vec<String>, usize) {
     /// Rutas de un ítem (en `use` y en el código).
     #[derive(Default)]
@@ -1498,31 +1405,12 @@ fn driving_import_violations(all: &[Crate]) -> (Vec<String>, usize) {
     let mut files = 0;
     for api in all.iter().filter(|c| c.layer == Layer::Api) {
         // Raíces del dominio y de application que ve este `api`: las de su
-        // contexto, `crate::…` en legacy, o todas para un `api` central. Más las
-        // de los otros contextos legacy (`iam::domain`): Cargo solo lo impide
-        // si el manifiesto no declara el crate, y `hex_1_dependencies_*` lo
-        // cuenta por manifiesto, no por archivo.
+        // contexto, o todas para un `api` central.
         let roots = |layer: Layer| -> Vec<Vec<String>> {
-            let module = if layer == Layer::Domain {
-                "domain"
-            } else {
-                "application"
-            };
-            let other_legacy = all
-                .iter()
-                .filter(|c| c.layer == layer && c.legacy && c.context != api.context)
-                .flat_map(|c| extern_names(api, c))
-                .map(|name| vec![name, module.to_string()]);
-            if api.legacy {
-                return std::iter::once(vec!["crate".into(), module.into()])
-                    .chain(other_legacy)
-                    .collect();
-            }
             all.iter()
-                .filter(|c| c.layer == layer && !c.legacy)
+                .filter(|c| c.layer == layer)
                 .filter(|c| api.context.is_none() || c.context == api.context)
                 .map(|c| vec![c.name.replace('-', "_")])
-                .chain(other_legacy)
                 .collect()
         };
         let (domains, applications) = (roots(Layer::Domain), roots(Layer::Application));
@@ -1547,14 +1435,6 @@ fn driving_import_violations(all: &[Crate]) -> (Vec<String>, usize) {
                 continue;
             }
             files += 1;
-            let module = api.legacy.then(|| module_path(&api.dir.join("src"), &path));
-            let resolver = DomainNames {
-                root: Vec::new(),
-                kernel_domain: Vec::new(),
-                local: Vec::new(),
-                glob: false,
-                module,
-            };
             // Nombres importados (`use x::ports;` → `ports` → `x::ports`) y
             // globs, para expandir las rutas que empiezan por ellos.
             let mut imported: std::collections::BTreeMap<String, Vec<String>> =
@@ -1567,12 +1447,11 @@ fn driving_import_violations(all: &[Crate]) -> (Vec<String>, usize) {
             for item in &items {
                 if let syn::Item::Use(u) = item {
                     for (leaf, local) in use_leaves(&u.tree) {
-                        let absolute = resolver.absolute(&leaf);
                         match local {
                             Some(name) => {
-                                imported.insert(name, absolute);
+                                imported.insert(name, leaf);
                             }
-                            None => globs.push(absolute),
+                            None => globs.push(leaf),
                         }
                     }
                 }
@@ -1585,7 +1464,7 @@ fn driving_import_violations(all: &[Crate]) -> (Vec<String>, usize) {
             let mut seen = std::collections::BTreeSet::new();
             for (line, segments) in paths.0 {
                 let shown = segments.join("::");
-                let mut candidates = vec![resolver.absolute(&segments)];
+                let mut candidates = vec![segments.clone()];
                 // Un nombre suelto importado ya lo reporta su `use`.
                 if segments.len() > 1 {
                     if let Some(prefix) = imported.get(&segments[0]) {
@@ -1639,9 +1518,7 @@ fn outbound_type_violations(all: &[Crate]) -> (Vec<String>, usize) {
     let mut violations = Vec::new();
     let mut ports = 0;
     for app in all.iter().filter(|c| c.layer == Layer::Application) {
-        let Some(outbound) = app.path("src/ports/outbound") else {
-            continue;
-        };
+        let outbound = app.path("src/ports/outbound");
         // `dtos/` o `dtos.rs`.
         let in_dtos =
             |f: &Path| f.starts_with(outbound.join("dtos")) || f == outbound.join("dtos.rs");
@@ -1653,11 +1530,7 @@ fn outbound_type_violations(all: &[Crate]) -> (Vec<String>, usize) {
                 .any(|c| matches!(c.as_os_str().to_str(), Some("testing" | "testing.rs")))
         };
         // Raíz de application tal como la escribe un archivo del crate.
-        let own_root: Vec<String> = if app.legacy {
-            vec!["crate".into(), "application".into()]
-        } else {
-            vec!["crate".into()]
-        };
+        let own_root: Vec<String> = vec!["crate".into()];
         let external_name = app.name.replace('-', "_");
         let elsewhere: std::collections::BTreeSet<String> = app
             .files("src")
@@ -1680,24 +1553,11 @@ fn outbound_type_violations(all: &[Crate]) -> (Vec<String>, usize) {
         for path in rust_files(&outbound).into_iter().filter(|f| !in_dtos(f)) {
             let syntax = parse(&path);
             let file = relative(&path);
-            let module = Some(module_path(&app.src, &path));
-            let resolver = DomainNames {
-                root: Vec::new(),
-                kernel_domain: Vec::new(),
-                local: Vec::new(),
-                glob: false,
-                module: module.map(|m| {
-                    if app.legacy {
-                        [vec!["application".to_string()], m].concat()
-                    } else {
-                        m
-                    }
-                }),
-            };
+            let module = module_path(&app.src, &path);
             // ¿La ruta es de application? Sin `crate`/`super`/el crate propio
             // delante, es de otro crate (dominio, kernel, `std`).
             let is_application = |p: &[String]| {
-                let absolute = resolver.absolute(p);
+                let absolute = absolute(&module, p);
                 absolute.starts_with(&own_root)
                     && !absolute.starts_with(&["crate".into(), "domain".into()])
                     || absolute.first() == Some(&external_name)
@@ -1755,9 +1615,8 @@ fn outbound_type_violations(all: &[Crate]) -> (Vec<String>, usize) {
     (violations, ports)
 }
 
-/// HEX-1: un adaptador driving llama al UseCase. No nombra el dominio (en
-/// legacy comparte crate con él, así que Cargo no lo impide) ni los puertos
-/// salientes, que son del handler.
+/// HEX-1: un adaptador driving llama al UseCase. No nombra el dominio ni los
+/// puertos salientes, que son del handler.
 #[test]
 fn hex_1_driving_adapters_see_only_use_cases() {
     let (violations, files) = driving_import_violations(&crates());
@@ -1784,68 +1643,6 @@ fn hex_6_outbound_port_types_live_in_dtos() {
         &[("puertos salientes", ports)],
         violations,
     );
-}
-
-#[test]
-fn hex_1_driving_adapters_are_checked_in_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
-
-    let (violations, _) = driving_import_violations(&common::crates_at(&fixture));
-
-    let shown: Vec<&str> = violations
-        .iter()
-        .map(|v| v.split(": ").nth(1).unwrap_or(v))
-        .collect();
-    assert_eq!(
-        shown,
-        [
-            "nombra un puerto saliente (`iam::application::ports::outbound::PasswordHashingService`)",
-            "nombra el dominio (`iam::domain::Account`)",
-            "nombra un puerto saliente (`crate::application::ports::outbound::PasswordHashingService`)",
-            "nombra el dominio (`crate::domain::Account`)",
-            "nombra un puerto saliente (`ports::outbound::PasswordHashingService`)",
-            "nombra el dominio (`super::super::domain::Account`)",
-        ],
-        "{violations:#?}"
-    );
-}
-
-/// Un `api` separado (o central) tampoco nombra un contexto legacy, con el
-/// nombre que el código le da: la clave renombrada o el `[lib] name`.
-#[test]
-fn hex_1_driving_adapters_see_other_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mixed");
-
-    let (violations, _) = driving_import_violations(&common::crates_at(&fixture));
-
-    let shown: Vec<&str> = violations
-        .iter()
-        .map(|v| v.split(": ").nth(1).unwrap_or(v))
-        .collect();
-    assert_eq!(
-        shown,
-        [
-            "nombra un puerto saliente (`identity::application::ports::outbound::PasswordHashingService`)",
-            "nombra el dominio (`identity::domain::Account`)",
-            "nombra el dominio (`vault_core::domain::Secret`)",
-        ],
-        "{violations:#?}"
-    );
-}
-
-#[test]
-fn hex_6_outbound_port_types_are_checked_in_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
-
-    let (violations, ports) = outbound_type_violations(&common::crates_at(&fixture));
-
-    assert_eq!(ports, 1, "{violations:#?}");
-    assert_eq!(violations.len(), 2, "{violations:#?}");
-    assert!(
-        violations[0].contains("`HashedPassword`"),
-        "{violations:#?}"
-    );
-    assert!(violations[1].contains("`Salt`"), "{violations:#?}");
 }
 
 #[test]
@@ -2066,14 +1863,7 @@ fn tdd_2_inbound_doubles_are_named_by_prefix_and_port() {
     let ports: Vec<String> = all
         .iter()
         .filter(|c| c.layer == Layer::Application)
-        .flat_map(|app| {
-            scan(
-                &app.path("src/ports/inbound")
-                    .into_iter()
-                    .collect::<Vec<_>>(),
-                None,
-            )
-        })
+        .flat_map(|app| scan(&[app.path("src/ports/inbound")], None))
         .flat_map(|(_, items)| items.traits.into_iter().map(|t| t.ident.to_string()))
         .collect();
     let mut violations = Vec::new();
@@ -2119,34 +1909,5 @@ fn tdd_2_inbound_doubles_are_named_by_prefix_and_port() {
          {Fake|Fixed|Stub|Spy}{Puerto}, sin `Adapter`: no es un adaptador",
         &[("dobles de puertos entrantes", doubles)],
         violations,
-    );
-}
-
-/// legacy: en un contexto legacy, el dominio de application es `crate::domain`: HEX-4
-/// lo revisa igual que a un crate `{ctx}-domain`.
-#[test]
-fn hex_4_contracts_are_checked_in_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
-
-    let (violations, contracts) = contract_violations(&common::crates_at(&fixture));
-
-    assert_eq!(contracts, 2, "{violations:#?}");
-    let found = |needle: &str| violations.iter().any(|v| v.contains(needle));
-    assert!(
-        found("`RegisterAccountResponse` expone `Account`"),
-        "{violations:#?}"
-    );
-    assert!(found("expone `crate::domain::Account`"), "{violations:#?}");
-    assert!(
-        found("`RegisterAccountUseCase` expone `domain::Account`"),
-        "{violations:#?}"
-    );
-    assert!(
-        found("expone `super::super::super::super::domain::Account`"),
-        "{violations:#?}"
-    );
-    assert!(
-        found("expone `shared::domain::VerifiedIdentity`"),
-        "{violations:#?}"
     );
 }
