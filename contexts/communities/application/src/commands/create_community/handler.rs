@@ -25,7 +25,7 @@ use std::sync::Arc;
 /// Orchestrates (HEX-7): builds the value objects, checks the slug for a
 /// conflict, creates the community, saves it and maps it.
 ///
-/// The order is fixed by `app/tests/`: the slug, then its conflict
+/// The order is fixed by `apps/server/tests/`: the slug, then its conflict
 /// (`create_checks_slug_uniqueness_before_subject_format`), then the owner,
 /// then the name.
 pub struct CreateCommunityHandler {

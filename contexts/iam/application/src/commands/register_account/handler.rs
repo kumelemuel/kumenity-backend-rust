@@ -26,7 +26,7 @@ use std::sync::Arc;
 /// with its normalized values, hashes, takes the id and the verification
 /// code from their ports, creates the account, saves it and maps it.
 ///
-/// The order is fixed by `app/tests/`: the factory's rules (password,
+/// The order is fixed by `apps/server/tests/`: the factory's rules (password,
 /// username, email), then the email conflict, then the username conflict.
 pub struct RegisterAccountHandler {
     account_repository: Arc<dyn AccountRepository>,

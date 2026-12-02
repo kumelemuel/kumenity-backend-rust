@@ -1,6 +1,6 @@
 //! Stable client codes and messages (ERR-4.4): transport vocabulary, so they
 //! live in the HTTP adapter and not in the core. Byte for byte the ones the
-//! characterization tests fix (`app/tests/communities_api.rs`).
+//! characterization tests fix (`apps/server/tests/communities_api.rs`).
 
 /// Body of the 500 for a `Fault` (D7), until Problem Details (R30).
 pub const INTERNAL_ERROR: &str = "INTERNAL_ERROR";
@@ -16,7 +16,7 @@ pub const COMMUNITIES_SLUG_ALREADY_EXISTS: &str = "COMMUNITIES_SLUG_ALREADY_EXIS
 pub const COMMUNITIES_SLUG_ALREADY_EXISTS_MESSAGE: &str = "This community slug is already in use.";
 
 // D2 a): an invalid owner keeps the `IAM_` codes that
-// `app/tests/communities_api.rs` fixes, even though this is not `iam`.
+// `apps/server/tests/communities_api.rs` fixes, even though this is not `iam`.
 pub const IAM_INVALID_ACCOUNT_ID: &str = "IAM_INVALID_ACCOUNT_ID";
 pub const IAM_INVALID_ACCOUNT_ID_MESSAGE: &str = "The account ID is invalid.";
 pub const IAM_INVALID_ACCOUNT_ID_FORMAT: &str = "IAM_INVALID_ACCOUNT_ID_FORMAT";
