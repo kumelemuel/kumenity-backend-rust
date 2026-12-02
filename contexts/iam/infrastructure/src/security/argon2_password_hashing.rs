@@ -12,6 +12,9 @@ use shared::{BoxFuture, Fault};
 /// Any Argon2 error is a `Fault` (RS-2.4): hashing that fails, or a stored
 /// hash it cannot read or that is incomplete, which is corrupt persisted
 /// data. Only a password that does not match is an answer, `Ok(false)`.
+///
+/// Argon2 costs tens of milliseconds of CPU on purpose, so it runs on tokio's
+/// blocking pool, never on an executor worker (RS-3).
 pub struct Argon2PasswordHashingAdapter {
     argon2: Argon2<'static>,
 }
@@ -32,19 +35,9 @@ impl Argon2PasswordHashingAdapter {
 
 impl PasswordHashingService for Argon2PasswordHashingAdapter {
     fn hash<'a>(&'a self, raw_password: &'a str) -> BoxFuture<'a, Result<HashedPassword, Fault>> {
-        Box::pin(async move {
-            let salt = SaltString::generate(&mut OsRng);
-
-            let phc = self
-                .argon2
-                .hash_password(raw_password.as_bytes(), &salt)
-                .map_err(|e| fault("hashing failed", e))?
-                .to_string();
-            // A PHC string from Argon2 carries the algorithm, the parameters, the
-            // salt and the output: always longer than `HashedPassword` asks.
-            Ok(HashedPassword::new(phc)
-                .expect("invariante: un hash PHC de Argon2 es un HashedPassword"))
-        })
+        // `spawn_blocking` asks for `'static`: what is borrowed is cloned.
+        let (argon2, raw_password) = (self.argon2.clone(), raw_password.to_owned());
+        Box::pin(async move { blocking(move || hash_with(&argon2, &raw_password)).await? })
     }
 
     fn verify<'a>(
@@ -52,24 +45,63 @@ impl PasswordHashingService for Argon2PasswordHashingAdapter {
         password: &'a str,
         hashed_password: &'a HashedPassword,
     ) -> BoxFuture<'a, Result<bool, Fault>> {
+        let (argon2, password, hashed_password) = (
+            self.argon2.clone(),
+            password.to_owned(),
+            hashed_password.clone(),
+        );
         Box::pin(async move {
-            let parsed_hash = PasswordHash::new(hashed_password.value())
-                .map_err(|e| fault("stored hash is unreadable", e))?;
-            // `verify_password` answers `Error::Password` also when the salt or
-            // the output is missing: that is corrupt data, not a wrong password.
-            if parsed_hash.salt.is_none() || parsed_hash.hash.is_none() {
-                return Err(Fault::new("argon2: stored hash is incomplete"));
-            }
-
-            match self
-                .argon2
-                .verify_password(password.as_bytes(), &parsed_hash)
-            {
-                Ok(()) => Ok(true),
-                Err(password_hash::Error::Password) => Ok(false),
-                Err(other) => Err(fault("verification failed", other)),
-            }
+            blocking(move || verify_with(&argon2, &password, &hashed_password)).await?
         })
+    }
+}
+
+fn hash_with(argon2: &Argon2<'static>, raw_password: &str) -> Result<HashedPassword, Fault> {
+    let salt = SaltString::generate(&mut OsRng);
+
+    let phc = argon2
+        .hash_password(raw_password.as_bytes(), &salt)
+        .map_err(|e| fault("hashing failed", e))?
+        .to_string();
+    // A PHC string from Argon2 carries the algorithm, the parameters, the
+    // salt and the output: always longer than `HashedPassword` asks.
+    Ok(HashedPassword::new(phc).expect("invariante: un hash PHC de Argon2 es un HashedPassword"))
+}
+
+fn verify_with(
+    argon2: &Argon2<'static>,
+    password: &str,
+    hashed_password: &HashedPassword,
+) -> Result<bool, Fault> {
+    let parsed_hash = PasswordHash::new(hashed_password.value())
+        .map_err(|e| fault("stored hash is unreadable", e))?;
+    // `verify_password` answers `Error::Password` also when the salt or
+    // the output is missing: that is corrupt data, not a wrong password.
+    if parsed_hash.salt.is_none() || parsed_hash.hash.is_none() {
+        return Err(Fault::new("argon2: stored hash is incomplete"));
+    }
+
+    match argon2.verify_password(password.as_bytes(), &parsed_hash) {
+        Ok(()) => Ok(true),
+        Err(password_hash::Error::Password) => Ok(false),
+        Err(other) => Err(fault("verification failed", other)),
+    }
+}
+
+/// Runs `work` on tokio's blocking pool (the "Adaptador bloqueante" recipe of
+/// the stack). `spawn_blocking` answers `Err(JoinError)` when the task panics
+/// or is cancelled. A panic is a broken invariant (RS-2): it is raised again,
+/// as if the work had run inline, and the last net at the edge catches it.
+/// A cancellation (the runtime shuts down) is a technical failure: a `Fault`
+/// with a fixed message, without the text of the `JoinError`, which could
+/// carry data of the work (here, of a password).
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Fault> {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(value) => Ok(value),
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        Err(_) => Err(Fault::new("argon2: blocking task cancelled")),
     }
 }
 
@@ -84,8 +116,11 @@ fn fault(context: &str, error: password_hash::Error) -> Fault {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iam_application::password_hashing_service_contract;
-    use std::future::Future;
+    use iam_application::{password_hashing_service_contract, testing::block_on};
+    use std::{
+        future::Future,
+        panic::{AssertUnwindSafe, catch_unwind},
+    };
 
     /// Runs a future on a real, single-threaded tokio runtime (RS-3): the
     /// adapter hashes on tokio's blocking pool, which `block_on` lacks.
@@ -99,5 +134,52 @@ mod tests {
     password_hashing_service_contract! {
         new_service: Argon2PasswordHashingAdapter::new(),
         run: on_tokio,
+    }
+
+    /// Message of a panic caught with `catch_unwind`.
+    fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
+        payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied())
+            .unwrap_or_default()
+    }
+
+    /// Argon2 leaves the executor (RS-3): without a tokio runtime there is no
+    /// blocking pool, so `spawn_blocking` panics instead of hashing inline.
+    #[test]
+    fn hash_runs_on_the_blocking_pool() {
+        let adapter = Argon2PasswordHashingAdapter::new();
+
+        let outcome = catch_unwind(AssertUnwindSafe(|| block_on(adapter.hash("password"))));
+
+        let payload = outcome.expect_err("sin runtime, spawn_blocking entra en pánico");
+        assert!(panic_message(payload.as_ref()).contains("runtime"));
+    }
+
+    #[test]
+    fn verify_runs_on_the_blocking_pool() {
+        let adapter = Argon2PasswordHashingAdapter::new();
+        let hashed = on_tokio(adapter.hash("password")).expect("invariante: Argon2 sano");
+
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            block_on(adapter.verify("password", &hashed))
+        }));
+
+        let payload = outcome.expect_err("sin runtime, spawn_blocking entra en pánico");
+        assert!(panic_message(payload.as_ref()).contains("runtime"));
+    }
+
+    /// A broken invariant on the pool is still a panic (RS-2), not a `Fault`.
+    #[test]
+    fn a_panic_on_the_blocking_pool_is_raised_again() {
+        let outcome =
+            catch_unwind(|| on_tokio(blocking(|| -> u8 { panic!("invariante: roto en el pool") })));
+
+        let payload = outcome.expect_err("el pánico del pool vuelve a lanzarse");
+        assert_eq!(
+            panic_message(payload.as_ref()),
+            "invariante: roto en el pool"
+        );
     }
 }
