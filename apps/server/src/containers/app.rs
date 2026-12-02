@@ -1,9 +1,6 @@
-use crate::{
-    config::app::AppConfig,
-    containers::{
-        communities,
-        iam::{self, IamAdapters},
-    },
+use crate::containers::{
+    communities,
+    iam::{self, IamAdapters},
 };
 use communities_api::CommunitiesApi;
 use iam_api::IamApi;
@@ -21,12 +18,8 @@ pub struct AppContainer {
 }
 
 impl AppContainer {
-    pub async fn build(config: &AppConfig) -> Result<Self, Fault> {
-        Self::assemble(
-            IamAdapters::production(&config.jwt),
-            Arc::new(StderrFaultReporterAdapter),
-        )
-        .await
+    pub async fn build(iam_adapters: IamAdapters) -> Result<Self, Fault> {
+        Self::assemble(iam_adapters, Arc::new(StderrFaultReporterAdapter)).await
     }
 
     /// The path of `build` with the adapters of `iam` and the reporter given:

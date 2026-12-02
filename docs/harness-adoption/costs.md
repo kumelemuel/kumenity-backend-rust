@@ -60,6 +60,7 @@ Una fila por rebanada fusionada. **Tokens** es el consumo de la sesión que hizo
 | R29b | #77 | `4a922dc`, `de550b1`, docs | `nightly-2026-11-19` | $2.01 (opus-5-5: 748 input, 21.6k output, 3.0m cache read, 138.0k cache write; 3m 40s API, 3m 59s wall) | sí, sin hallazgos (ver PR) | `app/` pasa a `apps/server` (D9), paquete `app`. Movimiento verificado con `check_moves.py` (15 renombres al 100 %); misma lista de tests por nombre (480). Línea base vacía, sin cambios. |
 | R30a | #78 | `345e692`, `65d30b1`, `d716f80`, `f10f8b4`, `6410c71`, docs | `nightly-2026-11-19` | $5.64 (opus-5-5: 2.3k input, 71.3k output, 11.6m cache read, 268.4k cache write; 10m 47s API, 15m 2s wall) | sí, sin altos ni medios; un bajo corregido, uno no aplicable y uno anotado (ver PR) | Primera mitad de R30 (partida por tamaño, por contexto): Problem Details en iam y en los 401 del middleware (D5, D14, D22) y D21 (409 `IAM_ACCOUNT_ALREADY_VERIFIED`). 479 tests (−2, +1). Línea base sin cambios (vacía). 32 tests de `apps/server/tests/` cambian (§5.5). +301 −274 sin la documentación. |
 | R30b | #79 | `1c0d288`, `778f552`, `ce7df89`, `dcc4faa`, `7dd2fcc`, docs | `nightly-2026-11-19` | $2.49 (opus-5-5: 2.2k input, 31.9k output, 3.6m cache read, 155.9k cache write; 4m 42s API, 6m 46s wall) | sí, sin hallazgos que bloqueen; dos bajos corregidos en el cierre, uno a §6 y uno anotado (ver PR) | Segunda mitad de R30: Problem Details en communities y en el 500 de `catch_panics` (D5, D14). ERR-4.6 y ERR-4.7 resueltos. 477 tests (−2). Línea base sin cambios (vacía). 5 tests de `apps/server/tests/` vuelven a `assert_error` (§5.5). +81 −145 sin la documentación. Agrega R30c. |
+| R30c | #80 | `16c7690`, `e3c0074`, docs | `nightly-2026-11-19` | $2.04 (opus-5-5: 3.2k input, 26.6k output, 2.8m cache read, 131.3k cache write; 4m 53s API, 1h 5m 46s wall) | sí, sin hallazgos que bloqueen; un HEX-2 bajo mantenido por decisión del usuario (la costura pública), un VER-1 ya en §6 y una nota corregida (ver PR) | Tests HTTP con código de verificación fijo, por `build_app_with(IamAdapters)` en lugar de una feature `testing` de `app`. Cierra la duda de §4 sobre `verify_with_wrong_code_returns_400_invalid_verification`; suma el flujo registro → verificación → login y el 409 de D21 (rojo por mutación). 479 tests (+2). Línea base sin cambios (vacía). +89 −35 sin la documentación. |
 
 **Costos que no se pueden completar (revisado en P2).** Se buscó el `/cost` en el cuerpo y los comentarios de #18 a #53, y en los mensajes de commit. Solo apareció el de #32 (arriba). Siguen sin registro:
 - R1 (#24, #25);
@@ -79,13 +80,13 @@ Tampoco tienen fila los PRs anteriores al plan (#18 a #23: caracterización, tri
 | 2: puertos salientes | R7, R8, R9, R10a, R10b | — | $21.76 |
 | 3: contratos por caso de uso | R11, R12, R12b, R13, R13b, R14, R15, R16, R16b, R17, R18, R19 | — | $47.70 |
 | 4: dominio | R20a, R20b, R21a, R21b, R22, R22b, R23, R24 | — | $32.15 |
-| 5: kernel y borde | R25, R26, R26b, R26c, R26d, R30a, R30b | — | $21.54 |
+| 5: kernel y borde | R25, R26, R26b, R26c, R26d, R30a, R30b, R30c | — | $23.58 |
 | 6: crates por capa | R27, R28a, R28b, R29, R29b | — | $27.93 |
 | Sincronizaciones | S1, S3 (parcial), S4, S5 | S2, primera sesión de S3 | $11.32 |
 | P1 (con #40) | P1 | — | $4.32 |
 | P2 | P2 | — | $10.61 |
 | P3 | P3 | — | $7.40 |
 | Fuera del plan | #32 | — | $0.85 |
-| **Total** | | | **$194.96** |
+| **Total** | | | **$197.00** |
 
 R18 se cuenta en la fase 3, donde está en §5.3, aunque se hizo antes que R7. En promedio, la fase 2 costó $4.35 por rebanada y la fase 3, $3.98. En la fase 3, R11, R14 y R17 (M) costaron entre $5.03 y $6.12. R19, también M, costó $2.79, porque fue casi todo borrado. Las S y XS, entre $1.80 y $4.44.

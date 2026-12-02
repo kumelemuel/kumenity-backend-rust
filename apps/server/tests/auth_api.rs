@@ -473,27 +473,61 @@ async fn verify_finds_the_account_with_surrounding_spaces_in_the_email() {
     );
 }
 
-/// The real code is random and not exposed by the API. Two different codes
-/// cannot both be the right one, so at least one must be rejected; the
-/// account stays unverified unless one of them happened to match.
+/// A six-digit code other than the account's (`VERIFICATION_CODE`).
 #[tokio::test]
 async fn verify_with_wrong_code_returns_400_invalid_verification() {
     let app = app().await;
     register(&app, "ana", "ana@example.com", PASSWORD).await;
 
-    let first = verify(&app, "ana@example.com", 100_000).await;
-    let second = verify(&app, "ana@example.com", 999_999).await;
+    let response = verify(&app, "ana@example.com", 100_000).await;
 
-    let rejected = if first.status == StatusCode::OK {
-        second
-    } else {
-        first
-    };
     assert_error(
-        &rejected,
+        &response,
         StatusCode::BAD_REQUEST,
         "IAM_ACCOUNT_INVALID_VERIFICATION",
         "Verification process is invalid.",
+    );
+}
+
+/// The whole flow: the right code activates the account, and the account
+/// signs in with a token for its id.
+#[tokio::test]
+async fn register_verify_and_authenticate_returns_a_token_for_the_account() {
+    let app = app().await;
+    let registered = register(&app, "ana", "ana@example.com", PASSWORD).await;
+
+    let verified = verify(&app, "ana@example.com", VERIFICATION_CODE).await;
+    let authenticated = authenticate(&app, "ana", PASSWORD).await;
+
+    assert_eq!(verified.status, StatusCode::OK, "{}", verified.raw_body);
+    assert_eq!(verified.raw_body, "null");
+    assert_eq!(
+        authenticated.status,
+        StatusCode::OK,
+        "{}",
+        authenticated.raw_body
+    );
+    let body = authenticated.body.as_object().expect("JSON object");
+    assert_eq!(body.len(), 1, "unexpected fields: {:?}", body.keys());
+    let token = body["token"].as_str().expect("token");
+    assert_eq!(subject_of(token), registered.body["uuid"]);
+}
+
+/// D21: an account that is already verified answers 409.
+#[tokio::test]
+async fn verify_twice_returns_409_already_verified() {
+    let app = app().await;
+    register(&app, "ana", "ana@example.com", PASSWORD).await;
+    let first = verify(&app, "ana@example.com", VERIFICATION_CODE).await;
+
+    let second = verify(&app, "ana@example.com", VERIFICATION_CODE).await;
+
+    assert_eq!(first.status, StatusCode::OK, "{}", first.raw_body);
+    assert_error(
+        &second,
+        StatusCode::CONFLICT,
+        "IAM_ACCOUNT_ALREADY_VERIFIED",
+        "This account is already verified.",
     );
 }
 
