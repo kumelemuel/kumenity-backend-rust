@@ -120,7 +120,7 @@ El plan subestimó el tamaño: 18 rebanadas pasaron de 500 líneas, y solo 4 se 
 
 - **45 rebanadas:** de R1 a R31, más las intermedias (R10a, R10b, R12b, R13b, R16b, R20a, R20b, R21a, R21b, R22b, R26b, R26c, R26d, R28a, R28b, R29b, R30a, R30b y R30c). Fueron 46 PRs, porque R1 necesitó #25 para llegar a `main`.
 - **5 sincronizaciones** (S1 a S5) y **4 replanificaciones** (P1 a P4; P1 con dos PRs, #40 y #41).
-- **65 PRs** en total, de #18 a #81 más el de P4. Los que no son de rebanada, sincronización ni replanificación son 6 antes del plan (#18 a #23: caracterización, trinquete, CI y seguridad) y 3 de proceso (#32, #57 y #59).
+- **65 PRs** en total, de #18 a #82 (P4). Los que no son de rebanada, sincronización ni replanificación son 6 antes del plan (#18 a #23: caracterización, trinquete, CI y seguridad) y 3 de proceso (#32, #57 y #59).
 
 ### Tests
 
