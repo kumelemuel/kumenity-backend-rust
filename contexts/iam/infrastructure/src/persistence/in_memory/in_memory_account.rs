@@ -1,5 +1,5 @@
 use iam_application::ports::outbound::account_repository::AccountRepository;
-use iam_domain::model::account::{Account, account_id::AccountId};
+use iam_domain::model::account::{Account, account_id::AccountId, username::Username};
 use kernel::{BoxFuture, Fault};
 use std::{
     collections::HashMap,
@@ -31,13 +31,13 @@ impl InMemoryAccountAdapter {
 impl AccountRepository for InMemoryAccountAdapter {
     fn find_by_username<'a>(
         &'a self,
-        username: &'a str,
+        username: &'a Username,
     ) -> BoxFuture<'a, Result<Option<Account>, Fault>> {
         Box::pin(async move {
             Ok(self
                 .store()
                 .values()
-                .find(|account| account.username().value() == username)
+                .find(|account| account.username().value() == username.value())
                 .cloned())
         })
     }

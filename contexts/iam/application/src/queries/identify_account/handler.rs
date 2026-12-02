@@ -44,11 +44,7 @@ impl IdentifyAccountUseCase for IdentifyAccountHandler {
             let found = match by_email {
                 Some(account) => Some(account),
                 None => match Username::new(query.identify) {
-                    Ok(username) => {
-                        self.account_repository
-                            .find_by_username(username.value())
-                            .await?
-                    }
+                    Ok(username) => self.account_repository.find_by_username(&username).await?,
                     Err(UsernameError::Invalid) => None,
                 },
             };

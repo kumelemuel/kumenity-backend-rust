@@ -92,7 +92,7 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
 
             if self
                 .account_repository
-                .find_by_username(draft.username().value())
+                .find_by_username(draft.username())
                 .await?
                 .is_some()
             {

@@ -1,4 +1,4 @@
-use iam_domain::model::account::Account;
+use iam_domain::model::account::{Account, username::Username};
 use kernel::{BoxFuture, Fault};
 
 /// Persistencia de cuentas. No declara errores (ERR-3): cualquier falla técnica
@@ -6,7 +6,7 @@ use kernel::{BoxFuture, Fault};
 pub trait AccountRepository: Send + Sync {
     fn find_by_username<'a>(
         &'a self,
-        username: &'a str,
+        username: &'a Username,
     ) -> BoxFuture<'a, Result<Option<Account>, Fault>>;
 
     fn find_by_email<'a>(&'a self, email: &'a str)

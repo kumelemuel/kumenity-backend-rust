@@ -56,11 +56,7 @@ impl AuthenticateAccountUseCase for AuthenticateAccountHandler {
             // malformed username cannot belong to any account: it takes the same
             // path as an unknown one. `?` propagates every `Fault` as tree B.
             let found = match Username::new(cmd.username) {
-                Ok(username) => {
-                    self.account_repository
-                        .find_by_username(username.value())
-                        .await?
-                }
+                Ok(username) => self.account_repository.find_by_username(&username).await?,
                 Err(UsernameError::Invalid) => None,
             };
             let Some(account) = found else {

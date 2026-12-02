@@ -64,8 +64,9 @@ async fn by_email(adapter: &impl AccountRepository, value: &str) -> Option<Snaps
 }
 
 async fn by_username(adapter: &impl AccountRepository, value: &str) -> Option<Snapshot> {
+    let username = Username::new(value.into()).expect("invariante: username de prueba válido");
     adapter
-        .find_by_username(value)
+        .find_by_username(&username)
         .await
         .expect("contrato: find_by_username no falla con el adaptador sano")
         .as_ref()
