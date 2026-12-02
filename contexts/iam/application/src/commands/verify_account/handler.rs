@@ -12,7 +12,7 @@ use super::{
     VerifyAccountResponse,
 };
 use iam_domain::{
-    errors::{CodeValidationError, EmailError, InvalidVerification as AccountInvalidVerification},
+    errors::{AccountConfirmationError, CodeValidationError, EmailError},
     model::account::{code_validation::CodeValidation, email::Email},
 };
 use kernel::{BoxFuture, Failure};
@@ -68,9 +68,14 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
 
             let account = account
                 .confirm(code)
-                // A wrong code and an account already verified are the same
-                // answer (D1).
-                .map_err(|AccountInvalidVerification| Failure::expected(InvalidVerification))?;
+                // A wrong code and an account already verified are still the
+                // same answer (D1) until D21 tells them apart.
+                .map_err(|error| match error {
+                    AccountConfirmationError::WrongCode
+                    | AccountConfirmationError::AlreadyVerified => {
+                        Failure::expected(InvalidVerification)
+                    }
+                })?;
 
             self.account_repository.save(&account).await?;
 

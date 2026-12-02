@@ -13,7 +13,7 @@ use self::{
     code_validation::CodeValidation, email::Email, hashed_password::HashedPassword,
     username::Username,
 };
-use super::super::errors::{CannotAuthenticate, InvalidVerification};
+use super::super::errors::{AccountConfirmationError, CannotAuthenticate};
 use kernel::{AggregateRoot, Entity};
 
 #[derive(Debug, Clone)]
@@ -109,15 +109,15 @@ impl Account {
 
     /// Confirms the registration with the delivered `code` and returns the
     /// active account; `self` stays as it was (HEX-7.3).
-    pub fn confirm(&self, code: CodeValidation) -> Result<Self, InvalidVerification> {
+    pub fn confirm(&self, code: CodeValidation) -> Result<Self, AccountConfirmationError> {
         match self.status {
             AccountStatus::Registered { code_validation } if code_validation == code => Ok(Self {
                 status: AccountStatus::Active,
                 ..self.clone()
             }),
-            // A wrong code and an account no longer pending are the same
-            // answer (D1).
-            _ => Err(InvalidVerification),
+            // A wrong code and an account no longer pending are still the
+            // same answer (D1) until D21 tells them apart.
+            _ => Err(AccountConfirmationError::WrongCode),
         }
     }
 }

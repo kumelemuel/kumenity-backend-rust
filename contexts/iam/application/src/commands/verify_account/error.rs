@@ -1,5 +1,6 @@
 use super::super::super::errors::{
-    invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
+    already_verified::AlreadyVerified, invalid_verification::InvalidVerification,
+    not_found::NotFound, validation::Validation,
 };
 
 /// Closed error contract (ERR-2): only the leaves this use case produces.
@@ -8,6 +9,7 @@ pub enum VerifyAccountError {
     NotFound(NotFound<VerifyAccountResource>),
     Validation(Validation<VerifyAccountField>),
     InvalidVerification(InvalidVerification),
+    AlreadyVerified(AlreadyVerified),
 }
 
 /// Field of the input that verify refuses (ERR-2, D18).
@@ -37,5 +39,11 @@ impl From<Validation<VerifyAccountField>> for VerifyAccountError {
 impl From<InvalidVerification> for VerifyAccountError {
     fn from(leaf: InvalidVerification) -> Self {
         Self::InvalidVerification(leaf)
+    }
+}
+
+impl From<AlreadyVerified> for VerifyAccountError {
+    fn from(leaf: AlreadyVerified) -> Self {
+        Self::AlreadyVerified(leaf)
     }
 }

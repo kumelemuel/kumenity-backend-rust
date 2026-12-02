@@ -33,6 +33,9 @@ pub async fn verify(
             VerifyAccountError::NotFound(leaf) => not_found(leaf),
             VerifyAccountError::Validation(leaf) => validation(leaf),
             VerifyAccountError::InvalidVerification(leaf) => invalid_verification(leaf),
+            VerifyAccountError::AlreadyVerified(_) => {
+                unreachable!("pendiente: traducir AlreadyVerified con su test")
+            }
         },
         Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref())
             .with_code(codes::INTERNAL_ERROR)
