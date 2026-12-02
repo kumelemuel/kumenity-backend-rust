@@ -29,6 +29,12 @@ impl Username {
     pub fn value(&self) -> &String {
         &self.0
     }
+
+    /// Canonical key for uniqueness and lookup: the trimmed value in lowercase
+    /// (D13 b). `value` keeps the casing as it was written.
+    pub fn key(&self) -> String {
+        self.0.to_lowercase()
+    }
 }
 
 #[cfg(test)]
@@ -77,6 +83,22 @@ mod tests {
         let result = Username::new("john doe".to_string());
 
         assert_eq!(result, Err(UsernameError::Invalid));
+    }
+
+    #[test]
+    fn usernames_that_differ_only_in_casing_have_the_same_key() {
+        let written = Username::new("Ana".to_string()).unwrap();
+        let shouted = Username::new(" ANA ".to_string()).unwrap();
+
+        assert_eq!(written.key(), "ana");
+        assert_eq!(shouted.key(), written.key());
+    }
+
+    #[test]
+    fn username_keeps_its_registered_casing() {
+        let username = Username::new(" Ana ".to_string()).unwrap();
+
+        assert_eq!(username.value(), "Ana");
     }
 
     #[test]
