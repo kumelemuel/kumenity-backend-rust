@@ -1,24 +1,29 @@
 //! Black-box helpers for HTTP characterization tests.
 //!
-//! These tests only depend on `app::build_app` and on the HTTP contract
-//! (paths, JSON bodies, status codes, error codes, JWT format), never on
-//! internal types, so they survive moving modules around.
+//! The tests only depend on the HTTP contract (paths, JSON bodies, status
+//! codes, error codes, JWT format), so they survive moving modules around.
+//! The one exception is the construction of the app in `app()`: it uses
+//! `app::build_app_with` with the production adapters, except for a fixed
+//! verification code (`FixedVerificationCodeAdapter`).
 #![allow(dead_code)]
 
-use app::{
-    build_app,
-    config::{app::AppConfig, jwt::JwtConfig},
-};
+use app::{IamAdapters, build_app_with, config::jwt::JwtConfig};
 use axum::{Router, body::Body};
 use http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
+use iam_application::testing::FixedVerificationCodeAdapter;
 use serde_json::{Value, json};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 use tower::ServiceExt;
 
 pub const SECRET: &str = "characterization-secret";
 pub const ACCOUNT_ID: &str = "6f1c1a9e-3a3e-4d7b-9d0c-2f5b0f6a7c11";
 pub const PASSWORD: &str = "s3cret-password";
+/// The verification code every account of `app()` gets.
+pub const VERIFICATION_CODE: u32 = 424_242;
 
 pub struct TestResponse {
     pub status: StatusCode,
@@ -28,11 +33,12 @@ pub struct TestResponse {
 }
 
 pub async fn app() -> Router {
-    build_app(&AppConfig {
-        jwt: JwtConfig {
+    build_app_with(IamAdapters {
+        verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
+        ..IamAdapters::production(&JwtConfig {
             secret: SECRET.to_string(),
             expiration_time: 3600,
-        },
+        })
     })
     .await
     .expect("app builds")
@@ -160,4 +166,16 @@ pub fn valid_token_for(sub: &str) -> String {
 
 pub fn expired_token_for(sub: &str) -> String {
     token_for(sub, SECRET, now() - 3600)
+}
+
+/// `sub` of a token the API issued, checked against `SECRET` and `exp`.
+pub fn subject_of(token: &str) -> Value {
+    jsonwebtoken::decode::<Value>(
+        token,
+        &jsonwebtoken::DecodingKey::from_secret(SECRET.as_bytes()),
+        &jsonwebtoken::Validation::default(),
+    )
+    .expect("a valid HS256 token")
+    .claims["sub"]
+        .clone()
 }
