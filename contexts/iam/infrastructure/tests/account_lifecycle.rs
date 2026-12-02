@@ -6,42 +6,39 @@
 //! random and only delivered out of band. Here the repository stands in for
 //! that channel: it is the only place the test looks past the ports.
 
-use iam::{
-    application::{
-        commands::{
-            authenticate_account::{
-                AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountHandler,
-            },
-            register_account::{RegisterAccountCommand, RegisterAccountHandler},
-            verify_account::{
-                VerifyAccountCommand, VerifyAccountError, VerifyAccountHandler,
-                VerifyAccountResponse,
-            },
+use iam_application::{
+    commands::{
+        authenticate_account::{
+            AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountHandler,
         },
-        ports::{
-            inbound::{
-                authenticate_account_use_case::AuthenticateAccountUseCase,
-                identify_account_use_case::IdentifyAccountUseCase,
-                register_account_use_case::RegisterAccountUseCase,
-                verify_account_use_case::VerifyAccountUseCase,
-            },
-            outbound::{
-                access_token_service::AccessTokenService, account_repository::AccountRepository,
-                dtos::access_token_payloads::AccessTokenVerdict,
-                password_hashing_service::PasswordHashingService,
-            },
+        register_account::{RegisterAccountCommand, RegisterAccountHandler},
+        verify_account::{
+            VerifyAccountCommand, VerifyAccountError, VerifyAccountHandler, VerifyAccountResponse,
         },
-        queries::identify_account::{IdentifyAccountHandler, IdentifyAccountQuery},
     },
-    domain::model::account::account_status::AccountStatus,
-    infrastructure::{
-        persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
-        security::{
-            argon2_password_hashing::Argon2PasswordHashingAdapter,
-            rand_verification_code::RandVerificationCodeAdapter,
+    ports::{
+        inbound::{
+            authenticate_account_use_case::AuthenticateAccountUseCase,
+            identify_account_use_case::IdentifyAccountUseCase,
+            register_account_use_case::RegisterAccountUseCase,
+            verify_account_use_case::VerifyAccountUseCase,
         },
-        services::jwt_access_token::JwtAccessTokenAdapter,
+        outbound::{
+            access_token_service::AccessTokenService, account_repository::AccountRepository,
+            dtos::access_token_payloads::AccessTokenVerdict,
+            password_hashing_service::PasswordHashingService,
+        },
     },
+    queries::identify_account::{IdentifyAccountHandler, IdentifyAccountQuery},
+};
+use iam_domain::model::account::account_status::AccountStatus;
+use iam_infrastructure::{
+    persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
+    security::{
+        argon2_password_hashing::Argon2PasswordHashingAdapter,
+        rand_verification_code::RandVerificationCodeAdapter,
+    },
+    services::jwt_access_token::JwtAccessTokenAdapter,
 };
 use shared::{Failure, IdGenerator};
 use std::{
