@@ -1,7 +1,6 @@
 //! Adaptador driving HTTP del contexto `iam` (ERR-4: el transporte se traduce
 //! solo aquí).
 
-mod api_error_http_response;
 mod authenticate;
 pub mod authenticate_account;
 pub mod codes;
@@ -11,7 +10,6 @@ pub mod requests;
 pub mod responses;
 #[cfg(test)]
 mod testing;
-pub mod unexpected;
 pub mod verify_account;
 
 use axum::{Router, middleware::from_fn_with_state, routing::post};

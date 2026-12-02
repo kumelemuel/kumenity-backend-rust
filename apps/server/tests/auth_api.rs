@@ -639,8 +639,7 @@ async fn unknown_route_without_token_returns_401() {
 
     let response = send(&app, post_json("/auth/sign-up", json!({}))).await;
 
-    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(response.raw_body, "");
+    assert_unauthenticated(&response);
 }
 
 #[tokio::test]

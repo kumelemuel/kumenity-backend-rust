@@ -1,13 +1,11 @@
-use super::{
-    api_error_http_response::ApiErrorHttpResponse, codes,
-    requests::verify::VerifyAccountHttpRequest, unexpected::unexpected,
-};
+use super::{codes, requests::verify::VerifyAccountHttpRequest};
 use axum::{
     Json,
     extract::State,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use edge_http::{Problem, unexpected};
 use iam_application::{
     commands::verify_account::{
         VerifyAccountCommand, VerifyAccountError, VerifyAccountField, VerifyAccountResource,
@@ -36,52 +34,41 @@ pub async fn verify(
             VerifyAccountError::Validation(leaf) => validation(leaf),
             VerifyAccountError::InvalidVerification(leaf) => invalid_verification(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref()),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref())
+            .with_code(codes::INTERNAL_ERROR)
+            .into_response(),
     }
 }
 
 /// One helper per leaf (ERR-4), naming every variant, with no wildcard.
 fn not_found(leaf: NotFound<VerifyAccountResource>) -> Response {
     match leaf.resource {
-        VerifyAccountResource::Account => error(
-            StatusCode::NOT_FOUND,
-            codes::IAM_ACCOUNT_NOT_FOUND,
-            codes::IAM_ACCOUNT_NOT_FOUND_MESSAGE,
-        ),
+        VerifyAccountResource::Account => Problem::not_found(codes::IAM_ACCOUNT_NOT_FOUND_MESSAGE)
+            .with_code(codes::IAM_ACCOUNT_NOT_FOUND)
+            .into_response(),
     }
 }
 
 fn validation(leaf: Validation<VerifyAccountField>) -> Response {
     match leaf.field {
-        VerifyAccountField::Code => error(
-            StatusCode::BAD_REQUEST,
-            codes::IAM_INVALID_CODE_VALIDATION,
-            codes::IAM_INVALID_CODE_VALIDATION_MESSAGE,
-        ),
+        VerifyAccountField::Code => Problem::validation(codes::IAM_INVALID_CODE_VALIDATION_MESSAGE)
+            .with_code(codes::IAM_INVALID_CODE_VALIDATION)
+            .into_response(),
     }
 }
 
 fn invalid_verification(_leaf: InvalidVerification) -> Response {
-    error(
-        StatusCode::BAD_REQUEST,
-        codes::IAM_ACCOUNT_INVALID_VERIFICATION,
-        codes::IAM_ACCOUNT_INVALID_VERIFICATION_MESSAGE,
-    )
-}
-
-/// Body `{code, message}` of today (until Problem Details, R30).
-fn error(status: StatusCode, code: &str, message: &str) -> Response {
-    let body = ApiErrorHttpResponse {
-        code: code.to_string(),
-        message: message.to_string(),
-    };
-    (status, Json(body)).into_response()
+    Problem::validation(codes::IAM_ACCOUNT_INVALID_VERIFICATION_MESSAGE)
+        .with_code(codes::IAM_ACCOUNT_INVALID_VERIFICATION)
+        .into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
+        super::testing::{
+            SpyFaultReporterAdapter, assert_problem, assert_unexpected_problem, body_of,
+        },
         *,
     };
     use iam_application::testing::block_on;
@@ -120,14 +107,6 @@ mod tests {
         block_on(verify(State((use_case, faults)), Json(request)))
     }
 
-    fn assert_body(response: Response, status: StatusCode, code: &str, message: &str) {
-        assert_eq!(response.status(), status);
-        assert_eq!(
-            body_of(response),
-            format!(r#"{{"code":"{code}","message":"{message}"}}"#)
-        );
-    }
-
     #[test]
     fn a_verified_account_returns_200_with_a_null_body() {
         let response = respond(|| Ok(VerifyAccountResponse));
@@ -137,7 +116,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fault_returns_500_with_the_d7_body() {
+    fn a_fault_returns_500_with_the_unexpected_problem() {
         let faults = Arc::new(SpyFaultReporterAdapter::default());
 
         let response = respond_reporting_to(
@@ -145,8 +124,7 @@ mod tests {
             faults.clone(),
         );
 
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body_of(response), D7_BODY);
+        assert_unexpected_problem(response);
         assert_eq!(
             faults.reported(),
             vec!["db.internal:5432 refused".to_string()]
@@ -155,7 +133,7 @@ mod tests {
 
     #[test]
     fn an_account_not_found_returns_404_iam_account_not_found() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Err(Failure::expected(NotFound {
                     resource: VerifyAccountResource::Account,
@@ -169,7 +147,7 @@ mod tests {
 
     #[test]
     fn a_code_validation_returns_400_iam_invalid_code_validation() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Err(Failure::expected(Validation {
                     field: VerifyAccountField::Code,
@@ -183,7 +161,7 @@ mod tests {
 
     #[test]
     fn an_invalid_verification_returns_400_iam_account_invalid_verification() {
-        assert_body(
+        assert_problem(
             respond(|| Err(Failure::expected(InvalidVerification))),
             StatusCode::BAD_REQUEST,
             "IAM_ACCOUNT_INVALID_VERIFICATION",

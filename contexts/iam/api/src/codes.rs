@@ -2,10 +2,11 @@
 //! live in the HTTP adapter and not in the core. Byte for byte the ones the
 //! characterization tests fix (`apps/server/tests/`).
 
-/// Body of the 500 for a `Fault` (D7), until Problem Details (R30).
+/// `code` of the 500 for a `Fault` (D14), without `detail`.
 pub const INTERNAL_ERROR: &str = "INTERNAL_ERROR";
-pub const INTERNAL_ERROR_MESSAGE: &str =
-    "We couldn't complete your request right now. Please try again.";
+
+/// `code` of the 401 of `IamApi::protect` (D22), without `detail`.
+pub const IAM_UNAUTHENTICATED: &str = "IAM_UNAUTHENTICATED";
 
 // `POST /auth/register` (RegisterAccount).
 pub const IAM_PASSWORD_TOO_SHORT: &str = "IAM_PASSWORD_TOO_SHORT";

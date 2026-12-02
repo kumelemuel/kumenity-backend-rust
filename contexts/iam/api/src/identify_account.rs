@@ -1,7 +1,6 @@
 use super::{
-    api_error_http_response::ApiErrorHttpResponse, codes,
-    requests::identify::IdentifyAccountHttpRequest,
-    responses::identified::IdentifyAccountHttpResponse, unexpected::unexpected,
+    codes, requests::identify::IdentifyAccountHttpRequest,
+    responses::identified::IdentifyAccountHttpResponse,
 };
 use axum::{
     Json,
@@ -9,6 +8,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use edge_http::{Problem, unexpected};
 use iam_application::{
     errors::not_found::NotFound,
     ports::inbound::identify_account_use_case::IdentifyAccountUseCase,
@@ -34,34 +34,29 @@ pub async fn identify(
         Err(Failure::Expected(error)) => match error {
             IdentifyAccountError::NotFound(leaf) => not_found(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref()),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref())
+            .with_code(codes::INTERNAL_ERROR)
+            .into_response(),
     }
 }
 
 /// One helper per leaf (ERR-4), naming every variant, with no wildcard.
 fn not_found(leaf: NotFound<IdentifyAccountResource>) -> Response {
     match leaf.resource {
-        IdentifyAccountResource::Account => error(
-            StatusCode::NOT_FOUND,
-            codes::IAM_ACCOUNT_NOT_FOUND,
-            codes::IAM_ACCOUNT_NOT_FOUND_MESSAGE,
-        ),
+        IdentifyAccountResource::Account => {
+            Problem::not_found(codes::IAM_ACCOUNT_NOT_FOUND_MESSAGE)
+                .with_code(codes::IAM_ACCOUNT_NOT_FOUND)
+                .into_response()
+        }
     }
-}
-
-/// Body `{code, message}` of today (until Problem Details, R30).
-fn error(status: StatusCode, code: &str, message: &str) -> Response {
-    let body = ApiErrorHttpResponse {
-        code: code.to_string(),
-        message: message.to_string(),
-    };
-    (status, Json(body)).into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
+        super::testing::{
+            SpyFaultReporterAdapter, assert_problem, assert_unexpected_problem, body_of,
+        },
         *,
     };
     use iam_application::{queries::identify_account::IdentifyAccountResponse, testing::block_on};
@@ -116,15 +111,16 @@ mod tests {
             }))
         });
 
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-        assert_eq!(
-            body_of(response),
-            r#"{"code":"IAM_ACCOUNT_NOT_FOUND","message":"No account was found with the provided information."}"#
+        assert_problem(
+            response,
+            StatusCode::NOT_FOUND,
+            "IAM_ACCOUNT_NOT_FOUND",
+            "No account was found with the provided information.",
         );
     }
 
     #[test]
-    fn a_fault_returns_500_with_the_d7_body() {
+    fn a_fault_returns_500_with_the_unexpected_problem() {
         let faults = Arc::new(SpyFaultReporterAdapter::default());
 
         let response = respond_reporting_to(
@@ -132,8 +128,7 @@ mod tests {
             faults.clone(),
         );
 
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body_of(response), D7_BODY);
+        assert_unexpected_problem(response);
         assert_eq!(
             faults.reported(),
             vec!["db.internal:5432 refused".to_string()]

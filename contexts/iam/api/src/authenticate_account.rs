@@ -1,7 +1,6 @@
 use super::{
-    api_error_http_response::ApiErrorHttpResponse, codes,
-    requests::sign_in::AuthenticateAccountHttpRequest,
-    responses::signed_in::AuthenticateAccountHttpResponse, unexpected::unexpected,
+    codes, requests::sign_in::AuthenticateAccountHttpRequest,
+    responses::signed_in::AuthenticateAccountHttpResponse,
 };
 use axum::{
     Json,
@@ -9,6 +8,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use edge_http::{Problem, unexpected};
 use iam_application::{
     commands::authenticate_account::{AuthenticateAccountCommand, AuthenticateAccountError},
     errors::{cannot_authenticate::CannotAuthenticate, login_failed::LoginFailed},
@@ -36,40 +36,33 @@ pub async fn authenticate(
             AuthenticateAccountError::LoginFailed(leaf) => login_failed(leaf),
             AuthenticateAccountError::CannotAuthenticate(leaf) => cannot_authenticate(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref()),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref())
+            .with_code(codes::INTERNAL_ERROR)
+            .into_response(),
     }
 }
 
 /// One helper per leaf (ERR-4).
 fn login_failed(_leaf: LoginFailed) -> Response {
-    error(
-        StatusCode::UNAUTHORIZED,
-        codes::IAM_LOGIN_FAILED,
-        codes::IAM_LOGIN_FAILED_MESSAGE,
-    )
+    Problem::unauthorized()
+        .with_detail(codes::IAM_LOGIN_FAILED_MESSAGE)
+        .with_code(codes::IAM_LOGIN_FAILED)
+        .into_response()
 }
 
 fn cannot_authenticate(_leaf: CannotAuthenticate) -> Response {
-    error(
-        StatusCode::UNAUTHORIZED,
-        codes::IAM_CANNOT_AUTHENTICATE,
-        codes::IAM_CANNOT_AUTHENTICATE_MESSAGE,
-    )
-}
-
-/// Body `{code, message}` of today (until Problem Details, R30).
-fn error(status: StatusCode, code: &str, message: &str) -> Response {
-    let body = ApiErrorHttpResponse {
-        code: code.to_string(),
-        message: message.to_string(),
-    };
-    (status, Json(body)).into_response()
+    Problem::unauthorized()
+        .with_detail(codes::IAM_CANNOT_AUTHENTICATE_MESSAGE)
+        .with_code(codes::IAM_CANNOT_AUTHENTICATE)
+        .into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
+        super::testing::{
+            SpyFaultReporterAdapter, assert_problem, assert_unexpected_problem, body_of,
+        },
         *,
     };
     use iam_application::{
@@ -106,14 +99,6 @@ mod tests {
         block_on(authenticate(State((use_case, faults)), Json(request)))
     }
 
-    fn assert_body(response: Response, status: StatusCode, code: &str, message: &str) {
-        assert_eq!(response.status(), status);
-        assert_eq!(
-            body_of(response),
-            format!(r#"{{"code":"{code}","message":"{message}"}}"#)
-        );
-    }
-
     #[test]
     fn an_authenticated_account_returns_200_with_the_token() {
         let response = respond(|| {
@@ -127,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fault_returns_500_with_the_d7_body() {
+    fn a_fault_returns_500_with_the_unexpected_problem() {
         let faults = Arc::new(SpyFaultReporterAdapter::default());
 
         let response = respond_reporting_to(
@@ -135,14 +120,13 @@ mod tests {
             faults.clone(),
         );
 
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body_of(response), D7_BODY);
+        assert_unexpected_problem(response);
         assert_eq!(faults.reported(), vec!["jwt: clock overflow".to_string()]);
     }
 
     #[test]
     fn a_login_failed_returns_401_iam_login_failed() {
-        assert_body(
+        assert_problem(
             respond(|| Err(Failure::expected(LoginFailed))),
             StatusCode::UNAUTHORIZED,
             "IAM_LOGIN_FAILED",
@@ -152,7 +136,7 @@ mod tests {
 
     #[test]
     fn a_cannot_authenticate_returns_401_iam_cannot_authenticate() {
-        assert_body(
+        assert_problem(
             respond(|| Err(Failure::expected(CannotAuthenticate))),
             StatusCode::UNAUTHORIZED,
             "IAM_CANNOT_AUTHENTICATE",

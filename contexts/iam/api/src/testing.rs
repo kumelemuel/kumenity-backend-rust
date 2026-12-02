@@ -1,13 +1,45 @@
 //! Test support for the HTTP adapter. The endpoints run with
 //! `application::testing::block_on`: the doubles answer without real I/O.
 
-use axum::response::Response;
+use axum::{
+    http::{StatusCode, header::CONTENT_TYPE},
+    response::Response,
+};
 use iam_application::testing::block_on;
 use kernel::{Fault, FaultReporter};
 use std::sync::Mutex;
 
-/// Body of D7: all the client sees of a `Fault`.
-pub const D7_BODY: &str = r#"{"code":"INTERNAL_ERROR","message":"We couldn't complete your request right now. Please try again."}"#;
+/// Body of the 500 (D14): all the client sees of a `Fault`, without `detail`.
+pub const UNEXPECTED_PROBLEM: &str = r#"{"type":"/problems/unexpected","title":"Unexpected error","status":500,"code":"INTERNAL_ERROR"}"#;
+
+/// Asserts a Problem Details response (D5): `application/problem+json`, the
+/// generic `type` and `title` of its status, today's message in `detail` and
+/// the stable `code` as an extension member.
+pub fn assert_problem(response: Response, status: StatusCode, code: &str, detail: &str) {
+    let (kind, title) = match status {
+        StatusCode::BAD_REQUEST => ("/problems/validation", "Invalid request"),
+        StatusCode::UNAUTHORIZED => ("/problems/unauthorized", "Unauthorized"),
+        StatusCode::NOT_FOUND => ("/problems/not-found", "Not found"),
+        StatusCode::CONFLICT => ("/problems/conflict", "Conflict"),
+        other => panic!("invariante: ningún test espera un Problem {other}"),
+    };
+    assert_eq!(response.status(), status);
+    assert_eq!(response.headers()[CONTENT_TYPE], "application/problem+json");
+    assert_eq!(
+        body_of(response),
+        format!(
+            r#"{{"type":"{kind}","title":"{title}","status":{},"detail":"{detail}","code":"{code}"}}"#,
+            status.as_u16()
+        )
+    );
+}
+
+/// Asserts the 500 of a `Fault` (D14).
+pub fn assert_unexpected_problem(response: Response) {
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(response.headers()[CONTENT_TYPE], "application/problem+json");
+    assert_eq!(body_of(response), UNEXPECTED_PROBLEM);
+}
 
 pub fn body_of(response: Response) -> String {
     let bytes = block_on(axum::body::to_bytes(response.into_body(), usize::MAX))

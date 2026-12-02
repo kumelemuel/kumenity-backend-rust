@@ -1,7 +1,6 @@
 use super::{
-    api_error_http_response::ApiErrorHttpResponse, codes,
-    requests::sign_up::RegisterAccountHttpRequest,
-    responses::signed_up::RegisterAccountHttpResponse, unexpected::unexpected,
+    codes, requests::sign_up::RegisterAccountHttpRequest,
+    responses::signed_up::RegisterAccountHttpResponse,
 };
 use axum::{
     Json,
@@ -9,6 +8,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use edge_http::{Problem, unexpected};
 use iam_application::{
     commands::register_account::{
         PasswordRejection, RegisterAccountCommand, RegisterAccountError, RegisterAccountField,
@@ -39,7 +39,9 @@ pub async fn register(
             RegisterAccountError::Validation(leaf) => validation(leaf),
             RegisterAccountError::Conflict(leaf) => conflict(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref()),
+        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref())
+            .with_code(codes::INTERNAL_ERROR)
+            .into_response(),
     }
 }
 
@@ -58,7 +60,7 @@ fn validation(leaf: Validation<RegisterAccountField>) -> Response {
         ),
         RegisterAccountField::Email => (codes::IAM_INVALID_EMAIL, codes::IAM_INVALID_EMAIL_MESSAGE),
     };
-    error(StatusCode::BAD_REQUEST, code, message)
+    Problem::validation(message).with_code(code).into_response()
 }
 
 fn conflict(leaf: Conflict<RegisterAccountResource>) -> Response {
@@ -72,22 +74,13 @@ fn conflict(leaf: Conflict<RegisterAccountResource>) -> Response {
             codes::IAM_ACCOUNT_USERNAME_ALREADY_EXISTS_MESSAGE,
         ),
     };
-    error(StatusCode::CONFLICT, code, message)
-}
-
-/// Body `{code, message}` of today (until Problem Details, R30).
-fn error(status: StatusCode, code: &str, message: &str) -> Response {
-    let body = ApiErrorHttpResponse {
-        code: code.to_string(),
-        message: message.to_string(),
-    };
-    (status, Json(body)).into_response()
+    Problem::conflict(message).with_code(code).into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
+        super::testing::{SpyFaultReporterAdapter, assert_problem, assert_unexpected_problem},
         *,
     };
     use iam_application::{commands::register_account::RegisterAccountResponse, testing::block_on};
@@ -125,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fault_returns_500_with_the_d7_body() {
+    fn a_fault_returns_500_with_the_unexpected_problem() {
         let faults = Arc::new(SpyFaultReporterAdapter::default());
 
         let response = respond_reporting_to(
@@ -133,25 +126,16 @@ mod tests {
             faults.clone(),
         );
 
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body_of(response), D7_BODY);
+        assert_unexpected_problem(response);
         assert_eq!(
             faults.reported(),
             vec!["db.internal:5432 refused".to_string()]
         );
     }
 
-    fn assert_body(response: Response, status: StatusCode, code: &str, message: &str) {
-        assert_eq!(response.status(), status);
-        assert_eq!(
-            body_of(response),
-            format!(r#"{{"code":"{code}","message":"{message}"}}"#)
-        );
-    }
-
     #[test]
     fn a_password_validation_returns_400_iam_password_too_short() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Validation {
                     field: RegisterAccountField::Password(PasswordRejection::TooShort),
@@ -165,7 +149,7 @@ mod tests {
 
     #[test]
     fn a_username_validation_returns_400_iam_invalid_username() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Validation {
                     field: RegisterAccountField::Username,
@@ -179,7 +163,7 @@ mod tests {
 
     #[test]
     fn an_email_validation_returns_400_iam_invalid_email() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Validation {
                     field: RegisterAccountField::Email,
@@ -193,7 +177,7 @@ mod tests {
 
     #[test]
     fn an_email_conflict_returns_409_iam_account_email_already_exists() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Conflict {
                     resource: RegisterAccountResource::Email,
@@ -207,7 +191,7 @@ mod tests {
 
     #[test]
     fn a_username_conflict_returns_409_iam_account_username_already_exists() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Conflict {
                     resource: RegisterAccountResource::Username,
