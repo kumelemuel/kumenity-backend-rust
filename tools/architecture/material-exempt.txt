@@ -12,6 +12,8 @@
 # existe o que no revisa material.
 #
 # Solo la agrega el usuario, a mano (el hook `pre-edit` bloquea al agente).
+# Borrarla sí puede el agente, cuando el test lo pide: quitar una exención
+# endurece la verificación, como achicar la línea base.
 # En un proyecto nuevo y en la plantilla queda vacía.
 
 err_1_application_errors_do_not_implement_std_error | errores declarados de puertos | los 4 puertos salientes devuelven Fault (R7 a R10) y ninguno declara un error; se borra si un puerto declara uno (ERR-3.4)

@@ -319,8 +319,8 @@ fn err_1_application_errors_do_not_implement_std_error() {
     );
 }
 
-/// Enums de application y del kernel: los contratos, sus hojas cerradas
-/// (`Field`) y `Failure`.
+/// Enums de application y del kernel: los contratos, los enums de campos y
+/// recursos de cada caso de uso y `Failure`.
 fn contract_enums(all: &[common::Crate]) -> std::collections::BTreeSet<String> {
     #[derive(Default)]
     struct Enums(std::collections::BTreeSet<String>);
@@ -644,4 +644,45 @@ fn err_4_driving_folds_are_exhaustive() {
         &[("folds sobre un enum del contrato en api", folds)],
         violations,
     );
+}
+
+#[test]
+fn err_4_driving_folds_are_checked_in_legacy_contexts() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
+
+    let (violations, folds) = catch_all_violations(&common::crates_at(&fixture));
+
+    let shown: Vec<&str> = violations
+        .iter()
+        .map(|v| v.split_once(": ").map_or(v.as_str(), |(_, rest)| rest))
+        .collect();
+    let arm = |e: &str, wild: &str, line: usize| {
+        format!(
+            "el `match` sobre `{e}` tiene un brazo comodín (`{wild}`, línea {line}): \
+             el fold del contrato nombra cada variante (ERR-4)"
+        )
+    };
+    let partial = |kind: &str, e: &str, line: usize| {
+        format!(
+            "un `{kind}` sobre `{e}` (línea {line}) deja sin nombrar las demás variantes: \
+             el fold del contrato es un `match` que nombra cada una (ERR-4)"
+        )
+    };
+    // Una por cada `bad_*` del fixture; ninguna de los `ok_*` ni del código de test.
+    let expected = [
+        arm("ChargeError", "_", 10),
+        arm("Field", "_other", 17),
+        arm("ChargeError", "Err(e)", 25),
+        arm("ChargeError", "Failure::Expected(_)", 35),
+        arm("CardRejection", "Field::Card(_)", 44),
+        arm("ChargeError", "_", 51),
+        arm("Field", "..", 61),
+        arm("Field", "(…, _, …)", 68),
+        partial("if let", "ChargeError", 73),
+        partial("let … else", "ChargeError", 77),
+        partial("matches!", "ChargeError", 84),
+    ];
+    assert_eq!(shown, expected, "{violations:#?}");
+    // 8 `match` y 3 folds parciales de los `bad_*`, y 3 `match` de los `ok_*`.
+    assert_eq!(folds, 14, "{violations:#?}");
 }
