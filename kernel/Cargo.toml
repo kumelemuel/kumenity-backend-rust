@@ -1,5 +1,5 @@
 [package]
-name = "shared"
+name = "kernel"
 version.workspace = true
 edition.workspace = true
 

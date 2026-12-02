@@ -22,7 +22,7 @@ iam-domain = { path = "contexts/iam/domain" }
 iam-application = { path = "contexts/iam/application" }
 iam-infrastructure = { path = "contexts/iam/infrastructure" }
 iam-api = { path = "contexts/iam/api" }
-kernel = { path = "kernel", package = "shared" }
+kernel = { path = "kernel" }
 edge-http = { path = "edge/http" }
 infrastructure-stderr = { path = "infrastructure/stderr" }
 infrastructure-uuid = { path = "infrastructure/uuid" }

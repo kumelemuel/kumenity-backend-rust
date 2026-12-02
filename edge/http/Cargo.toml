@@ -5,7 +5,6 @@ edition.workspace = true
 publish.workspace = true
 
 # Borde HTTP compartido (capa Edge): solo kernel + framework. Nunca tipos de un contexto.
-# El kernel es `shared` en legacy, hasta R29.
 [dependencies]
 kernel.workspace = true
 axum.workspace = true
