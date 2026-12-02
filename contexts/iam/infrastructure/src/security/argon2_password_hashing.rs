@@ -118,8 +118,10 @@ mod tests {
     use super::*;
     use iam_application::{password_hashing_service_contract, testing::block_on};
     use std::{
-        future::Future,
+        future::{Future, poll_fn},
         panic::{AssertUnwindSafe, catch_unwind},
+        pin::pin,
+        time::{Duration, Instant},
     };
 
     /// Runs a future on a real, single-threaded tokio runtime (RS-3): the
@@ -145,26 +147,60 @@ mod tests {
             .unwrap_or_default()
     }
 
-    /// Argon2 leaves the executor (RS-3): without a tokio runtime there is no
-    /// blocking pool, so `spawn_blocking` panics instead of hashing inline.
-    #[test]
-    fn hash_runs_on_the_blocking_pool() {
-        let adapter = Argon2PasswordHashingAdapter::new();
+    /// Awaits `future` on the runtime and answers its output, how long it
+    /// took and its longest single `poll`: how long it held the executor.
+    async fn timed<F: Future>(future: F) -> (F::Output, Duration, Duration) {
+        let mut future = pin!(future);
+        let mut longest_poll = Duration::ZERO;
+        let start = Instant::now();
+        let output = poll_fn(|context| {
+            let poll_start = Instant::now();
+            let poll = future.as_mut().poll(context);
+            longest_poll = longest_poll.max(poll_start.elapsed());
+            poll
+        })
+        .await;
+        (output, start.elapsed(), longest_poll)
+    }
 
-        let outcome = catch_unwind(AssertUnwindSafe(|| block_on(adapter.hash("password"))));
-
-        let payload = outcome.expect_err("sin runtime, spawn_blocking entra en pánico");
-        assert!(panic_message(payload.as_ref()).contains("runtime"));
+    /// RS-3: Argon2 runs on the blocking pool, so no `poll` holds the
+    /// executor for the cost of the hash. Run inline, a single `poll` would
+    /// take (almost) all of it.
+    fn assert_does_not_block_the_executor(total: Duration, longest_poll: Duration) {
+        assert!(
+            longest_poll * 10 < total,
+            "one poll held the executor {longest_poll:?} of {total:?}"
+        );
     }
 
     #[test]
-    fn verify_runs_on_the_blocking_pool() {
+    fn hash_does_not_block_the_executor() {
+        let adapter = Argon2PasswordHashingAdapter::new();
+
+        let (hashed, total, longest_poll) = on_tokio(timed(adapter.hash("password")));
+
+        hashed.expect("invariante: Argon2 sano");
+        assert_does_not_block_the_executor(total, longest_poll);
+    }
+
+    #[test]
+    fn verify_does_not_block_the_executor() {
         let adapter = Argon2PasswordHashingAdapter::new();
         let hashed = on_tokio(adapter.hash("password")).expect("invariante: Argon2 sano");
 
-        let outcome = catch_unwind(AssertUnwindSafe(|| {
-            block_on(adapter.verify("password", &hashed))
-        }));
+        let (verified, total, longest_poll) = on_tokio(timed(adapter.verify("password", &hashed)));
+
+        assert!(verified.expect("invariante: Argon2 sano"));
+        assert_does_not_block_the_executor(total, longest_poll);
+    }
+
+    /// Without a tokio runtime there is no blocking pool: `spawn_blocking`
+    /// panics instead of hashing inline.
+    #[test]
+    fn hash_needs_a_runtime() {
+        let adapter = Argon2PasswordHashingAdapter::new();
+
+        let outcome = catch_unwind(AssertUnwindSafe(|| block_on(adapter.hash("password"))));
 
         let payload = outcome.expect_err("sin runtime, spawn_blocking entra en pánico");
         assert!(panic_message(payload.as_ref()).contains("runtime"));
