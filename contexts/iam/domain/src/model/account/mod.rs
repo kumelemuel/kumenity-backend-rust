@@ -232,7 +232,10 @@ mod tests {
 
         let code = CodeValidation::new(321321).unwrap();
 
-        assert!(user.confirm(code).is_err());
+        assert_eq!(
+            user.confirm(code).err(),
+            Some(AccountConfirmationError::WrongCode)
+        );
     }
 
     #[test]
