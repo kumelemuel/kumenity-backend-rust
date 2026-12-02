@@ -9,7 +9,7 @@ edition.workspace = true
 testing = []
 
 [dependencies]
-shared.workspace = true
+kernel.workspace = true
 
 [lints]
 workspace = true

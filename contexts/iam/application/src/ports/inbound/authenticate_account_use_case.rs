@@ -1,7 +1,7 @@
 use super::super::super::commands::authenticate_account::{
     AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountResponse,
 };
-use shared::{BoxFuture, Failure};
+use kernel::{BoxFuture, Failure};
 
 pub trait AuthenticateAccountUseCase: Send + Sync {
     fn execute(

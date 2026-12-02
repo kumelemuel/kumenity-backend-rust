@@ -1,5 +1,5 @@
 use super::super::super::errors::CodeValidationError;
-use shared::ValueObject;
+use kernel::ValueObject;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CodeValidation(u32);

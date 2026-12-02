@@ -8,11 +8,11 @@ argon2.workspace = true
 jsonwebtoken.workspace = true
 rand.workspace = true
 serde.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["full"] }
 
 iam-application.workspace = true
 iam-domain.workspace = true
-shared.workspace = true
+kernel.workspace = true
 
 [dev-dependencies]
 iam-application = { workspace = true, features = ["testing"] }

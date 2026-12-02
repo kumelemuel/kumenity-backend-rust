@@ -15,7 +15,7 @@ use super::ports::outbound::{
 use iam_domain::model::account::{
     Account, code_validation::CodeValidation, hashed_password::HashedPassword,
 };
-use shared::{BoxFuture, Fault, IdGenerator};
+use kernel::{BoxFuture, Fault, IdGenerator};
 use std::{
     collections::HashMap,
     future::Future,

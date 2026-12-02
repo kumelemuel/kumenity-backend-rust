@@ -4,7 +4,7 @@ use axum::{
     http::{StatusCode, header::CONTENT_TYPE},
     response::{IntoResponse, Response},
 };
-use shared::{Fault, FaultReporter};
+use kernel::{Fault, FaultReporter};
 use std::{any::Any, sync::Arc};
 use tower_http::{catch_panic::CatchPanicLayer, trace::TraceLayer};
 
@@ -83,7 +83,7 @@ mod tests {
         },
         ports::inbound::register_account_use_case::RegisterAccountUseCase,
     };
-    use shared::{BoxFuture, Failure};
+    use kernel::{BoxFuture, Failure};
     use std::sync::Mutex;
     use tower::ServiceExt;
 

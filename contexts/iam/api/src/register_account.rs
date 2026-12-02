@@ -17,7 +17,7 @@ use iam_application::{
     errors::{conflict::Conflict, validation::Validation},
     ports::inbound::register_account_use_case::RegisterAccountUseCase,
 };
-use shared::{Failure, FaultReporter};
+use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
 /// `POST /auth/register`.
@@ -91,7 +91,7 @@ mod tests {
         *,
     };
     use iam_application::{commands::register_account::RegisterAccountResponse, testing::block_on};
-    use shared::{BoxFuture, Fault};
+    use kernel::{BoxFuture, Fault};
     use std::future::ready;
 
     /// Always answers the same outcome.

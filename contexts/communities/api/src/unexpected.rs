@@ -7,7 +7,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use shared::{Fault, FaultReporter};
+use kernel::{Fault, FaultReporter};
 
 /// Tree B (ERR-1): generic 500 (D7), without exposing the `Fault` detail to
 /// the client. Used by the `fold` of `CreateCommunity`.

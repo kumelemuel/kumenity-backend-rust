@@ -4,8 +4,8 @@ use iam_application::ports::outbound::{
 use jsonwebtoken::{
     Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode, errors::ErrorKind,
 };
+use kernel::{BoxFuture, Fault};
 use serde::{Deserialize, Serialize};
-use shared::{BoxFuture, Fault};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// `AccessTokenService` with JWTs signed with HS256: `sub` is the account id

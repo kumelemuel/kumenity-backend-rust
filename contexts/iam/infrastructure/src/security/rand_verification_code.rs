@@ -1,7 +1,7 @@
 use iam_application::ports::outbound::verification_code_service::VerificationCodeService;
 use iam_domain::model::account::code_validation::CodeValidation;
+use kernel::{BoxFuture, Fault};
 use rand::Rng;
-use shared::{BoxFuture, Fault};
 
 /// `VerificationCodeService` with `rand`: a six-digit code drawn uniformly
 /// from the thread's generator, seeded by the operating system.

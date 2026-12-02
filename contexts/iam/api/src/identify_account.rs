@@ -16,7 +16,7 @@ use iam_application::{
         IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResource,
     },
 };
-use shared::{Failure, FaultReporter};
+use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
 /// `POST /auth/identify`.
@@ -65,7 +65,7 @@ mod tests {
         *,
     };
     use iam_application::{queries::identify_account::IdentifyAccountResponse, testing::block_on};
-    use shared::{BoxFuture, Fault};
+    use kernel::{BoxFuture, Fault};
     use std::future::ready;
 
     type Outcome = Result<IdentifyAccountResponse, Failure<IdentifyAccountError>>;

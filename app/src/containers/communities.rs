@@ -2,7 +2,7 @@ use communities_api::CommunitiesApi;
 use communities_application::commands::create_community::CreateCommunityHandler;
 use communities_infrastructure::in_memory::in_memory_community::InMemoryCommunityAdapter;
 use infrastructure_uuid::UuidIdGeneratorAdapter;
-use shared::FaultReporter;
+use kernel::FaultReporter;
 use std::sync::Arc;
 
 /// Builds the adapters and use cases of `communities` and hands them to its

@@ -15,7 +15,7 @@ use iam_domain::{
     errors::{CodeValidationError, EmailError, InvalidVerification as AccountInvalidVerification},
     model::account::{code_validation::CodeValidation, email::Email},
 };
-use shared::{BoxFuture, Failure};
+use kernel::{BoxFuture, Failure};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): loads the account, builds the code, asks the

@@ -14,7 +14,7 @@ use iam_application::{
     errors::{cannot_authenticate::CannotAuthenticate, login_failed::LoginFailed},
     ports::inbound::authenticate_account_use_case::AuthenticateAccountUseCase,
 };
-use shared::{Failure, FaultReporter};
+use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
 /// `POST /auth/authenticate`.
@@ -75,7 +75,7 @@ mod tests {
     use iam_application::{
         commands::authenticate_account::AuthenticateAccountResponse, testing::block_on,
     };
-    use shared::{BoxFuture, Fault};
+    use kernel::{BoxFuture, Fault};
     use std::future::ready;
 
     type Outcome = Result<AuthenticateAccountResponse, Failure<AuthenticateAccountError>>;

@@ -4,7 +4,7 @@ mod server;
 
 use crate::{config::app::AppConfig, containers::app::AppContainer, server::Server};
 use axum::Router;
-use shared::Fault;
+use kernel::Fault;
 
 /// Builds the HTTP application with its full composition root.
 ///

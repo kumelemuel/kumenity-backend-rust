@@ -10,7 +10,7 @@ serde.workspace = true
 
 edge-http.workspace = true
 iam-application.workspace = true
-shared.workspace = true
+kernel.workspace = true
 
 [dev-dependencies]
 iam-application = { workspace = true, features = ["testing"] }

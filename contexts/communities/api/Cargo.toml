@@ -10,11 +10,11 @@ serde.workspace = true
 
 communities-application.workspace = true
 edge-http.workspace = true
-shared.workspace = true
+kernel.workspace = true
 
 [dev-dependencies]
 communities-application = { workspace = true, features = ["testing"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["full"] }
 tower = { workspace = true, features = ["util"] }
 
 [lints]

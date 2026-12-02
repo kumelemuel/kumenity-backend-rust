@@ -11,7 +11,7 @@ use super::{
     },
     VerifyAccessTokenError, VerifyAccessTokenQuery, VerifyAccessTokenResponse,
 };
-use shared::{BoxFuture, Failure};
+use kernel::{BoxFuture, Failure};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): asks for the verdict and maps it.

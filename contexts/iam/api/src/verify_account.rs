@@ -18,7 +18,7 @@ use iam_application::{
     },
     ports::inbound::verify_account_use_case::VerifyAccountUseCase,
 };
-use shared::{Failure, FaultReporter};
+use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
 /// `POST /auth/verify`.
@@ -85,7 +85,7 @@ mod tests {
         *,
     };
     use iam_application::testing::block_on;
-    use shared::{BoxFuture, Fault};
+    use kernel::{BoxFuture, Fault};
     use std::future::ready;
 
     /// Always answers the same outcome.

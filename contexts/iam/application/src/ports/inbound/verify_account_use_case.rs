@@ -1,7 +1,7 @@
 use super::super::super::commands::verify_account::{
     VerifyAccountCommand, VerifyAccountError, VerifyAccountResponse,
 };
-use shared::{BoxFuture, Failure};
+use kernel::{BoxFuture, Failure};
 
 pub trait VerifyAccountUseCase: Send + Sync {
     fn execute(

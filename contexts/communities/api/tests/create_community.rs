@@ -12,7 +12,7 @@ use communities_application::{
     },
     ports::inbound::create_community_use_case::CreateCommunityUseCase,
 };
-use shared::{BoxFuture, Failure, Fault, FaultReporter};
+use kernel::{BoxFuture, Failure, Fault, FaultReporter};
 use std::sync::Arc;
 use tower::ServiceExt;
 

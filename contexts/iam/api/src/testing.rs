@@ -3,7 +3,7 @@
 
 use axum::response::Response;
 use iam_application::testing::block_on;
-use shared::{Fault, FaultReporter};
+use kernel::{Fault, FaultReporter};
 use std::sync::Mutex;
 
 /// Body of D7: all the client sees of a `Fault`.

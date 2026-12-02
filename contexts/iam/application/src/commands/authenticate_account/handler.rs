@@ -15,7 +15,7 @@ use iam_domain::{
     errors::{CannotAuthenticate as AccountCannotAuthenticate, UsernameError},
     model::account::{hashed_password::HashedPassword, username::Username},
 };
-use shared::{BoxFuture, Failure};
+use kernel::{BoxFuture, Failure};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): loads the account, checks the password, asks the

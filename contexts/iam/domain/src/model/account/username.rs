@@ -1,5 +1,5 @@
 use super::super::super::errors::username::UsernameError;
-use shared::ValueObject;
+use kernel::ValueObject;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Username(String);

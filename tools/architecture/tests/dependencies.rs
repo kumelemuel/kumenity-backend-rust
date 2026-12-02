@@ -274,8 +274,8 @@ fn named_crates(text: &str, external: &HashMap<String, String>) -> BTreeSet<Stri
 
 /// VER-1: crates externos que nombra el código de kernel, domain y
 /// application, archivo por archivo. `hex_2_core_depends_only_on_std_and_the_kernel`
-/// mira el manifiesto: con el paquete ya en la línea base (o, en legacy,
-/// declarado para otra capa del mismo crate), un `use` nuevo no cambiaría nada.
+/// mira el manifiesto: con el paquete ya en la línea base, un `use` nuevo no
+/// cambiaría nada.
 fn core_import_violations(all: &[Crate]) -> (Vec<String>, usize) {
     let internal: Vec<&str> = all.iter().map(|c| c.name.as_str()).collect();
     let mut violations = Vec::new();
@@ -354,26 +354,6 @@ fn hex_2_core_imports_name_each_external_crate_once() {
     ))
     .collect();
     assert_eq!(violations, expected);
-}
-
-#[test]
-fn hex_2_core_imports_are_checked_in_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
-
-    let (violations, files) = core_import_violations(&common::crates_at(&fixture));
-
-    assert!(files > 0, "{violations:#?}");
-    assert_eq!(
-        violations,
-        [
-            "tools/architecture/tests/fixtures/legacy/contexts/iam/src/application/status.rs: iam (Application) \
-             nombra el crate externo `axum`",
-            "tools/architecture/tests/fixtures/legacy/contexts/iam/src/domain/token.rs: iam (Domain) \
-             nombra el crate externo `axum`",
-            "tools/architecture/tests/fixtures/legacy/shared/src/lib.rs: shared (Kernel) \
-             nombra el crate externo `serde`",
-        ]
-    );
 }
 
 #[test]
@@ -600,4 +580,16 @@ mod resolution {
             ]
         );
     }
+}
+
+/// Un contexto declarado como un solo crate (`contexts/{ctx}/Cargo.toml`) no
+/// tiene capas que clasificar: sin el modo legacy, ningún test lo leería.
+/// `crates()` se detiene en lugar de saltarlo en silencio.
+#[test]
+#[should_panic(expected = "contexts/iam es un crate por contexto")]
+fn a_crate_per_context_is_not_skipped() {
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/crate_per_context");
+
+    common::crates_at(&fixture);
 }

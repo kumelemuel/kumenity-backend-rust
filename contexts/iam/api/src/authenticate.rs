@@ -9,7 +9,7 @@ use edge_http::AuthenticatedAccount;
 use iam_application::queries::verify_access_token::{
     VerifyAccessTokenError, VerifyAccessTokenQuery,
 };
-use shared::Failure;
+use kernel::Failure;
 
 /// Middleware of `IamApi::protect`. Until R30 (D5), the 401 goes without a
 /// body.

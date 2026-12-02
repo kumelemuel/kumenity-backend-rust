@@ -34,7 +34,7 @@ use iam_application::{
     },
     testing::block_on,
 };
-use shared::{BoxFuture, Failure, Fault, FaultReporter};
+use kernel::{BoxFuture, Failure, Fault, FaultReporter};
 use std::{
     future::ready,
     sync::{Arc, Mutex},

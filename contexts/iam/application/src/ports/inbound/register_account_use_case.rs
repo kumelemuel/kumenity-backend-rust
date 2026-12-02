@@ -1,7 +1,7 @@
 use super::super::super::commands::register_account::{
     RegisterAccountCommand, RegisterAccountError, RegisterAccountResponse,
 };
-use shared::{BoxFuture, Failure};
+use kernel::{BoxFuture, Failure};
 
 pub trait RegisterAccountUseCase: Send + Sync {
     fn execute(

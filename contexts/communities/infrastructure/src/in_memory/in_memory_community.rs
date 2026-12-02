@@ -1,6 +1,6 @@
 use communities_application::ports::outbound::community_repository::CommunityRepository;
 use communities_domain::model::community::{Community, community_id::CommunityId};
-use shared::{BoxFuture, Fault};
+use kernel::{BoxFuture, Fault};
 use std::{
     collections::HashMap,
     sync::{Mutex, MutexGuard},

@@ -19,8 +19,8 @@ dependencies = [
  "infrastructure-stderr",
  "infrastructure-uuid",
  "jsonwebtoken",
+ "kernel",
  "serde_json",
- "shared",
  "tokio",
  "tower",
  "tower-http",
@@ -182,8 +182,8 @@ dependencies = [
  "axum",
  "communities-application",
  "edge-http",
+ "kernel",
  "serde",
- "shared",
  "tokio",
  "tower",
 ]
@@ -193,7 +193,7 @@ name = "communities-application"
 version = "0.1.0"
 dependencies = [
  "communities-domain",
- "shared",
+ "kernel",
 ]
 
 [[package]]
@@ -206,7 +206,7 @@ version = "0.1.0"
 dependencies = [
  "communities-application",
  "communities-domain",
- "shared",
+ "kernel",
 ]
 
 [[package]]
@@ -259,9 +259,9 @@ name = "edge-http"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "kernel",
  "serde",
  "serde_json",
- "shared",
  "tokio",
 ]
 
@@ -458,8 +458,8 @@ dependencies = [
  "axum",
  "edge-http",
  "iam-application",
+ "kernel",
  "serde",
- "shared",
  "tower",
 ]
 
@@ -468,14 +468,14 @@ name = "iam-application"
 version = "0.1.0"
 dependencies = [
  "iam-domain",
- "shared",
+ "kernel",
 ]
 
 [[package]]
 name = "iam-domain"
 version = "0.1.0"
 dependencies = [
- "shared",
+ "kernel",
 ]
 
 [[package]]
@@ -486,9 +486,9 @@ dependencies = [
  "iam-application",
  "iam-domain",
  "jsonwebtoken",
+ "kernel",
  "rand",
  "serde",
- "shared",
  "tokio",
 ]
 
@@ -506,14 +506,14 @@ dependencies = [
 name = "infrastructure-stderr"
 version = "0.1.0"
 dependencies = [
- "shared",
+ "kernel",
 ]
 
 [[package]]
 name = "infrastructure-uuid"
 version = "0.1.0"
 dependencies = [
- "shared",
+ "kernel",
  "uuid",
 ]
 
@@ -547,6 +547,10 @@ dependencies = [
  "serde_json",
  "simple_asn1",
 ]
+
+[[package]]
+name = "kernel"
+version = "0.1.0"
 
 [[package]]
 name = "libc"
@@ -884,10 +888,6 @@ dependencies = [
  "ryu",
  "serde",
 ]
-
-[[package]]
-name = "shared"
-version = "0.1.0"
 
 [[package]]
 name = "shlex"

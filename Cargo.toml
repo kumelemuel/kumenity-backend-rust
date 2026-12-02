@@ -4,7 +4,7 @@ members = [
     "contexts/*/*",
     "edge/*",
     "infrastructure/*",
-    "tools/*",
+    "tools/architecture",
 ]
 resolver = "3"
 
@@ -22,7 +22,7 @@ iam-domain = { path = "contexts/iam/domain" }
 iam-application = { path = "contexts/iam/application" }
 iam-infrastructure = { path = "contexts/iam/infrastructure" }
 iam-api = { path = "contexts/iam/api" }
-shared = { path = "shared" }
+kernel = { path = "kernel" }
 edge-http = { path = "edge/http" }
 infrastructure-stderr = { path = "infrastructure/stderr" }
 infrastructure-uuid = { path = "infrastructure/uuid" }
@@ -38,7 +38,7 @@ rand = "0.8.5"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1"
 syn = { version = "2", features = ["full", "visit"] }
-tokio = { version = "1", features = ["full"] }
+tokio = "1"
 toml = "0.8"
 tower = "0.5.3"
 tower-http = { version = "0.6.8", features = ["catch-panic", "trace"] }
