@@ -101,7 +101,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{D7_BODY, SpyFaultReporterAdapter, body_of},
+        super::testing::{SpyFaultReporterAdapter, assert_problem, assert_unexpected_problem},
         *,
     };
     use communities_application::{
@@ -178,14 +178,6 @@ mod tests {
         call(Arc::new(StubCreateCommunityUseCase(outcome)))
     }
 
-    fn assert_body(response: Response, status: StatusCode, code: &str, message: &str) {
-        assert_eq!(response.status(), status);
-        assert_eq!(
-            body_of(response),
-            format!(r#"{{"code":"{code}","message":"{message}"}}"#)
-        );
-    }
-
     #[test]
     fn the_identity_subject_is_the_owner_of_the_command() {
         let spy = Arc::new(SpyCreateCommunityUseCase::default());
@@ -202,7 +194,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fault_returns_500_with_the_d7_body() {
+    fn a_fault_returns_500_with_the_unexpected_problem() {
         let faults = Arc::new(SpyFaultReporterAdapter::default());
 
         let response = call_reporting_to(
@@ -212,8 +204,7 @@ mod tests {
             faults.clone(),
         );
 
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body_of(response), D7_BODY);
+        assert_unexpected_problem(response);
         assert_eq!(
             faults.reported(),
             vec!["db.internal:5432 refused".to_string()]
@@ -222,7 +213,7 @@ mod tests {
 
     #[test]
     fn a_slug_validation_returns_400_communities_invalid_community_slug() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Validation {
                     field: CreateCommunityField::Slug,
@@ -236,7 +227,7 @@ mod tests {
 
     #[test]
     fn a_name_validation_returns_400_communities_invalid_community_name() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Validation {
                     field: CreateCommunityField::Name,
@@ -250,7 +241,7 @@ mod tests {
 
     #[test]
     fn a_slug_conflict_returns_409_communities_slug_already_exists() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Conflict {
                     resource: CreateCommunityResource::Slug,
@@ -264,7 +255,7 @@ mod tests {
 
     #[test]
     fn a_nil_owner_returns_400_iam_invalid_account_id() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Validation {
                     field: CreateCommunityField::Owner(OwnerRejection::Nil),
@@ -278,7 +269,7 @@ mod tests {
 
     #[test]
     fn a_malformed_owner_returns_400_iam_invalid_account_id_format() {
-        assert_body(
+        assert_problem(
             respond(|| {
                 Failure::expected(Validation {
                     field: CreateCommunityField::Owner(OwnerRejection::WrongFormat),
