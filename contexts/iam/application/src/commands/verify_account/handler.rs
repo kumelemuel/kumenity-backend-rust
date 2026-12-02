@@ -1,7 +1,8 @@
 use super::{
     super::super::{
         errors::{
-            invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
+            already_verified::AlreadyVerified, invalid_verification::InvalidVerification,
+            not_found::NotFound, validation::Validation,
         },
         ports::{
             inbound::verify_account_use_case::VerifyAccountUseCase,
@@ -68,13 +69,10 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
 
             let account = account
                 .confirm(code)
-                // A wrong code and an account already verified are still the
-                // same answer (D1) until D21 tells them apart.
+                // Each domain refusal to its own leaf (D21).
                 .map_err(|error| match error {
-                    AccountConfirmationError::WrongCode
-                    | AccountConfirmationError::AlreadyVerified => {
-                        Failure::expected(InvalidVerification)
-                    }
+                    AccountConfirmationError::WrongCode => Failure::expected(InvalidVerification),
+                    AccountConfirmationError::AlreadyVerified => Failure::expected(AlreadyVerified),
                 })?;
 
             self.account_repository.save(&account).await?;
@@ -224,9 +222,10 @@ mod tests {
         );
     }
 
-    /// D1: verifying an account already verified is `InvalidVerification`.
+    /// D21: verifying an account already verified is `AlreadyVerified`,
+    /// not the `InvalidVerification` of a wrong code.
     #[test]
-    fn fails_with_invalid_verification_when_account_is_already_verified() {
+    fn fails_with_already_verified_when_account_is_already_verified() {
         let repo = pending();
         verify_with(repo.clone(), valid_command()).expect("first verification");
 
@@ -235,8 +234,8 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(VerifyAccountError::InvalidVerification(
-                    InvalidVerification
+                Err(Failure::Expected(VerifyAccountError::AlreadyVerified(
+                    AlreadyVerified
                 )))
             ),
             "{result:?}"

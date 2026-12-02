@@ -172,7 +172,7 @@ fn verification_code_is_six_digits() {
 }
 
 #[test]
-fn verifying_twice_fails_with_invalid_verification() {
+fn verifying_twice_fails_with_already_verified() {
     let iam = iam();
     iam.register_ana();
     let code = iam.delivered_code("ana@example.com");
@@ -183,7 +183,7 @@ fn verifying_twice_fails_with_invalid_verification() {
     assert!(
         matches!(
             error,
-            Failure::Expected(VerifyAccountError::InvalidVerification(_))
+            Failure::Expected(VerifyAccountError::AlreadyVerified(_))
         ),
         "{error:?}"
     );

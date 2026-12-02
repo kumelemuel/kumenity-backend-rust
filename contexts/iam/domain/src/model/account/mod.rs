@@ -108,16 +108,16 @@ impl Account {
     }
 
     /// Confirms the registration with the delivered `code` and returns the
-    /// active account; `self` stays as it was (HEX-7.3).
+    /// active account; `self` stays as it was (HEX-7.3). An account no
+    /// longer pending is `AlreadyVerified`, whatever the code (D21).
     pub fn confirm(&self, code: CodeValidation) -> Result<Self, AccountConfirmationError> {
         match self.status {
             AccountStatus::Registered { code_validation } if code_validation == code => Ok(Self {
                 status: AccountStatus::Active,
                 ..self.clone()
             }),
-            // A wrong code and an account no longer pending are still the
-            // same answer (D1) until D21 tells them apart.
-            _ => Err(AccountConfirmationError::WrongCode),
+            AccountStatus::Registered { .. } => Err(AccountConfirmationError::WrongCode),
+            AccountStatus::Active => Err(AccountConfirmationError::AlreadyVerified),
         }
     }
 }
@@ -205,12 +205,16 @@ mod tests {
         assert_eq!(*account.status(), AccountFactory::pending(123_123));
     }
 
+    /// D21: an account no longer pending is told apart from a wrong code.
     #[test]
     fn should_not_allow_confirmation_from_non_registered_states() {
         let user = AccountFactory::dummy_account_with_status(AccountStatus::Active);
         let code = CodeValidation::new(123123).unwrap();
 
-        assert!(user.confirm(code).is_err());
+        assert_eq!(
+            user.confirm(code).err(),
+            Some(AccountConfirmationError::AlreadyVerified)
+        );
     }
 
     #[test]
