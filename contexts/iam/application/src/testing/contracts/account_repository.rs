@@ -158,6 +158,30 @@ pub async fn finds_by_the_normalized_email_and_username<R: AccountRepository>(
     );
 }
 
+/// El username se busca por su clave canónica (D13 b): cualquier combinación
+/// de mayúsculas encuentra la cuenta, y la cuenta conserva la forma con la que
+/// se escribió al registrarse.
+pub async fn finds_by_the_username_key_and_keeps_the_written_form<R: AccountRepository>(
+    new_adapter: impl Fn() -> R,
+) {
+    let adapter = new_adapter();
+    let saved = account("Ana", "ana@example.com");
+    save(&adapter, &saved).await;
+
+    for casing in ["Ana", "ana", "ANA", "aNa"] {
+        let found = by_username(&adapter, casing).await;
+
+        assert_eq!(found, Some(snapshot(&saved)), "{casing:?}");
+        assert_eq!(
+            found
+                .map(|(_, username, ..)| username.value().clone())
+                .as_deref(),
+            Some("Ana"),
+            "{casing:?}"
+        );
+    }
+}
+
 /// Con varias cuentas, cada email y cada username encuentran la suya.
 pub async fn finds_each_account_by_its_own_email_and_username<R: AccountRepository>(
     new_adapter: impl Fn() -> R,
@@ -263,6 +287,13 @@ macro_rules! account_repository_contract {
                 ($run)(contract::finds_by_the_normalized_email_and_username(|| {
                     $new_adapter
                 }));
+            }
+
+            #[test]
+            fn finds_by_the_username_key_and_keeps_the_written_form() {
+                ($run)(
+                    contract::finds_by_the_username_key_and_keeps_the_written_form(|| $new_adapter),
+                );
             }
 
             #[test]

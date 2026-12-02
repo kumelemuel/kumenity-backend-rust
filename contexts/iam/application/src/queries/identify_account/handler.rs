@@ -70,7 +70,7 @@ mod tests {
         super::super::super::testing::{AccountOperation, FakeAccountAdapter, block_on},
         *,
     };
-    use iam_domain::model::account::account_factory::AccountFactory;
+    use iam_domain::model::account::{Account, account_factory::AccountFactory};
 
     type Outcome = Result<IdentifyAccountResponse, Failure<IdentifyAccountError>>;
 
@@ -149,6 +149,27 @@ mod tests {
         assert_eq!(
             result.map(|found| found.username).ok().as_deref(),
             Some("dummy")
+        );
+    }
+
+    /// D13 b: looked up by the key of the username, and answered with the
+    /// username as it was registered, not as it was sent.
+    #[test]
+    fn identifies_with_a_username_in_another_casing() {
+        let dummy = AccountFactory::dummy_account();
+        let repo = Arc::new(FakeAccountAdapter::containing([Account::restore(
+            dummy.id().clone(),
+            Username::new("Dummy".to_string()).expect("invariante: username de prueba válido"),
+            dummy.email().clone(),
+            dummy.password().clone(),
+            *dummy.status(),
+        )]));
+
+        let result = identify_with(repo, "dUMMY");
+
+        assert_eq!(
+            result.map(|found| found.username).ok().as_deref(),
+            Some("Dummy")
         );
     }
 

@@ -119,7 +119,7 @@ impl AccountRepository for FakeAccountAdapter {
             let accounts = self.store(AccountOperation::FindByUsername)?;
             Ok(accounts
                 .iter()
-                .find(|account| account.username().value() == username.value())
+                .find(|account| account.username().key() == username.key())
                 .cloned())
         })
     }

@@ -37,7 +37,7 @@ impl AccountRepository for InMemoryAccountAdapter {
             Ok(self
                 .store()
                 .values()
-                .find(|account| account.username().value() == username.value())
+                .find(|account| account.username().key() == username.key())
                 .cloned())
         })
     }

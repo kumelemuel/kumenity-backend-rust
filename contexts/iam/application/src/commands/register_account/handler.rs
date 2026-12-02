@@ -391,6 +391,29 @@ mod tests {
         );
     }
 
+    /// The username is unique by its key, not by its casing (D13 b).
+    #[test]
+    fn fails_with_conflict_when_username_differs_only_in_casing() {
+        let repo = Arc::new(FakeAccountAdapter::containing([registered(
+            "Ana",
+            "other@example.com",
+        )]));
+
+        let result = register_with(repo, with("ana", "ana@example.com", "password123456789"));
+
+        assert!(
+            matches!(
+                result,
+                Err(Failure::Expected(RegisterAccountError::Conflict(
+                    Conflict {
+                        resource: RegisterAccountResource::Username
+                    }
+                )))
+            ),
+            "{result:?}"
+        );
+    }
+
     /// Format before conflict: `register_rejects_invalid_username_before_checking_taken_email`.
     #[test]
     fn fails_with_validation_on_invalid_username_before_checking_taken_email() {

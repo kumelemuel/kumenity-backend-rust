@@ -250,6 +250,24 @@ mod tests {
         assert!(result.is_ok(), "{result:?}");
     }
 
+    /// D13 b: the username is looked up by its key, so any casing finds the
+    /// account.
+    #[test]
+    fn authenticates_with_a_username_in_another_casing() {
+        let use_case = AuthenticateAccountHandler::new(
+            Arc::new(FakeAccountAdapter::containing([dummy_account(
+                AccountStatus::Active,
+            )])),
+            Arc::new(FixedPasswordHashingAdapter::new()),
+            Arc::new(FakeAccessTokenAdapter::new()),
+            hash_of("decoy"),
+        );
+
+        let result = block_on(use_case.execute(command("DuMMY", PASSWORD)));
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+
     #[test]
     fn fails_with_unexpected_when_find_by_username_fails() {
         let use_case = AuthenticateAccountHandler::new(
