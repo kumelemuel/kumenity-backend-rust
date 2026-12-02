@@ -94,7 +94,7 @@ pub async fn truncated_hash_is_a_fault<S: PasswordHashingService>(new_service: i
 /// Genera un `#[test]` por caso del contrato para un adaptador.
 ///
 /// `run`: ejecuta el future de cada caso (`block_on` para los dobles y Argon2,
-/// que hoy bloquea; pasa a un runtime real en R28, con `spawn_blocking`).
+/// que hoy bloquea; pasa a un runtime real en R28b, con `spawn_blocking`).
 #[macro_export]
 macro_rules! password_hashing_service_contract {
     (new_service: $new_service:expr, run: $run:expr $(,)?) => {
