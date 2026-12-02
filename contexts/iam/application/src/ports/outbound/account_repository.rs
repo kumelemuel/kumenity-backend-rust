@@ -4,6 +4,9 @@ use kernel::{BoxFuture, Fault};
 /// Persistencia de cuentas. No declara errores (ERR-3): cualquier falla técnica
 /// es `Fault` (árbol B). "No existe" no es un error: `find_*` devuelve `None`.
 pub trait AccountRepository: Send + Sync {
+    /// Busca por la clave del username (`Username::key()`, D13 b), calculada
+    /// en Rust y comparada literalmente; devuelve la cuenta con su username en
+    /// la forma escrita al registrarse.
     fn find_by_username<'a>(
         &'a self,
         username: &'a Username,

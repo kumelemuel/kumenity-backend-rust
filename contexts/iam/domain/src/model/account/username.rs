@@ -1,6 +1,9 @@
 use super::super::super::errors::username::UsernameError;
 use kernel::ValueObject;
 
+/// A username as it was written (trimmed). Two usernames are the same
+/// username when their `key()` matches (D13 b): `==` and `Hash` compare the
+/// written form, so neither decides uniqueness or lookup.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Username(String);
 

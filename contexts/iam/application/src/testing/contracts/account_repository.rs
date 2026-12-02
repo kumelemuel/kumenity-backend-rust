@@ -182,6 +182,24 @@ pub async fn finds_by_the_username_key_and_keeps_the_written_form<R: AccountRepo
     }
 }
 
+/// La clave es la de `Username::key()`, calculada con las minúsculas de
+/// Unicode, no las del motor: un username no ASCII se encuentra en otras
+/// mayúsculas, y un `_` es un carácter, no un comodín. Un adaptador que
+/// delegue la comparación en `lower()` con una collation sin Unicode, o en
+/// `ILIKE`, no pasa este caso.
+pub async fn compares_the_username_key_by_unicode_lowercase_and_literally<R: AccountRepository>(
+    new_adapter: impl Fn() -> R,
+) {
+    let adapter = new_adapter();
+    let nandu = account("Ñandú", "nandu@example.com");
+    save(&adapter, &nandu).await;
+    save(&adapter, &account("ana_b", "ana_b@example.com")).await;
+
+    assert_eq!(by_username(&adapter, "ÑANDÚ").await, Some(snapshot(&nandu)));
+    assert_eq!(by_username(&adapter, "ñandú").await, Some(snapshot(&nandu)));
+    assert_eq!(by_username(&adapter, "ANAXB").await, None);
+}
+
 /// Con varias cuentas, cada email y cada username encuentran la suya.
 pub async fn finds_each_account_by_its_own_email_and_username<R: AccountRepository>(
     new_adapter: impl Fn() -> R,
@@ -293,6 +311,15 @@ macro_rules! account_repository_contract {
             fn finds_by_the_username_key_and_keeps_the_written_form() {
                 ($run)(
                     contract::finds_by_the_username_key_and_keeps_the_written_form(|| $new_adapter),
+                );
+            }
+
+            #[test]
+            fn compares_the_username_key_by_unicode_lowercase_and_literally() {
+                ($run)(
+                    contract::compares_the_username_key_by_unicode_lowercase_and_literally(|| {
+                        $new_adapter
+                    }),
                 );
             }
 
