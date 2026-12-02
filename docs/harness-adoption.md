@@ -99,9 +99,9 @@ Solo suman las filas con costo registrado en [`costs.md`](harness-adoption/costs
 | 6: kernel y borde | R25, R26, R26b, R26c, R26d, R30a, R30b, R30c, R31 | $26.52 | — |
 | 7: crates por capa | R27, R28a, R28b, R29, R29b | $27.93 | — |
 | Sincronizaciones | S1 $3.81, S2, S3 $1.09, S4 $3.60, S5 $2.82 | $11.32 | S2 (#33); la primera sesión de S3 (S3 está medida en parte) |
-| Replanificaciones | P1 $4.32 (con #40), P2 $10.61, P3 $7.40, P4 | $22.33 | P4: pendiente hasta el `/cost` de esta sesión |
+| Replanificaciones | P1 $4.32 (con #40), P2 $10.61, P3 $7.40, P4 $5.69 | $28.02 | — |
 | Fuera del plan | #32 $0.85 | $0.85 | #18 a #23 (antes del plan), #57 y #59 (partición del documento) |
-| **Total medido** | | **$199.94** | |
+| **Total medido** | | **$205.63** | |
 
 ### Costo promedio por tamaño de rebanada
 
