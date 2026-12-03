@@ -194,6 +194,21 @@ async fn register_accepts_password_of_exactly_8_chars() {
     );
 }
 
+/// 4 characters, 8 bytes: the minimum counts characters.
+#[tokio::test]
+async fn register_rejects_password_of_4_multibyte_characters() {
+    let app = app().await;
+
+    let response = register(&app, "ana", "ana@example.com", "ññññ").await;
+
+    assert_error(
+        &response,
+        StatusCode::BAD_REQUEST,
+        "IAM_PASSWORD_TOO_SHORT",
+        "Password must be at least 8 characters long.",
+    );
+}
+
 #[tokio::test]
 async fn register_validates_password_before_username_and_email() {
     let app = app().await;

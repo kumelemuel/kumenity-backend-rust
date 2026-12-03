@@ -4,7 +4,7 @@ pub struct PasswordPolicy;
 
 impl PasswordPolicy {
     pub fn validate(raw: &str) -> Result<(), PasswordPolicyError> {
-        if raw.len() < 8 {
+        if raw.chars().count() < 8 {
             return Err(PasswordPolicyError::TooShort);
         }
 
@@ -37,6 +37,16 @@ mod tests {
     #[test]
     fn rejects_password_shorter_than_minimum_length() {
         let password = "short";
+
+        let result = PasswordPolicy::validate(password);
+
+        assert_eq!(result, Err(PasswordPolicyError::TooShort));
+    }
+
+    #[test]
+    fn rejects_password_of_4_multibyte_characters() {
+        // 4 characters, 8 bytes: the minimum counts characters.
+        let password = "ññññ";
 
         let result = PasswordPolicy::validate(password);
 
