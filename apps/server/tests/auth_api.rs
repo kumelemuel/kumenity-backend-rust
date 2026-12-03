@@ -230,6 +230,21 @@ async fn register_accepts_username_length_bounds() {
     assert_eq!(long.status, StatusCode::CREATED, "{}", long.raw_body);
 }
 
+/// 32 characters, 64 bytes: the limit counts characters.
+#[tokio::test]
+async fn register_accepts_username_of_32_accented_characters() {
+    let app = app().await;
+
+    let response = register(&app, &"é".repeat(32), "ana@example.com", PASSWORD).await;
+
+    assert_eq!(
+        response.status,
+        StatusCode::CREATED,
+        "{}",
+        response.raw_body
+    );
+}
+
 #[tokio::test]
 async fn register_rejects_invalid_emails() {
     let app = app().await;
