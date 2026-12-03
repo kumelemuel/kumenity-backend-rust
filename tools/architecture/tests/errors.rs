@@ -5,7 +5,10 @@ mod common;
 
 use common::{Layer, assert_no_violations, crates, parse, relative, rust_files};
 use proc_macro2::{TokenStream, TokenTree};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 use syn::{spanned::Spanned, visit::Visit};
 
 /// Rutas con las que se nombra `std::error::Error` sin alias.
@@ -646,12 +649,9 @@ fn err_4_driving_folds_are_exhaustive() {
     );
 }
 
-#[test]
-fn err_4_driving_folds_are_checked_in_legacy_contexts() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
-
-    let (violations, folds) = catch_all_violations(&common::crates_at(&fixture));
-
+/// Los comodines que el fixture de billing planta en su adaptador driving: uno
+/// por cada `bad_*`, ninguno de los `ok_*` ni del código de test.
+fn assert_billing_catch_alls(violations: &[String], folds: usize) {
     let shown: Vec<&str> = violations
         .iter()
         .map(|v| v.split_once(": ").map_or(v.as_str(), |(_, rest)| rest))
@@ -668,7 +668,6 @@ fn err_4_driving_folds_are_checked_in_legacy_contexts() {
              el fold del contrato es un `match` que nombra cada una (ERR-4)"
         )
     };
-    // Una por cada `bad_*` del fixture; ninguna de los `ok_*` ni del código de test.
     let expected = [
         arm("ChargeError", "_", 10),
         arm("Field", "_other", 17),
@@ -685,4 +684,337 @@ fn err_4_driving_folds_are_checked_in_legacy_contexts() {
     assert_eq!(shown, expected, "{violations:#?}");
     // 8 `match` y 3 folds parciales de los `bad_*`, y 3 `match` de los `ok_*`.
     assert_eq!(folds, 14, "{violations:#?}");
+}
+
+/// El detector sobre crates por capa: el contrato está en `billing-application`
+/// y el adaptador en `billing-api`.
+#[test]
+fn err_4_driving_folds_are_checked_in_layered_contexts() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered");
+
+    let (violations, folds) = catch_all_violations(&common::crates_at(&fixture));
+
+    assert_billing_catch_alls(&violations, folds);
+}
+
+/// Violaciones de ERR-4 en los extractores `Extension` de api y del borde, y
+/// cuántos parámetros con `Extension` revisó. `Extension` se reconoce por
+/// nombre, con los alias del archivo (`use … Extension as X` en cualquier
+/// módulo y `type X = Extension<…>`). No lee el código de test.
+fn extension_violations(all: &[common::Crate]) -> (Vec<String>, usize) {
+    fn last_is(path: &syn::Path, names: &BTreeSet<String>) -> bool {
+        path.segments
+            .last()
+            .is_some_and(|s| names.contains(&s.ident.to_string()))
+    }
+    /// ¿El tipo de nivel superior es `Extension` (o un alias)?
+    fn is_extension(ty: &syn::Type, names: &BTreeSet<String>) -> bool {
+        matches!(ty, syn::Type::Path(p) if last_is(&p.path, names))
+    }
+    /// ¿Nombra `Extension` en algún nivel?
+    fn mentions(ty: &syn::Type, names: &BTreeSet<String>) -> bool {
+        let syn::Type::Path(p) = ty else {
+            return false;
+        };
+        last_is(&p.path, names)
+            || p.path.segments.iter().any(|s| match &s.arguments {
+                syn::PathArguments::AngleBracketed(args) => args
+                    .args
+                    .iter()
+                    .any(|a| matches!(a, syn::GenericArgument::Type(t) if mentions(t, names))),
+                _ => false,
+            })
+    }
+    /// `Extension<Account>`, `axum::Extension<Account>`: la ruta del tipo con
+    /// sus argumentos; lo que no es una ruta, `…`.
+    fn quote_type(ty: &syn::Type) -> String {
+        let syn::Type::Path(p) = ty else {
+            return "…".into();
+        };
+        p.path
+            .segments
+            .iter()
+            .map(|s| match &s.arguments {
+                syn::PathArguments::AngleBracketed(args) => {
+                    let args: Vec<String> = args
+                        .args
+                        .iter()
+                        .map(|a| match a {
+                            syn::GenericArgument::Type(t) => quote_type(t),
+                            _ => "…".into(),
+                        })
+                        .collect();
+                    format!("{}<{}>", s.ident, args.join(", "))
+                }
+                _ => s.ident.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("::")
+    }
+
+    /// Nombres de `Extension` en el archivo: el propio, los `use … as` y los
+    /// alias de tipo, hasta que no aparece ninguno nuevo.
+    struct Names(BTreeSet<String>);
+    impl<'ast> Visit<'ast> for Names {
+        fn visit_use_rename(&mut self, r: &'ast syn::UseRename) {
+            if self.0.contains(&r.ident.to_string()) {
+                self.0.insert(r.rename.to_string());
+            }
+        }
+        fn visit_item_type(&mut self, t: &'ast syn::ItemType) {
+            if is_extension(&t.ty, &self.0) {
+                self.0.insert(t.ident.to_string());
+            }
+            syn::visit::visit_item_type(self, t);
+        }
+    }
+
+    /// `(línea, tipo, sin envolver)` de cada parámetro que nombra `Extension`.
+    struct Parameters<'a> {
+        names: &'a BTreeSet<String>,
+        found: Vec<(usize, String, bool)>,
+    }
+    impl Parameters<'_> {
+        fn parameter(&mut self, ty: &syn::Type) {
+            if mentions(ty, self.names) {
+                self.found.push((
+                    ty.span().start().line,
+                    quote_type(ty),
+                    is_extension(ty, self.names),
+                ));
+            }
+        }
+    }
+    impl<'ast> Visit<'ast> for Parameters<'_> {
+        fn visit_signature(&mut self, sig: &'ast syn::Signature) {
+            for input in &sig.inputs {
+                if let syn::FnArg::Typed(t) = input {
+                    self.parameter(&t.ty);
+                }
+            }
+            syn::visit::visit_signature(self, sig);
+        }
+        fn visit_expr_closure(&mut self, c: &'ast syn::ExprClosure) {
+            for input in &c.inputs {
+                if let syn::Pat::Type(t) = input {
+                    self.parameter(&t.ty);
+                }
+            }
+            syn::visit::visit_expr_closure(self, c);
+        }
+    }
+
+    let mut violations = Vec::new();
+    let mut checked = 0;
+    for krate in all
+        .iter()
+        .filter(|c| matches!(c.layer, Layer::Api | Layer::Edge))
+    {
+        let files = krate.files("src");
+        let test_code = common::TestCode::of(&files, common::mentions_test);
+        // `is_test_line` también cubre los archivos enteros de test.
+        for path in &files {
+            let file = parse(path);
+            let mut names = Names(BTreeSet::from(["Extension".to_string()]));
+            loop {
+                let before = names.0.len();
+                names.visit_file(&file);
+                if names.0.len() == before {
+                    break;
+                }
+            }
+            let mut parameters = Parameters {
+                names: &names.0,
+                found: Vec::new(),
+            };
+            parameters.visit_file(&file);
+            for (line, ty, bare) in parameters.found {
+                if test_code.is_test_line(path, line) {
+                    continue;
+                }
+                checked += 1;
+                if bare {
+                    violations.push(format!(
+                        "{}:{line}: `{ty}` fuera de `Option`: si falta la capa que lo \
+                         inserta, axum responde 500 sin pasar por `unexpected` (ERR-4); \
+                         recíbelo en `Option<…>` (o `Result`) y responde su ausencia: el error \
+                         del contrato si es de negocio (la identidad, 401), `unexpected` si es \
+                         de cableado",
+                        relative(path)
+                    ));
+                }
+            }
+        }
+    }
+    (violations, checked)
+}
+
+/// ERR-4: un extractor `Extension<T>` sin envolver responde 500 (sin pasar por
+/// `unexpected` ni por el `FaultReporter`) cuando falta la capa que lo inserta,
+/// p. ej. la identidad sin el middleware de autenticación. El handler lo recibe
+/// en `Option<Extension<T>>` (o `Result`) y responde el error de su contrato
+/// (401). No mira el código de test.
+#[test]
+fn err_4_extensions_are_optional() {
+    let (violations, extractors) = extension_violations(&crates());
+
+    assert_no_violations(
+        "err_4_extensions_are_optional",
+        "ERR-4: un extractor `Extension<…>` de api o del borde va en `Option` (o `Result`)",
+        &[("parámetros `Extension` en api y el borde", extractors)],
+        violations,
+    );
+}
+
+#[test]
+fn err_4_extensions_are_checked_in_layered_contexts() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered");
+
+    let (violations, extractors) = extension_violations(&common::crates_at(&fixture));
+
+    // Violación: el borde (`guard`), y en iam-api `me`, `aliased` (alias del
+    // `use`), `full` (ruta completa), la closure de `routes`, `by_type` (alias
+    // de tipo) y `inner::nested` (alias en un módulo). Cuentan pero no son
+    // violación: `optional` y `checked`. No se revisa el código de test.
+    assert_eq!(extractors, 9, "{violations:#?}");
+    let shown: Vec<&str> = violations
+        .iter()
+        .map(|v| v.rsplit("fixtures/layered/").next().unwrap_or(v))
+        .collect();
+    let rule = "fuera de `Option`: si falta la capa que lo inserta, axum responde 500 sin \
+                pasar por `unexpected` (ERR-4); recíbelo en `Option<…>` (o `Result`) y \
+                responde su ausencia: el error del contrato si es de negocio (la identidad, \
+                401), `unexpected` si es de cableado";
+    assert_eq!(
+        shown,
+        [
+            format!("edge/http/src/lib.rs:4: `Extension<u32>` {rule}"),
+            format!("contexts/iam/api/src/me.rs:8: `Extension<Account>` {rule}"),
+            format!("contexts/iam/api/src/me.rs:13: `Ext<Account>` {rule}"),
+            format!("contexts/iam/api/src/me.rs:18: `axum::Extension<Account>` {rule}"),
+            format!("contexts/iam/api/src/me.rs:36: `Extension<Account>` {rule}"),
+            format!("contexts/iam/api/src/me.rs:42: `Identity` {rule}"),
+            format!("contexts/iam/api/src/me.rs:51: `E<super::Account>` {rule}"),
+        ],
+        "{violations:#?}"
+    );
+}
+
+/// `(archivo:línea, qué)` de cada 500 escrito en el código de producción de
+/// `all` fuera del borde, y cuántos archivos revisó.
+fn internal_error_violations(all: &[common::Crate]) -> (Vec<String>, usize) {
+    /// `INTERNAL_SERVER_ERROR` y `from_u16(500…)` en todos los tokens, también
+    /// dentro de macros: `(línea, qué)`.
+    const NUMERIC: &[&str] = &["from_u16", "status", "try_from"];
+    /// Las cifras iniciales del literal, sin sufijo (`500_u16` → `500`).
+    fn digits(literal: &str) -> String {
+        literal.chars().take_while(char::is_ascii_digit).collect()
+    }
+    fn scan(tokens: TokenStream, found: &mut Vec<(usize, String)>) {
+        let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+        for (i, token) in tokens.iter().enumerate() {
+            match token {
+                TokenTree::Group(g) => scan(g.stream(), found),
+                TokenTree::Ident(id) if id == "INTERNAL_SERVER_ERROR" => {
+                    found.push((id.span().start().line, "INTERNAL_SERVER_ERROR".into()));
+                }
+                // `from_u16(500)`, `.status(500)`, `try_from(500_u16)`: el
+                // número como primer argumento, con cualquier sufijo o `_`.
+                TokenTree::Ident(id) if NUMERIC.contains(&id.to_string().as_str()) => {
+                    if let Some(TokenTree::Group(args)) = tokens.get(i + 1)
+                        && let Some(TokenTree::Literal(lit)) = args.stream().into_iter().next()
+                        && digits(&lit.to_string()) == "500"
+                    {
+                        found.push((id.span().start().line, format!("{id}(500)")));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let mut violations = Vec::new();
+    let mut files = 0;
+    // Los crates que construyen respuestas. Infrastructure lee el 500 de un
+    // tercero para traducirlo (ERR-3), no lo produce; el núcleo no ve `http`
+    // (HEX-2).
+    for krate in all
+        .iter()
+        .filter(|c| matches!(c.layer, Layer::Api | Layer::Bootstrap | Layer::Edge))
+    {
+        let sources = krate.files("src");
+        let test_code = common::TestCode::of(&sources, common::mentions_test);
+        for path in &sources {
+            if test_code.is_test_file(path) {
+                continue;
+            }
+            let text = std::fs::read_to_string(path).expect("invariante: archivo legible");
+            // En el borde, el 500 de `unexpected`: el archivo de `UnexpectedProblem`.
+            if krate.layer == Layer::Edge && text.contains("struct UnexpectedProblem") {
+                continue;
+            }
+            files += 1;
+            let tokens: TokenStream = text.parse().expect("invariante: tokens válidos");
+            let mut found = Vec::new();
+            scan(tokens, &mut found);
+            for (line, what) in found {
+                if !test_code.is_test_line(path, line) {
+                    violations.push(format!(
+                        "{}:{line}: `{what}` — un 500 fuera del borde no pasa por \
+                         `unexpected` ni por el `FaultReporter` (ERR-4): devuelve el `Fault` \
+                         y que el borde lo traduzca",
+                        relative(path)
+                    ));
+                }
+            }
+        }
+    }
+    (violations, files)
+}
+
+/// ERR-4: un 500 sale solo del borde, por `unexpected`, que reporta el `Fault`
+/// al `FaultReporter`. `StatusCode::INTERNAL_SERVER_ERROR` o
+/// `StatusCode::from_u16(500)` en otro crate es un 500 sin reporte. No lee el
+/// código de test.
+#[test]
+fn err_4_internal_server_error_only_at_the_edge() {
+    let (violations, files) = internal_error_violations(&crates());
+
+    assert_no_violations(
+        "err_4_internal_server_error_only_at_the_edge",
+        "ERR-4: un 500 solo sale del borde (edge/*), por `unexpected` y el `FaultReporter`",
+        &[("archivos de producción fuera del borde", files)],
+        violations,
+    );
+}
+
+#[test]
+fn err_4_internal_server_error_is_checked_in_layered_contexts() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered");
+
+    let (violations, _) = internal_error_violations(&common::crates_at(&fixture));
+
+    // Violación: en el borde, el 500 fuera del archivo de `UnexpectedProblem`;
+    // en billing-api, el nombre, `from_u16(500)`, dentro de una macro,
+    // `.status(500)`, `try_from(500_u16)` y bajo `cfg(not(test))`. No
+    // cuentan: `problem.rs` del borde, `from_u16(502)`, el módulo de test y la
+    // comparación de iam-infrastructure (infrastructure no se revisa).
+    let shown: Vec<&str> = violations
+        .iter()
+        .map(|v| v.split(" — ").next().unwrap_or(v))
+        .map(|v| v.rsplit("fixtures/layered/").next().unwrap_or(v))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "edge/http/src/lib.rs:10: `INTERNAL_SERVER_ERROR`",
+            "contexts/billing/api/src/status.rs:6: `INTERNAL_SERVER_ERROR`",
+            "contexts/billing/api/src/status.rs:10: `from_u16(500)`",
+            "contexts/billing/api/src/status.rs:14: `INTERNAL_SERVER_ERROR`",
+            "contexts/billing/api/src/status.rs:19: `status(500)`",
+            "contexts/billing/api/src/status.rs:25: `try_from(500)`",
+            "contexts/billing/api/src/status.rs:31: `INTERNAL_SERVER_ERROR`",
+        ],
+        "{violations:#?}"
+    );
 }

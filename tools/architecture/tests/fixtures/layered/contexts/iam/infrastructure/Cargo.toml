@@ -1,0 +1,10 @@
+[package]
+name = "iam-infrastructure"
+
+[dependencies]
+kernel.workspace = true
+iam-application.workspace = true
+
+# En [dev-dependencies]: no cuenta.
+[dev-dependencies]
+iam-application = { workspace = true, features = ["testing"] }
