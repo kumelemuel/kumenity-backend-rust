@@ -82,6 +82,14 @@ mod tests {
     }
 
     #[test]
+    fn rejects_username_of_2_multibyte_characters() {
+        // 2 characters, 3 bytes: the minimum counts characters.
+        let result = Username::new("ñu".to_string());
+
+        assert_eq!(result, Err(UsernameError::Invalid));
+    }
+
+    #[test]
     fn accepts_username_of_32_accented_characters() {
         // 32 characters, 64 bytes: the limit counts characters.
         let value = "é".repeat(32);

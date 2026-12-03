@@ -66,6 +66,14 @@ mod tests {
     }
 
     #[test]
+    fn rejects_community_name_of_4_multibyte_characters() {
+        // 4 characters, 6 bytes: the minimum counts characters.
+        let result = CommunityName::new("ñañu".to_string());
+
+        assert_eq!(result, Err(InvalidCommunityName));
+    }
+
+    #[test]
     fn accepts_community_name_of_64_accented_characters() {
         // 64 characters, 128 bytes: the limit counts characters.
         let value = "á".repeat(64);

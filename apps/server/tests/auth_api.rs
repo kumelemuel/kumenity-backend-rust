@@ -245,6 +245,21 @@ async fn register_accepts_username_length_bounds() {
     assert_eq!(long.status, StatusCode::CREATED, "{}", long.raw_body);
 }
 
+/// 2 characters, 3 bytes: the minimum counts characters.
+#[tokio::test]
+async fn register_rejects_username_of_2_multibyte_characters() {
+    let app = app().await;
+
+    let response = register(&app, "ñu", "ana@example.com", PASSWORD).await;
+
+    assert_error(
+        &response,
+        StatusCode::BAD_REQUEST,
+        "IAM_INVALID_USERNAME",
+        "Please enter a valid username.",
+    );
+}
+
 /// 32 characters, 64 bytes: the limit counts characters.
 #[tokio::test]
 async fn register_accepts_username_of_32_accented_characters() {
