@@ -52,7 +52,7 @@ En el orden sugerido. Las de «antes del primer despliegue con usuarios» no hac
 
 | # | Trabajo | IDs | Tamaño | Cuándo |
 |---|---|---|---|---|
-| 1 | Contar caracteres, no bytes, en `Username` (3..=32), `PasswordPolicy` (mínimo 8) y `CommunityName` (5..=64). Hoy se rechazan nombres válidos con tildes o eñes, y una contraseña de 4 caracteres multibyte pasa el mínimo de 8. Un test de dominio multibyte por cada uno. | HEX-7.16, HEX-7.17, HEX-7.18 | S | ya |
+| 1 | Contar caracteres, no bytes, en `Username` (3..=32), `PasswordPolicy` (mínimo 8) y `CommunityName` (5..=64). Hoy se rechazan nombres válidos con tildes o eñes, y una contraseña de 4 caracteres multibyte pasa el mínimo de 8. Un test de dominio multibyte por cada uno. | HEX-7.16, HEX-7.17, HEX-7.18 | S | **hecho** (3a24b34, 4cd5893, 16be65f) |
 | 2 | Corregir el motivo de la exención de `err_1_application_errors_do_not_implement_std_error`: «los 5 puertos salientes… (ERR-3.4, ERR-3.5)». Lo hace el usuario, a mano. | VER-1.11 | XS | ya |
 | 3 | Un test que exija que `catch_panics` vaya por dentro de `TraceLayer`: que capture los eventos de `tower_http::trace` y afirme que se registra el 500 del pánico. | TDD-1.10 | S | ya |
 | 4 | Derivar el hash truncado de `truncated_hash_is_a_fault` sin depender del largo del hash de Argon2. | TDD-2.12 | XS | ya, o con el primer adaptador nuevo de `PasswordHashingService` |
