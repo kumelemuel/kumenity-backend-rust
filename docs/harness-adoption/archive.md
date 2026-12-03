@@ -1286,7 +1286,7 @@ Una por PR propio, sin cambios de código (`/craft-backend:adoption sincronizar 
 | 2026-11-25 | `v1.0.0-rc.3` | #45 | 31 → 42 | 31 | ninguna | 11: HEX-1.7, HEX-1.8, ERR-2.1, HEX-4.2, HEX-4.5 (nuevo), HEX-8.9, HEX-8.10, HEX-8.11 (nuevo), HEX-8.12 (nuevo) |
 | 2026-11-26 | `v1.0.0-rc.4` | #56 | 29 → 35 | 29 | ninguna | 6: HEX-2.3, HEX-2.4, HEX-2.6, HEX-2.7, HEX-8.2, HEX-8.8 (ningún ID nuevo) |
 | 2026-12-02 | `v1.0.0-rc.5` | #76 | 0 → 0 | 0 | ninguna | ninguna (VER-1.10 se resuelve: la regla llega sin entradas) |
-| 2026-12-03 | `v1.0.1` | S6 (ver PR) | 0 → 0 | 0 | ninguna | ninguna |
+| 2026-12-03 | `v1.0.1` | #84 | 0 → 0 | 0 | ninguna | ninguna |
 
 #### S6: `v1.0.1`
 
