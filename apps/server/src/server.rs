@@ -1,5 +1,5 @@
 use crate::containers::app::AppContainer;
-use axum::{Router, response::IntoResponse};
+use axum::{Router, http::StatusCode, response::IntoResponse, routing::get};
 use edge_http::unexpected;
 use kernel::{Fault, FaultReporter};
 use std::{any::Any, sync::Arc};
@@ -24,12 +24,21 @@ impl Server {
         // depending on it (HEX-1).
         let protected = iam.protect(communities.protected());
 
-        let app = Router::new().merge(public).merge(protected);
+        let app = Router::new()
+            .route("/health", get(health))
+            .merge(public)
+            .merge(protected);
 
         // `CatchPanicLayer` goes inside `TraceLayer`, so the trace records
         // the 500 of a panic.
         catch_panics(app, faults).layer(TraceLayer::new_for_http())
     }
+}
+
+/// Liveness probe of the container's healthcheck: 200 without a body and
+/// without authentication. It belongs to no context, so it lives here.
+async fn health() -> StatusCode {
+    StatusCode::OK
 }
 
 /// Global handler of tree B for panics (ERR-4.7): a panic answers the 500

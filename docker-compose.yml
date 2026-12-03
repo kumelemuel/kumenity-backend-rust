@@ -1,0 +1,15 @@
+# Desarrollo local: por ahora solo el servidor. Las bases de datos entran
+# con sus adaptadores.
+#
+# Las variables salen del entorno o de `.env` (copia de `.env.example`),
+# que compose lee para la interpolación. JWT_SECRET no tiene valor por
+# defecto: sin él (o con menos de 32 bytes) el servidor no arranca.
+services:
+  app:
+    build: .
+    image: kumenity-backend:dev
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_EXPIRATION_TIME: ${JWT_EXPIRATION_TIME:-3600}

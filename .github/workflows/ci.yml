@@ -2,6 +2,7 @@ name: CI
 
 # fmt, clippy y tests (incluidos los de arquitectura de tools/architecture,
 # con su trinquete sobre baseline.txt). La toolchain sale de rust-toolchain.toml.
+# El job docker construye la imagen, sin publicarla, y comprueba su HEALTHCHECK.
 
 on:
   pull_request:
@@ -42,3 +43,37 @@ jobs:
         env:
           ARCH_REQUIRE_MATERIAL: "1"
         run: cargo test --workspace --locked
+
+  # Construye la imagen del servidor (Dockerfile) sin publicarla.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: kumenity-backend:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # El HEALTHCHECK de la imagen (`app healthcheck`) tiene que dar healthy
+      # con el servidor arrancado: comprueba el CMD y el puerto.
+      - name: Container becomes healthy
+        run: |
+          docker run -d --name app -e JWT_SECRET="$(openssl rand -base64 48)" \
+            -e JWT_EXPIRATION_TIME=3600 kumenity-backend:ci
+          for _ in $(seq 30); do
+            health=$(docker inspect --format '{{.State.Health.Status}}' app)
+            [ "$health" = healthy ] && exit 0
+            sleep 2
+          done
+          docker inspect --format '{{json .State.Health}}' app
+          docker logs app
+          exit 1

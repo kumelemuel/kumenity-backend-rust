@@ -1,9 +1,23 @@
-use app::{build_app, config::app::AppConfig};
+use app::{PORT, build_app, config::app::AppConfig, healthcheck};
 use infrastructure_stderr::StderrFaultReporterAdapter;
 use kernel::FaultReporter;
+use std::{
+    net::{Ipv4Addr, SocketAddr},
+    time::Duration,
+};
+
+/// How long `app healthcheck` waits for `GET /health`.
+const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[tokio::main]
 async fn main() {
+    // `app healthcheck`: the image's `HEALTHCHECK`. It needs no configuration.
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, PORT));
+        let healthy = healthcheck::probe(address, HEALTHCHECK_TIMEOUT).await;
+        std::process::exit(if healthy { 0 } else { 1 });
+    }
+
     let config = AppConfig::load().unwrap_or_else(|e| {
         eprintln!("Configuration error: {}", e);
         std::process::exit(1);
@@ -16,10 +30,11 @@ async fn main() {
         std::process::exit(1);
     });
 
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:3000")
+    let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT));
+    let listener = tokio::net::TcpListener::bind(address)
         .await
         .unwrap_or_else(|e| {
-            eprintln!("Cannot bind 0.0.0.0:3000: {e}");
+            eprintln!("Cannot bind {address}: {e}");
             std::process::exit(1);
         });
 
