@@ -5,14 +5,14 @@ La adopción de los principios craft-backend (HEX, ERR, TDD, VER y RS) **termin�
 - [`harness-adoption/archive.md`](harness-adoption/archive.md): lo cerrado. Incluye el inventario completo por regla, las decisiones D1 a D22, los puntos de replanificación P1 a P4, las sincronizaciones S1 a S5 y las fricciones. Al final está el texto completo de este documento antes de P4 («Documento vivo al cierre de la adopción»).
 - [`harness-adoption/archive/`](harness-adoption/archive/): el detalle de cada rebanada desde R21. Las anteriores están en `archive.md`, §5.3.
 - [`harness-adoption/costs.md`](harness-adoption/costs.md): el registro de costos, con una fila por rebanada, sincronización y replanificación.
-- [`harness-adoption/ai-harness-proposals.md`](harness-adoption/ai-harness-proposals.md): las propuestas para ai-harness, listas para pegar en un encargo.
+- [`harness-adoption/ai-harness-proposals.md`](harness-adoption/ai-harness-proposals.md): las 13 propuestas de P4 para ai-harness, todas resueltas en 1.0.0 (S6), con su PR.
 
 ## Estado final
 
 | Dato | Valor |
 |---|---|
 | Cierre | P4, 2026-12-02, sobre `90b87f0` (`main`, después de R31) |
-| Harness | `tools/architecture` de ai-harness `v1.0.0-rc.5`, como copia fiel de la plantilla (S5) |
+| Harness | `tools/architecture` de ai-harness `v1.0.1`, como copia fiel de la plantilla sin el modo legacy (S6, 2026-12-03). Antes, `v1.0.0-rc.5` (S5) |
 | Auditoría final | `craft-backend:architecture-reviewer` sobre todo el repo: ningún hallazgo alto nuevo; 5 nuevos de severidad baja (HEX-7.16 a HEX-7.18, ERR-1.9 y VER-1.11) |
 | Línea base | **Vacía** desde R28a (90be78c) |
 | Exenciones de material | 2, del usuario (`tools/architecture/material-exempt.txt`) |
@@ -30,15 +30,15 @@ La adopción de los principios craft-backend (HEX, ERR, TDD, VER y RS) **termin�
 Con `/craft-backend:adoption sincronizar <tag>` (§4 de la skill), en una sesión abierta con `CRAFT_BACKEND_BASELINE_INIT=1 claude` y con el plugin instalado en la versión del `<tag>`. Lo propio de este proyecto:
 
 1. Rama desde `main` y PR propio, sin código de producción.
-2. **Copia fiel.** Los tests de `tools/architecture` del tag se copian tal cual, también el modo legacy, aunque aquí no clasifique ningún contexto. Solo se reformatean los `use`, con el `rustfmt.toml` del proyecto. Se conservan:
+2. **Copia fiel.** Los tests de `tools/architecture` del tag se copian tal cual y después se borra el modo legacy entero, como dice el README del stack («Contextos legacy», «Se borra al terminar»): aquí no hay ningún contexto legacy, y desde 1.0.0 cada detector tiene su caso en `tests/fixtures/layered/`. Borrarlo no es una divergencia: la plantilla lo hace separable. `cargo test -p architecture --no-default-features` muestra antes el resultado, y `grep -rn legacy tools/architecture` solo deja las menciones a la sección del README. Solo se reformatean los `use`, con el `rustfmt.toml` del proyecto. Se conservan:
    - la línea propia de `baseline.txt` (los IDs están en este documento);
-   - las exenciones de `material-exempt.txt` (de los dos archivos se copia la cabecera nueva);
-   - `tools/scripts/check_moves.py`, fuera de la copia;
-   - la condición de `hex_6`, la única divergencia de lógica (quitar la exclusión de `crate::domain` en `is_application`; propuesta 5 de `ai-harness-proposals.md`). Si el tag la corrige, la divergencia desaparece.
+   - las exenciones de `material-exempt.txt` (de los dos archivos se copia la cabecera nueva).
+
+   No hay divergencias de lógica con la plantilla (desde S6). Para verificar un movimiento se usa `check_moves.py` de la skill de adopción (`scripts/check_moves.py`), no una copia del repo.
 3. Llenar la línea base con lo que imprimen los tests (`ARCH_BASELINE_PRINT=1 cargo test -p architecture --no-fail-fast -- --nocapture`) y compararla con la vieja (`compare_baseline.py`). El resultado de los cuatro grupos va en el PR. Si queda alguna entrada, cada una lleva su ID y pasa a la lista «se hace».
 4. Revisar fuera de `tools/architecture` lo que cambió en la plantilla del stack (`Cargo.toml`, `clippy.toml`, `kernel/`, `edge/`, `infrastructure/`), y anotar qué se adopta.
 5. Antes de abrir el PR: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --locked` y `ARCH_REQUIRE_MATERIAL=1 cargo test -p architecture`.
-6. Agregar una fila en [`costs.md`](harness-adoption/costs.md), con `Tokens: pendiente` hasta que el usuario pase el `/cost`. Agregar otra en la tabla de §5.10 de [`archive.md`](harness-adoption/archive.md#510-sincronizaciones-con-el-harness). Las propuestas de `ai-harness-proposals.md` que el tag corrija se marcan como corregidas, con la versión.
+6. Agregar una fila en [`costs.md`](harness-adoption/costs.md), con `Tokens: pendiente` hasta que el usuario pase el `/cost`. Agregar otra en la tabla de §5.10 de [`archive.md`](harness-adoption/archive.md#510-sincronizaciones-con-el-harness). Si hay propuestas nuevas para ai-harness, van a `ai-harness-proposals.md` y se marcan como resueltas, con su PR, cuando un tag las corrija.
 
 ## Cierre del inventario
 
@@ -58,9 +58,9 @@ En el orden sugerido. Las de «antes del primer despliegue con usuarios» no hac
 | 4 | Derivar el hash truncado de `truncated_hash_is_a_fault` sin depender del largo del hash de Argon2. | TDD-2.12 | XS | ya, o con el primer adaptador nuevo de `PasswordHashingService` |
 | 5 | Renombrar la hoja `InvalidVerification` (p. ej. `WrongVerificationCode`): desde D21 solo significa «código incorrecto». No cambia el `code` HTTP. | (R30a) | XS | ya |
 | 6 | Renombrar el paquete `app` a `server`, como en la plantilla. Se conservó en R29b para mover la red de seguridad sin tocarla. Esa restricción terminó con la adopción. | (D9, R29b) | XS | ya |
-| 7 | Reducir las features de `tokio` a las que usa cada crate (hoy `full`). Verificar con `cargo tree -e features`. | (fricción de R29) | S | ya |
+| 7 | Reducir las features de `tokio` a las que usa cada crate (hoy `full`). Verificar con `cargo tree -e features`. *(S6)* La plantilla de 1.0.0 lo hace en `edge/http` (`[dev-dependencies]`: `macros` y `rt`). | (fricción de R29) | S | ya |
 | 8 | `Debug` a mano en `HashedPassword` y en el código de verificación pendiente, que no los imprima: `Account` deriva `Debug` con los dos adentro. | (§4) | XS | ya |
-| 9 | `Problem::into_response` sin el `unwrap_or(500)`: el archivo viene de la plantilla, así que va primero a ai-harness (propuesta 4). Si el tag siguiente no lo corrige, corrección local. | ERR-1.9 | XS | con la próxima sincronización |
+| 9 | `Problem::into_response` sin el `unwrap_or(500)`: el archivo viene de la plantilla, así que va primero a ai-harness (propuesta 4). *(S6)* La plantilla lo corrige desde 1.0.0 (ai-harness #49): `Problem` guarda el `StatusCode` y lo serializa como `u16`. Se adopta copiando ese cambio de `edge/http/src/problem.rs` (y el comentario de `with_code` de 1.0.1) en un PR de código. Es un refactor: el contrato HTTP no cambia y la red de seguridad lo fija. | ERR-1.9 | XS | ya |
 | 10 | Declarar el duplicado en `save` (`AccountRepositoryError::Duplicate` y `CommunityRepositoryError::Duplicate`), con su caso en la batería, traducido a `Conflict`. Su cierre borra la exención del punto 2. | ERR-3.4, ERR-3.5 | S cada uno | con el primer adaptador persistente; antes del primer despliegue con usuarios (D20) |
 | 11 | Cerrar la enumeración por `/auth/identify` y `/auth/verify`: hoy responden 404 o 200 según exista la cuenta. Pide una decisión de producto. | (§4, P1) | S | antes del primer despliegue con usuarios |
 | 12 | Limitar los intentos del código de verificación (6 dígitos, sin límite). | (§4, P1) | M | antes del primer despliegue con usuarios |

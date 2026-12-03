@@ -1286,6 +1286,41 @@ Una por PR propio, sin cambios de código (`/craft-backend:adoption sincronizar 
 | 2026-11-25 | `v1.0.0-rc.3` | #45 | 31 → 42 | 31 | ninguna | 11: HEX-1.7, HEX-1.8, ERR-2.1, HEX-4.2, HEX-4.5 (nuevo), HEX-8.9, HEX-8.10, HEX-8.11 (nuevo), HEX-8.12 (nuevo) |
 | 2026-11-26 | `v1.0.0-rc.4` | #56 | 29 → 35 | 29 | ninguna | 6: HEX-2.3, HEX-2.4, HEX-2.6, HEX-2.7, HEX-8.2, HEX-8.8 (ningún ID nuevo) |
 | 2026-12-02 | `v1.0.0-rc.5` | #76 | 0 → 0 | 0 | ninguna | ninguna (VER-1.10 se resuelve: la regla llega sin entradas) |
+| 2026-12-03 | `v1.0.1` | S6 (ver PR) | 0 → 0 | 0 | ninguna | ninguna |
+
+#### S6: `v1.0.1`
+
+Sincroniza `tools/architecture` con la plantilla de ai-harness `v1.0.1` (`1e0afd8`), sin tocar código de producción. Parte de `v1.0.0-rc.5` (S5) y recibe 1.0.0-rc.5.1 a 1.0.0-rc.5.11, 1.0.0 y 1.0.1. El usuario pidió `v1.0.0`, pero el plugin instalado ya era 1.0.1 (publicado el mismo día). Eligió sincronizar con 1.0.1, porque 1.0.1 no toca `tools/architecture`: solo `apps/server` (`CatchPanicLayer::custom`) y el `fold` de cada contexto (`.with_code(INTERNAL_ERROR)`), que kumenity ya tenía (R26, R28b, D14). Según el CHANGELOG, ninguna clave cambia. Trae tests nuevos: `tdd_2_testing_feature_only_in_dev_dependencies`, `tdd_2_testing_modules_are_gated`, `err_4_extensions_are_optional`, `err_4_internal_server_error_only_at_the_edge` y los `*_are_checked_in_layered_contexts` sobre `tests/fixtures/layered/`.
+
+**Medición:** sobre `main` en `6bb38f3` (después de #82 y #83), con `CRAFT_BACKEND_BASELINE_INIT=1`. `ARCH_BASELINE_PRINT=1 cargo test -p architecture --no-fail-fast -- --nocapture` no imprime ninguna entrada: `baseline.txt` queda vacía, con la cabecera de la plantilla y la línea propia de los IDs.
+
+**Criterio (del usuario): copia fiel, con el modo legacy borrado entero** según el README del stack («Contextos legacy», «Se borra al terminar»). Hay 0 contextos legacy, y desde 1.0.0-rc.5.2 cada detector tiene su caso por capas, así que borrarlo ya no es una divergencia.
+- Antes de borrar, `cargo test -p architecture --no-default-features` en verde.
+- Salen `tests/common/legacy.rs`, `tests/legacy.rs`, `tests/fixtures/legacy/`, `tests/fixtures/mixed/` y `[features]` de `Cargo.toml`. También salen los 12 tests con `#[cfg(feature = "legacy")]`: `hex_2_core_imports_are_checked_in_legacy_contexts`, `err_4_driving_folds_are_checked_in_legacy_contexts`, `err_4_extensions_are_checked_in_legacy_contexts`, `err_4_core_output_covers_the_legacy_kernel`, `err_4_driving_output_is_checked_in_legacy_contexts`, `hex_3_sees_the_legacy_kernel`, `hex_4_use_case_signatures_are_checked_in_legacy_contexts`, `hex_8_capability_adapters_are_checked_in_legacy_contexts`, `hex_1_driving_adapters_are_checked_in_legacy_contexts`, `hex_1_driving_adapters_see_other_legacy_contexts`, `hex_6_outbound_port_types_are_checked_in_legacy_contexts` y `hex_4_contracts_are_checked_in_legacy_contexts`. Cada detector conserva su caso sobre `tests/fixtures/layered/`; lo que solo probaba algo legacy (el kernel `shared/`, la visibilidad entre contextos legacy) se va con el modo.
+- Se borran el campo `Crate::legacy` y `is_legacy()`, cada rama `legacy:` se reemplaza por la de un crate por capa, y los `#[cfg(not(feature = "legacy"))]` quedan sin atributo: un `contexts/{ctx}/Cargo.toml` hace fallar `crates()`. `extern_names` (`tests/naming.rs`) queda sin uso y sale: solo resolvía los renombres de contextos legacy. `module_path` y la resolución de `super::` se quedan, porque HEX-6 las usa.
+- `grep -rn legacy tools/architecture` solo deja los dos mensajes que nombran la sección del README y el nombre de una macro en un string de test (`legacy_x_contract!`, `tests/contracts.rs`), que no es del modo legacy.
+- `tools/scripts/check_moves.py` se borra: de aquí en adelante se usa el de la skill de adopción (`scripts/check_moves.py`, 1.0.0-rc.5.8).
+
+**Lo que el proyecto adapta:**
+- `cargo fmt` reagrupa los `use` (`imports_granularity = "Crate"`), como en S1 a S5.
+- El borrado del modo legacy (arriba).
+- `baseline.txt` conserva la línea de los IDs.
+- `material-exempt.txt`: la cabecera de 1.0.1 es idéntica a la de rc.5, y las dos exenciones no cambian.
+- La condición de `hex_6` ya no diverge: 1.0.0-rc.5.3 la corrige (propuesta 5).
+
+**Comparación fuera de `tools/architecture`** (paso 6), contra `skills/rust-stack/references/template/` de 1.0.1. Lo que cambió en la plantilla desde rc.5:
+- `edge/http/src/problem.rs`: `Problem` guarda el `StatusCode` (1.0.0-rc.5.1, propuesta 4), y el comentario de `with_code` (1.0.1). Lo adopta el punto 9 de «se hace» (ERR-1.9).
+- `edge/http/Cargo.toml`: `tokio` en `[dev-dependencies]` con `macros` y `rt`, no `full`. Lo adopta el punto 7 de «se hace».
+- `Cargo.toml` raíz: `tokio = "1"` sin features y `members` explícitos con `tools/architecture` (1.0.0-rc.5.7). El repo ya los tenía desde R29.
+- `apps/server` (`panics.rs`) y el `fold` de cada contexto (1.0.1): el repo ya los tenía (R26, R28b, D14).
+
+Las demás diferencias en `kernel/` (sin `clock.rs`, D4; `Entity`; comentarios), `rustfmt.toml` y el resto del `Cargo.toml` raíz (versiones, dependencias propias, `kernel` como dependencia y no como miembro) son adaptaciones previas. En este PR no se copia código de producción.
+
+**Material** (`ARCH_REQUIRE_MATERIAL=1`, 147 tests de arquitectura en verde, sin exenciones nuevas). Los 44 conjuntos con material de `main` revisan lo mismo. Hay tres conjuntos nuevos, todos con material: 1 parámetro `Extension` en api y el borde, 36 archivos de producción fuera del borde, y 5 módulos `testing` con 6 activaciones de la feature `testing`. El único `revisó 0` que desaparece es de un test de formato de `ratchet.rs`, no material real.
+
+Resultado de `compare_baseline.py` (salida 0): **se mantienen 0, cambian de clave 0, desaparecen o bajan 0, suben 0, nuevas 0.** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` y `cargo test --workspace --locked` (502 tests; 147 de arquitectura, uno más que en `main`) en verde.
+
+**Propuestas:** las 13 de `ai-harness-proposals.md` quedan resueltas, con su PR de ai-harness (#49 a #59).
 
 #### S5: `v1.0.0-rc.5`
 
