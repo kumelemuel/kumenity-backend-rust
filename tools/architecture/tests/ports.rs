@@ -28,7 +28,7 @@ const IO_PRIMITIVES: &[&str] = &["BoxFuture", "Fault", "Failure"];
 
 /// Lo que un archivo importa del kernel.
 struct KernelImports {
-    /// Nombre del crate kernel (`kernel`, o `shared` en legacy).
+    /// Nombre del crate kernel (`kernel`).
     kernel: String,
     /// Nombres con los que el archivo se refiere al crate (`kernel`, `use kernel as k`).
     crate_aliases: Vec<String>,
@@ -39,7 +39,7 @@ struct KernelImports {
 }
 
 impl KernelImports {
-    /// `kernel`, o el nombre del crate legacy que hace de kernel.
+    /// `kernel`, o el nombre del crate que hace de kernel.
     fn is_kernel(&self, name: &str) -> bool {
         name == "kernel" || name == self.kernel
     }
@@ -186,8 +186,7 @@ fn io_violations(all: &[Crate]) -> (Vec<String>, usize) {
     (violations, files)
 }
 
-/// Identificador con el que el código nombra el kernel: `kernel`, o (legacy:)
-/// el crate que hace de kernel (`shared`).
+/// Identificador con el que el código nombra el kernel (`kernel`).
 fn kernel_alias(all: &[Crate]) -> String {
     all.iter()
         .find(|c| c.layer == Layer::Kernel)
@@ -206,16 +205,26 @@ fn hex_3_domain_does_not_use_kernel_io_primitives() {
     );
 }
 
-/// legacy: con `shared/` como kernel, `shared::Fault` en el dominio es una
-/// primitiva de E/S igual que `kernel::Fault`.
+/// El detector sobre crates por capa: `iam-domain` nombra `kernel::Fault`, en
+/// el `use` y en la firma.
 #[test]
-fn hex_3_sees_the_legacy_kernel() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
+fn hex_3_domain_io_is_checked_in_layered_contexts() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered");
 
-    let (violations, _) = io_violations(&common::crates_at(&fixture));
+    let (violations, files) = io_violations(&common::crates_at(&fixture));
 
-    assert!(
-        violations.iter().any(|v| v.contains("nombra `Fault`")),
+    assert_eq!(files, 1, "{violations:#?}");
+    let shown: Vec<&str> = violations
+        .iter()
+        .map(|v| v.split(" — ").next().unwrap_or(v))
+        .collect();
+    let file = "tools/architecture/tests/fixtures/layered/contexts/iam/domain/src/lib.rs";
+    assert_eq!(
+        shown,
+        [
+            format!("{file}:3: nombra `kernel::Fault`"),
+            format!("{file}:7: nombra `Fault`"),
+        ],
         "{violations:#?}"
     );
 }

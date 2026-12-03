@@ -28,8 +28,7 @@ const RESERVED_SUFFIXES: &[&str] = &["Command", "Query", "Response", "Result"];
 const CONTRACT_SUFFIXES: &[&str] = &["Command", "Query", "Response", "Error"];
 
 /// `true` si `file` (relativo a la raíz, como lo da `scan`) está bajo alguno de
-/// `dirs`. Compara rutas resueltas por capa, no texto: en legacy,
-/// `src/workflows` es `src/application/workflows`.
+/// `dirs`. Compara rutas resueltas, no texto.
 fn under(file: &str, dirs: &[PathBuf]) -> bool {
     let absolute = common::root().join(file);
     dirs.iter().any(|d| absolute.starts_with(d))
@@ -548,9 +547,14 @@ fn hex_4_use_case_signatures_are_their_own_contract() {
 /// una sola violación, que nombra `()` (no además "no está definido").
 #[test]
 fn hex_4_a_unit_response_is_one_violation() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mixed");
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered");
+    // Solo `shop`: los demás contextos del fixture plantan otras violaciones.
+    let shop: Vec<Crate> = common::crates_at(&fixture)
+        .into_iter()
+        .filter(|c| c.context.as_deref() == Some("shop"))
+        .collect();
 
-    let (violations, use_cases) = signature_violations(&common::crates_at(&fixture));
+    let (violations, use_cases) = signature_violations(&shop);
 
     assert_eq!(use_cases, 2, "{violations:#?}");
     assert_eq!(violations.len(), 2, "{violations:#?}");
@@ -567,22 +571,35 @@ fn hex_4_a_unit_response_is_one_violation() {
     }
 }
 
-/// En legacy, `commands/` es `src/application/commands`.
+/// Por capa: `RegisterAccountUseCase` no recibe un `Command` y su respuesta
+/// está en `commands/register/`, no en la carpeta de su caso de uso.
 #[test]
-fn hex_4_use_case_signatures_are_checked_in_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
+fn hex_4_use_case_signatures_are_checked_in_layered_contexts() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered");
+    let iam: Vec<Crate> = common::crates_at(&fixture)
+        .into_iter()
+        .filter(|c| c.context.as_deref() == Some("iam"))
+        .collect();
 
-    let (violations, use_cases) = signature_violations(&common::crates_at(&fixture));
+    let (violations, use_cases) = signature_violations(&iam);
 
     assert_eq!(use_cases, 1, "{violations:#?}");
-    let found = |needle: &str| violations.iter().any(|v| v.contains(needle));
-    assert!(found("recibe 0 argumentos"), "{violations:#?}");
-    // El tipo existe, bajo src/application/commands/register/: el mensaje dice
-    // dónde está y dónde se espera.
-    assert!(
-        found(
-            "`RegisterAccountResponse` está en commands/register/: se espera en commands/register_account/"
-        ),
+    let shown: Vec<&str> = violations
+        .iter()
+        .map(|v| v.split_once(".rs:").map_or(v.as_str(), |(_, rest)| rest))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "2: `RegisterAccountUseCase::execute` recibe 0 argumentos además de `&self`: uno \
+             solo, `RegisterAccountCommand` o `RegisterAccountQuery`",
+            "2: `RegisterAccountUseCase::execute` no devuelve un `Result`: devuelve \
+             `Result<RegisterAccountResponse, Failure<RegisterAccountError>>`",
+            "1: `RegisterAccountCommand` o `RegisterAccountQuery` no está definido en \
+             commands/register_account/ o queries/register_account/",
+            "1: `RegisterAccountResponse` está en commands/register/: se espera en \
+             commands/register_account/ o queries/register_account/",
+        ],
         "{violations:#?}"
     );
 }
@@ -697,22 +714,21 @@ fn signature_violations(all: &[Crate]) -> (Vec<String>, usize) {
 
 /// Nombres con los que un archivo de `application` alcanza el crate de dominio.
 struct DomainNames {
-    /// Ruta raíz del dominio: `["communities_domain"]`, o `["crate", "domain"]`
-    /// en un contexto legacy.
+    /// Ruta raíz del dominio: `["communities_domain"]`.
     root: Vec<String>,
     /// El dominio del kernel, también dominio para los contratos:
-    /// `["kernel", "domain"]`, o `["shared", "domain"]` con el kernel legacy.
+    /// `["kernel", "domain"]`.
     kernel_domain: Vec<String>,
     /// Nombres locales importados con `use` desde ese crate (tipos o módulos).
     local: Vec<String>,
     /// `use {ctx}_domain::…::*`: cualquier nombre podría venir del dominio.
     glob: bool,
-    /// legacy: ruta del módulo del archivo (`["application", "commands", …]`),
-    /// para resolver `super::` y `self::` contra `crate::`.
+    /// Ruta del módulo del archivo (`["ports", "outbound"]`), para resolver
+    /// `super::` y `self::` contra `crate::`. La usa HEX-6.
     module: Option<Vec<String>>,
 }
 
-/// legacy: ruta de módulo de `file` dentro de `src` (sin `mod`, `lib` ni `main`).
+/// Ruta de módulo de `file` dentro de `src` (sin `mod`, `lib` ni `main`).
 fn module_path(src: &Path, file: &Path) -> Vec<String> {
     let relative = file.strip_prefix(src).unwrap_or(file).with_extension("");
     relative
@@ -723,7 +739,7 @@ fn module_path(src: &Path, file: &Path) -> Vec<String> {
 }
 
 impl DomainNames {
-    /// legacy: ruta absoluta (`crate::…`) de una que empieza por `super` o `self`.
+    /// Ruta absoluta (`crate::…`) de una que empieza por `super` o `self`.
     fn absolute(&self, path: &[String]) -> Vec<String> {
         let Some(module) = &self.module else {
             return path.to_vec();
@@ -896,15 +912,11 @@ fn is_under(file: &Path, krate: &Crate, subdirs: &[&str]) -> bool {
 }
 
 /// Ruta del dominio del mismo contexto, vista desde `application`: el crate
-/// `{ctx}-domain` si lo declara, o `crate::domain` en un contexto legacy.
+/// `{ctx}-domain` si lo declara.
 fn domain_crate_of(application: &Crate, all: &[Crate]) -> Option<Vec<String>> {
     let domain = all
         .iter()
         .find(|c| c.layer == Layer::Domain && c.context == application.context)?;
-    // legacy: el dominio es un módulo del mismo crate.
-    if application.legacy {
-        return Some(vec!["crate".into(), "domain".into()]);
-    }
     application
         .dependencies()
         .contains(&domain.name)
@@ -926,8 +938,8 @@ fn contract_violations(all: &[Crate]) -> (Vec<String>, usize) {
         };
         for path in app.files("src") {
             let syntax = parse(&path);
-            let module = app.legacy.then(|| module_path(&app.dir.join("src"), &path));
-            let names = DomainNames::of(&krate, &kernel, module, &syntax);
+            // El dominio es otro crate: `super::` no llega a él.
+            let names = DomainNames::of(&krate, &kernel, None, &syntax);
             let file = relative(&path);
             let in_cases = is_under(&path, app, &["src/commands", "src/queries"]);
             let in_inbound = is_under(&path, app, &["src/ports/inbound"]);
@@ -1392,19 +1404,19 @@ fn hex_8_capability_adapters_are_shared_infrastructure() {
     );
 }
 
-/// En legacy, la capa virtual `infrastructure` es de un contexto, y un alias
-/// del import no esconde la capacidad.
+/// Por capa: la capacidad implementada en `iam-infrastructure` (con alias) es
+/// una violación; la de `infrastructure/clock`, compartida, no.
 #[test]
-fn hex_8_capability_adapters_are_checked_in_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
+fn hex_8_capability_adapters_are_checked_in_layered_contexts() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered");
 
     let (violations, implementations) = capability_violations(&common::crates_at(&fixture));
 
-    assert_eq!(implementations, 1, "{violations:#?}");
+    assert_eq!(implementations, 2, "{violations:#?}");
+    assert_eq!(violations.len(), 1, "{violations:#?}");
     assert!(
-        violations
-            .iter()
-            .any(|v| v.contains("implementa `IdGenerator`") && v.contains("en `iam`")),
+        violations[0].contains("implementa `IdGenerator`")
+            && violations[0].contains("en `iam-infrastructure`"),
         "{violations:#?}"
     );
 }
@@ -1426,31 +1438,8 @@ fn hex_8_renames_resolve_to_the_original_name() {
     assert_eq!(renames.get("Clock"), None);
 }
 
-/// Nombres con que el código de `from` escribe el crate `to`: la clave de la
-/// dependencia si la renombra (`identity = { package = "iam" }`), si no el
-/// `[lib] name` de `to`, si no su paquete; con `_`. Vacío si `from` no lo
-/// declara: entonces Cargo ya impide nombrarlo.
-fn extern_names(from: &Crate, to: &Crate) -> Vec<String> {
-    let lib = to
-        .manifest
-        .get("lib")
-        .and_then(|l| l.get("name"))
-        .and_then(|n| n.as_str())
-        .unwrap_or(&to.name)
-        .to_string();
-    common::declared_dependencies(&from.manifest)
-        .into_iter()
-        .map(|(_, key, _)| key)
-        .zip(from.dependencies())
-        .filter(|(_, package)| *package == to.name)
-        .map(|(key, package)| if key == package { lib.clone() } else { key })
-        .map(|name| name.replace('-', "_"))
-        .collect()
-}
-
-/// HEX-1: violaciones de los adaptadores driving (`api`, también la capa
-/// virtual `infrastructure/http` de un contexto legacy) que nombran el dominio
-/// o un puerto saliente, y cuántos archivos revisó.
+/// HEX-1: violaciones de los adaptadores driving (`api`) que nombran el
+/// dominio o un puerto saliente, y cuántos archivos revisó.
 fn driving_import_violations(all: &[Crate]) -> (Vec<String>, usize) {
     /// Rutas de un ítem (en `use` y en el código).
     #[derive(Default)]
@@ -1478,31 +1467,12 @@ fn driving_import_violations(all: &[Crate]) -> (Vec<String>, usize) {
     let mut files = 0;
     for api in all.iter().filter(|c| c.layer == Layer::Api) {
         // Raíces del dominio y de application que ve este `api`: las de su
-        // contexto, `crate::…` en legacy, o todas para un `api` central. Más las
-        // de los otros contextos legacy (`iam::domain`): Cargo solo lo impide
-        // si el manifiesto no declara el crate, y `hex_1_dependencies_*` lo
-        // cuenta por manifiesto, no por archivo.
+        // contexto, o todas para un `api` central.
         let roots = |layer: Layer| -> Vec<Vec<String>> {
-            let module = if layer == Layer::Domain {
-                "domain"
-            } else {
-                "application"
-            };
-            let other_legacy = all
-                .iter()
-                .filter(|c| c.layer == layer && c.legacy && c.context != api.context)
-                .flat_map(|c| extern_names(api, c))
-                .map(|name| vec![name, module.to_string()]);
-            if api.legacy {
-                return std::iter::once(vec!["crate".into(), module.into()])
-                    .chain(other_legacy)
-                    .collect();
-            }
             all.iter()
-                .filter(|c| c.layer == layer && !c.legacy)
+                .filter(|c| c.layer == layer)
                 .filter(|c| api.context.is_none() || c.context == api.context)
                 .map(|c| vec![c.name.replace('-', "_")])
-                .chain(other_legacy)
                 .collect()
         };
         let (domains, applications) = (roots(Layer::Domain), roots(Layer::Application));
@@ -1527,13 +1497,12 @@ fn driving_import_violations(all: &[Crate]) -> (Vec<String>, usize) {
                 continue;
             }
             files += 1;
-            let module = api.legacy.then(|| module_path(&api.dir.join("src"), &path));
             let resolver = DomainNames {
                 root: Vec::new(),
                 kernel_domain: Vec::new(),
                 local: Vec::new(),
                 glob: false,
-                module,
+                module: None,
             };
             // Nombres importados (`use x::ports;` → `ports` → `x::ports`) y
             // globs, para expandir las rutas que empiezan por ellos.
@@ -1633,11 +1602,7 @@ fn outbound_type_violations(all: &[Crate]) -> (Vec<String>, usize) {
                 .any(|c| matches!(c.as_os_str().to_str(), Some("testing" | "testing.rs")))
         };
         // Raíz de application tal como la escribe un archivo del crate.
-        let own_root: Vec<String> = if app.legacy {
-            vec!["crate".into(), "application".into()]
-        } else {
-            vec!["crate".into()]
-        };
+        let own_root: Vec<String> = vec!["crate".into()];
         let external_name = app.name.replace('-', "_");
         let elsewhere: std::collections::BTreeSet<String> = app
             .files("src")
@@ -1666,13 +1631,7 @@ fn outbound_type_violations(all: &[Crate]) -> (Vec<String>, usize) {
                 kernel_domain: Vec::new(),
                 local: Vec::new(),
                 glob: false,
-                module: module.map(|m| {
-                    if app.legacy {
-                        [vec!["application".to_string()], m].concat()
-                    } else {
-                        m
-                    }
-                }),
+                module,
             };
             // ¿La ruta es de application? Sin `crate`/`super`/el crate propio
             // delante, es de otro crate (dominio, kernel, `std`).
@@ -1733,9 +1692,8 @@ fn outbound_type_violations(all: &[Crate]) -> (Vec<String>, usize) {
     (violations, ports)
 }
 
-/// HEX-1: un adaptador driving llama al UseCase. No nombra el dominio (en
-/// legacy comparte crate con él, así que Cargo no lo impide) ni los puertos
-/// salientes, que son del handler.
+/// HEX-1: un adaptador driving llama al UseCase. No nombra el dominio ni los
+/// puertos salientes, que son del handler.
 #[test]
 fn hex_1_driving_adapters_see_only_use_cases() {
     let (violations, files) = driving_import_violations(&crates());
@@ -1764,12 +1722,20 @@ fn hex_6_outbound_port_types_live_in_dtos() {
     );
 }
 
+/// Por capa: `iam-api` nombra el crate de dominio y un puerto saliente de
+/// `iam-application`, por `use` y por ruta. El puerto entrante y el módulo de
+/// test no cuentan.
 #[test]
-fn hex_1_driving_adapters_are_checked_in_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
+fn hex_1_driving_adapters_are_checked_in_layered_contexts() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered");
 
     let (violations, _) = driving_import_violations(&common::crates_at(&fixture));
 
+    // Todas de `iam-api`: `billing-api` no nombra ni dominio ni puertos salientes.
+    assert!(
+        violations.iter().all(|v| v.contains("/contexts/iam/api/")),
+        "{violations:#?}"
+    );
     let shown: Vec<&str> = violations
         .iter()
         .map(|v| v.split(": ").nth(1).unwrap_or(v))
@@ -1777,53 +1743,35 @@ fn hex_1_driving_adapters_are_checked_in_legacy_contexts() {
     assert_eq!(
         shown,
         [
-            "nombra un puerto saliente (`iam::application::ports::outbound::PasswordHashingService`)",
-            "nombra el dominio (`iam::domain::Account`)",
-            "nombra un puerto saliente (`crate::application::ports::outbound::PasswordHashingService`)",
-            "nombra el dominio (`crate::domain::Account`)",
+            "nombra un puerto saliente (`iam_application::ports::outbound::PasswordHashingService`)",
+            "nombra el dominio (`iam_domain::Account`)",
             "nombra un puerto saliente (`ports::outbound::PasswordHashingService`)",
-            "nombra el dominio (`super::super::domain::Account`)",
+            "nombra el dominio (`iam_domain::Account`)",
         ],
         "{violations:#?}"
     );
 }
 
-/// Un `api` separado (o central) tampoco nombra un contexto legacy, con el
-/// nombre que el código le da: la clave renombrada o el `[lib] name`.
+/// Por capa: `HashedPassword` y el alias `Salt`, definidos junto al puerto, y
+/// `AccountDraft` y `AccountNote` (por ruta y por `use crate::domain::…`): un
+/// módulo `domain` de application es application, no el dominio. El DTO de `dtos/` y el dominio
+/// (`iam_domain::Account`) no cuentan.
 #[test]
-fn hex_1_driving_adapters_see_other_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mixed");
-
-    let (violations, _) = driving_import_violations(&common::crates_at(&fixture));
-
-    let shown: Vec<&str> = violations
-        .iter()
-        .map(|v| v.split(": ").nth(1).unwrap_or(v))
-        .collect();
-    assert_eq!(
-        shown,
-        [
-            "nombra un puerto saliente (`identity::application::ports::outbound::PasswordHashingService`)",
-            "nombra el dominio (`identity::domain::Account`)",
-            "nombra el dominio (`vault_core::domain::Secret`)",
-        ],
-        "{violations:#?}"
-    );
-}
-
-#[test]
-fn hex_6_outbound_port_types_are_checked_in_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
+fn hex_6_outbound_port_types_are_checked_in_layered_contexts() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered");
 
     let (violations, ports) = outbound_type_violations(&common::crates_at(&fixture));
 
     assert_eq!(ports, 1, "{violations:#?}");
-    assert_eq!(violations.len(), 2, "{violations:#?}");
-    assert!(
-        violations[0].contains("`HashedPassword`"),
+    let named: Vec<&str> = violations
+        .iter()
+        .filter_map(|v| v.split('`').nth(1))
+        .collect();
+    assert_eq!(
+        named,
+        ["HashedPassword", "Salt", "AccountDraft", "AccountNote"],
         "{violations:#?}"
     );
-    assert!(violations[1].contains("`Salt`"), "{violations:#?}");
 }
 
 #[test]
@@ -2100,31 +2048,29 @@ fn tdd_2_inbound_doubles_are_named_by_prefix_and_port() {
     );
 }
 
-/// legacy: en un contexto legacy, el dominio de application es `crate::domain`: HEX-4
-/// lo revisa igual que a un crate `{ctx}-domain`.
+/// Por capa: el contrato expone el crate de dominio, por el nombre importado y
+/// por la ruta completa, y el dominio del kernel.
 #[test]
-fn hex_4_contracts_are_checked_in_legacy_contexts() {
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
+fn hex_4_contracts_are_checked_in_layered_contexts() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/layered");
 
     let (violations, contracts) = contract_violations(&common::crates_at(&fixture));
 
     assert_eq!(contracts, 2, "{violations:#?}");
+    // Exactamente estas cuatro: el homónimo `Account` de application no cuenta.
+    assert_eq!(violations.len(), 4, "{violations:#?}");
     let found = |needle: &str| violations.iter().any(|v| v.contains(needle));
     assert!(
         found("`RegisterAccountResponse` expone `Account`"),
         "{violations:#?}"
     );
-    assert!(found("expone `crate::domain::Account`"), "{violations:#?}");
+    assert!(found("expone `iam_domain::Account`"), "{violations:#?}");
     assert!(
-        found("`RegisterAccountUseCase` expone `domain::Account`"),
+        found("`RegisterAccountUseCase` expone `iam_domain::Account`"),
         "{violations:#?}"
     );
     assert!(
-        found("expone `super::super::super::super::domain::Account`"),
-        "{violations:#?}"
-    );
-    assert!(
-        found("expone `shared::domain::VerifiedIdentity`"),
+        found("expone `kernel::domain::VerifiedIdentity`"),
         "{violations:#?}"
     );
 }

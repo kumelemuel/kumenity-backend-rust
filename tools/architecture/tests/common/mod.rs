@@ -45,19 +45,10 @@ pub struct Crate {
     pub context: Option<String>,
     /// Directorio del `Cargo.toml`.
     pub dir: PathBuf,
-    /// Raíz del código de la capa: `dir/src` en un crate por capa; el módulo de
-    /// la capa en un contexto legacy (`contexts/iam/src/domain`).
+    /// Raíz del código de la capa: `dir/src`.
     pub src: PathBuf,
-    /// Tests de integración de la capa: `dir/tests`. En un contexto legacy no
-    /// hay: los `tests/` del crate no pertenecen a una sola capa.
+    /// Tests de integración de la capa: `dir/tests`.
     pub tests: Option<PathBuf>,
-    /// legacy: `true` si es una capa virtual de un contexto legacy.
-    pub legacy: bool,
-    /// legacy: archivo del módulo de la capa (`src/domain.rs`), si existe.
-    pub module_file: Option<PathBuf>,
-    /// legacy: submódulo que pertenece a otra capa (`infrastructure/http` es
-    /// Api, no Infrastructure).
-    pub skip: Option<PathBuf>,
     pub manifest: toml::Table,
     /// `[workspace.dependencies]` de la raíz, para resolver `dep.workspace = true`.
     pub workspace: toml::Table,
@@ -66,7 +57,7 @@ pub struct Crate {
 impl Crate {
     /// Ruta escrita como en un crate por capa (`src/ports/inbound`, `tests`),
     /// resuelta contra la raíz real de la capa. `None` si la capa no tiene ese
-    /// directorio (los `tests/` de un contexto legacy).
+    /// directorio.
     pub fn path(&self, sub: &str) -> Option<PathBuf> {
         let (head, rest) = sub.split_once('/').unwrap_or((sub, ""));
         let base = match head {
@@ -81,28 +72,9 @@ impl Crate {
         })
     }
 
-    /// Archivos `.rs` bajo [`Crate::path`]; vacío si la capa no lo tiene. En
-    /// legacy, `files("src")` incluye el archivo del módulo y excluye el
-    /// submódulo de otra capa.
+    /// Archivos `.rs` bajo [`Crate::path`]; vacío si la capa no lo tiene.
     pub fn files(&self, sub: &str) -> Vec<PathBuf> {
-        let mut files: Vec<PathBuf> = self
-            .path(sub)
-            .map(|p| rust_files(&p))
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|f| {
-                // El submódulo de otra capa, como directorio o como archivo (`http.rs`).
-                !self
-                    .skip
-                    .as_ref()
-                    .is_some_and(|s| f.starts_with(s) || *f == s.with_extension("rs"))
-            })
-            .collect();
-        if sub == "src" {
-            files.extend(self.module_file.iter().filter(|f| f.is_file()).cloned());
-            files.sort();
-        }
-        files
+        self.path(sub).map(|p| rust_files(&p)).unwrap_or_default()
     }
 
     /// Nombres de paquete de todas las dependencias declaradas (ver [`dependency_names`]).
@@ -228,61 +200,10 @@ fn load(dir: PathBuf, layer: Layer, context: Option<String>, workspace: &toml::T
         context,
         src: dir.join("src"),
         tests: Some(dir.join("tests")),
-        legacy: false,
-        module_file: None,
-        skip: None,
         dir,
         manifest,
         workspace: workspace.clone(),
     }
-}
-
-/// legacy: directorio del kernel cuando no hay `kernel/`.
-///
-/// Todo lo marcado `legacy:` en `tools/architecture/tests` existe para adoptar
-/// el harness en un proyecto con un crate por contexto. Cuando no quede ningún
-/// contexto legacy y el kernel esté en `kernel/`, se borra todo lo marcado,
-/// más `tests/legacy.rs` y `tests/fixtures/legacy/` (README del stack).
-pub const LEGACY_KERNEL_DIR: &str = "shared";
-
-/// legacy: módulos de capa de un crate legacy, en `src/` (directorio o archivo). `infrastructure/http` es el
-/// adaptador driving: cuenta como Api, y sus archivos también como
-/// Infrastructure porque viven dentro de ese módulo.
-const LEGACY_MODULES: &[(&str, Layer)] = &[
-    ("domain", Layer::Domain),
-    ("application", Layer::Application),
-    ("infrastructure", Layer::Infrastructure),
-    ("infrastructure/http", Layer::Api),
-];
-
-/// legacy: capas virtuales de un crate legacy (un crate por contexto, con las capas
-/// como módulos). Todas comparten el manifiesto: lo que declara está
-/// disponible en cada capa, que es justo lo que HEX-1 y HEX-2 tienen que ver.
-/// No tienen `tests/`: los tests del crate no pertenecen a una sola capa.
-fn legacy_layers(whole: &Crate) -> Vec<Crate> {
-    LEGACY_MODULES
-        .iter()
-        .filter(|(module, _)| {
-            whole.src.join(module).is_dir() || whole.src.join(format!("{module}.rs")).is_file()
-        })
-        .map(|(module, layer)| Crate {
-            name: whole.name.clone(),
-            layer: *layer,
-            context: whole.context.clone(),
-            dir: whole.dir.clone(),
-            src: whole.src.join(module),
-            tests: None,
-            legacy: true,
-            module_file: Some(whole.src.join(format!("{module}.rs"))),
-            skip: LEGACY_MODULES
-                .iter()
-                .map(|(other, _)| *other)
-                .find(|other| other.starts_with(&format!("{module}/")))
-                .map(|other| whole.src.join(other)),
-            manifest: whole.manifest.clone(),
-            workspace: whole.workspace.clone(),
-        })
-        .collect()
 }
 
 /// Clasifica cada crate del workspace por su ubicación.
@@ -294,9 +215,7 @@ fn legacy_layers(whole: &Crate) -> Vec<Crate> {
 /// - `contexts/{ctx}/{domain|application|infrastructure|api}/` → capa del contexto
 /// - `apps/api/` → Api central · otros `apps/*` y `app/` → Bootstrap
 ///
-/// Legacy (ver [`LEGACY_KERNEL_DIR`]): sin `kernel/`, el kernel es `shared/`, y un
-/// contexto con `Cargo.toml` propio (`contexts/{ctx}/Cargo.toml`) se clasifica
-/// por sus módulos de capa (ver `legacy_layers`). `tools/` no se clasifica.
+/// `tools/` no se clasifica.
 pub fn crates() -> Vec<Crate> {
     crates_at(&root())
 }
@@ -305,12 +224,13 @@ pub fn crates() -> Vec<Crate> {
 pub fn crates_at(root: &Path) -> Vec<Crate> {
     let ws = workspace_dependencies_at(root);
     let load = |dir: PathBuf, layer: Layer, context: Option<String>| load(dir, layer, context, &ws);
-    // legacy: sin `kernel/`, el kernel es `LEGACY_KERNEL_DIR`.
-    let kernel = if root.join("kernel/Cargo.toml").exists() {
-        root.join("kernel")
-    } else {
-        root.join(LEGACY_KERNEL_DIR)
-    };
+    let kernel = root.join("kernel");
+    assert!(
+        kernel.join("Cargo.toml").exists(),
+        "no hay {}: tools/architecture espera el kernel en `kernel/` (README del stack, \
+         «Contextos legacy»)",
+        kernel.join("Cargo.toml").display()
+    );
     let mut crates = vec![load(kernel, Layer::Kernel, None)];
 
     for edge_dir in subdirs(&root.join("edge")) {
@@ -331,11 +251,12 @@ pub fn crates_at(root: &Path) -> Vec<Crate> {
             .expect("invariante: directorio con nombre")
             .to_string_lossy()
             .to_string();
-        // legacy: un crate por contexto, clasificado por sus módulos.
         if context_dir.join("Cargo.toml").exists() {
-            let whole = load(context_dir.clone(), Layer::Bootstrap, Some(context));
-            crates.extend(legacy_layers(&whole));
-            continue;
+            panic!(
+                "contexts/{context} tiene un Cargo.toml propio (un crate por contexto): \
+                 tools/architecture espera un crate por capa en contexts/{context}/{{capa}} \
+                 (README del stack, «Contextos legacy»)"
+            );
         }
         for layer_dir in subdirs(&context_dir) {
             if !layer_dir.join("Cargo.toml").exists() {
@@ -419,13 +340,17 @@ pub fn expand_members(root: &Path, workspace_manifest: &toml::Table) -> Vec<Path
 }
 
 /// Cada miembro del workspace con su manifiesto, según `[workspace] members`:
-/// también los contextos legacy y los crates que [`crates`] no clasifica.
+/// también los crates que [`crates`] no clasifica.
 pub fn workspace_members() -> Vec<(PathBuf, toml::Table)> {
-    let root = root();
+    workspace_members_at(&root())
+}
+
+/// [`workspace_members`] sobre un workspace cualquiera (los tests lo usan con fixtures).
+pub fn workspace_members_at(root: &Path) -> Vec<(PathBuf, toml::Table)> {
     let text =
         fs::read_to_string(root.join("Cargo.toml")).expect("invariante: Cargo.toml raíz legible");
     let manifest: toml::Table = text.parse().expect("invariante: Cargo.toml raíz válido");
-    expand_members(&root, &manifest)
+    expand_members(root, &manifest)
         .into_iter()
         .map(|dir| {
             let text =
@@ -812,4 +737,175 @@ pub fn snake_case(name: &str) -> String {
         out.extend(c.to_lowercase());
     }
     out
+}
+
+/// ¿El atributo es un `cfg` que exige `test`? `cfg(test)` y `cfg(all(…, test, …))`
+/// sí; `cfg(any(test, feature = "testing"))` no, porque compila sin `test`.
+pub fn requires_test(attr: &syn::Attribute) -> bool {
+    fn predicate(meta: &syn::Meta) -> bool {
+        match meta {
+            syn::Meta::Path(p) => p.is_ident("test"),
+            syn::Meta::List(l) if l.path.is_ident("all") => l
+                .parse_args_with(
+                    syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+                )
+                .is_ok_and(|args| args.iter().any(predicate)),
+            _ => false,
+        }
+    }
+    attr.path().is_ident("cfg")
+        && attr
+            .parse_args::<syn::Meta>()
+            .is_ok_and(|meta| predicate(&meta))
+}
+
+/// Rangos de líneas bajo `#[cfg(test)]` y archivos de módulos `#[cfg(test)] mod x;`.
+pub struct TestOnly<'a> {
+    pub file: &'a Path,
+    pub lines: Vec<(usize, usize)>,
+    pub files: Vec<PathBuf>,
+    /// Qué `cfg` marca código de test: `requires_test` (solo compila con
+    /// `test`) o `mentions_test` (también los dobles de `feature = "testing"`).
+    pub is_test: fn(&syn::Attribute) -> bool,
+}
+
+/// ¿El atributo es un `cfg` que exige o habilita `test`? `cfg(test)`,
+/// `cfg(all(test, …))` y `cfg(any(test, feature = "testing"))` sí: son los
+/// tests y sus dobles. `cfg(not(test))` no: compila solo en producción.
+pub fn mentions_test(attr: &syn::Attribute) -> bool {
+    fn predicate(meta: &syn::Meta) -> bool {
+        match meta {
+            syn::Meta::Path(p) => p.is_ident("test"),
+            syn::Meta::List(l) if l.path.is_ident("all") || l.path.is_ident("any") => l
+                .parse_args_with(
+                    syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+                )
+                .is_ok_and(|args| args.iter().any(predicate)),
+            _ => false,
+        }
+    }
+    attr.path().is_ident("cfg")
+        && attr
+            .parse_args::<syn::Meta>()
+            .is_ok_and(|meta| predicate(&meta))
+}
+
+impl TestOnly<'_> {
+    fn mark(&mut self, attrs: &[syn::Attribute], span: proc_macro2::Span) {
+        if attrs.iter().any(self.is_test) {
+            self.lines.push((span.start().line, span.end().line));
+        }
+    }
+
+    /// Directorio donde viven los submódulos de este archivo.
+    fn module_dir(&self) -> PathBuf {
+        let dir = self
+            .file
+            .parent()
+            .expect("invariante: archivo en un directorio");
+        match self.file.file_stem().and_then(|s| s.to_str()) {
+            Some("lib" | "main" | "mod") => dir.to_path_buf(),
+            Some(stem) => dir.join(stem),
+            None => dir.to_path_buf(),
+        }
+    }
+}
+
+impl<'ast> syn::visit::Visit<'ast> for TestOnly<'_> {
+    fn visit_item(&mut self, node: &'ast syn::Item) {
+        let attrs = match node {
+            syn::Item::Const(i) => &i.attrs,
+            syn::Item::Enum(i) => &i.attrs,
+            syn::Item::Fn(i) => &i.attrs,
+            syn::Item::Impl(i) => &i.attrs,
+            syn::Item::Macro(i) => &i.attrs,
+            syn::Item::Mod(i) => &i.attrs,
+            syn::Item::Static(i) => &i.attrs,
+            syn::Item::Struct(i) => &i.attrs,
+            syn::Item::Trait(i) => &i.attrs,
+            syn::Item::Use(i) => &i.attrs,
+            _ => {
+                syn::visit::visit_item(self, node);
+                return;
+            }
+        };
+        self.mark(attrs, syn::spanned::Spanned::span(node));
+        if let syn::Item::Mod(m) = node
+            && m.content.is_none()
+            && attrs.iter().any(self.is_test)
+        {
+            let dir = self.module_dir();
+            let name = m.ident.to_string();
+            self.files.push(dir.join(format!("{name}.rs")));
+            self.files.push(dir.join(&name)); // `x/mod.rs` y los submódulos de `x.rs`
+        }
+        syn::visit::visit_item(self, node);
+    }
+
+    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
+        self.mark(&node.attrs, syn::spanned::Spanned::span(node));
+        syn::visit::visit_impl_item_fn(self, node);
+    }
+
+    fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
+        self.mark(&node.attrs, syn::spanned::Spanned::span(node));
+        syn::visit::visit_trait_item_fn(self, node);
+    }
+
+    fn visit_stmt(&mut self, node: &'ast syn::Stmt) {
+        if let syn::Stmt::Local(l) = node {
+            self.mark(&l.attrs, syn::spanned::Spanned::span(node));
+        } else if let syn::Stmt::Macro(m) = node {
+            self.mark(&m.attrs, syn::spanned::Spanned::span(node));
+        }
+        syn::visit::visit_stmt(self, node);
+    }
+}
+
+/// Lo que compila solo con `test` en los archivos de un crate (`files`, sus
+/// `src`): los archivos enteros (`#![cfg(test)]` y los de un `#[cfg(test)] mod
+/// x;`) y, en los demás, los rangos de líneas bajo un `cfg` de test.
+pub struct TestCode {
+    files: Vec<PathBuf>,
+    lines: BTreeMap<PathBuf, Vec<(usize, usize)>>,
+}
+
+impl TestCode {
+    pub fn of(files: &[PathBuf], is_test: fn(&syn::Attribute) -> bool) -> Self {
+        use syn::visit::Visit;
+        let mut code = Self {
+            files: Vec::new(),
+            lines: BTreeMap::new(),
+        };
+        for file in files {
+            let syntax = parse(file);
+            if syntax.attrs.iter().any(is_test) {
+                code.files.push(file.clone());
+            }
+            let mut test_only = TestOnly {
+                file,
+                lines: Vec::new(),
+                files: Vec::new(),
+                is_test,
+            };
+            test_only.visit_file(&syntax);
+            code.files.append(&mut test_only.files);
+            code.lines.insert(file.clone(), test_only.lines);
+        }
+        code
+    }
+
+    /// ¿El archivo entero es de test?
+    pub fn is_test_file(&self, file: &Path) -> bool {
+        self.files.iter().any(|t| file.starts_with(t))
+    }
+
+    /// ¿La línea de `file` es de test?
+    pub fn is_test_line(&self, file: &Path, line: usize) -> bool {
+        self.is_test_file(file)
+            || self
+                .lines
+                .get(file)
+                .is_some_and(|l| l.iter().any(|(a, b)| (*a..=*b).contains(&line)))
+    }
 }
