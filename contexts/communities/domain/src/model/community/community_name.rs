@@ -11,7 +11,7 @@ impl CommunityName {
             return Err(InvalidCommunityName);
         }
 
-        let length = trimmed.len();
+        let length = trimmed.chars().count();
         if !(5..=64).contains(&length) {
             return Err(InvalidCommunityName);
         }
@@ -63,6 +63,16 @@ mod tests {
         let result = CommunityName::new(value);
 
         assert_eq!(result, Err(InvalidCommunityName));
+    }
+
+    #[test]
+    fn accepts_community_name_of_64_accented_characters() {
+        // 64 characters, 128 bytes: the limit counts characters.
+        let value = "á".repeat(64);
+
+        let community_name = CommunityName::new(value.clone());
+
+        assert_eq!(community_name.map(|n| n.as_str().to_string()), Ok(value));
     }
 
     #[test]
