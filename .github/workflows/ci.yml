@@ -2,6 +2,7 @@ name: CI
 
 # fmt, clippy y tests (incluidos los de arquitectura de tools/architecture,
 # con su trinquete sobre baseline.txt). La toolchain sale de rust-toolchain.toml.
+# El job docker construye la imagen, sin publicarla.
 
 on:
   pull_request:
@@ -42,3 +43,21 @@ jobs:
         env:
           ARCH_REQUIRE_MATERIAL: "1"
         run: cargo test --workspace --locked
+
+  # Construye la imagen del servidor (Dockerfile) sin publicarla.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: kumenity-backend:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

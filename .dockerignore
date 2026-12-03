@@ -1,0 +1,7 @@
+# Contexto de build de la imagen: solo el código.
+target/
+**/target/
+.env
+.git
+.idea
+.claude
