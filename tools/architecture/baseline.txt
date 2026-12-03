@@ -16,4 +16,4 @@
 # las claves (`/craft-backend:adoption sincronizar <tag>`), en un PR propio y
 # sin cambios de código.
 #
-# Los IDs de hallazgo (HEX-1.1…) están en docs/harness-adoption.md.
+# Los IDs de hallazgo (HEX-1.1…) están en docs/harness-adoption/archive.md.

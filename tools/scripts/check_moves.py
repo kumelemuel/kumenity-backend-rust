@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Verifica un commit de movimiento (regla de movimientos, §5.1 de
-docs/harness-adoption.md).
+"""Verifica un commit de movimiento (regla «Movimientos sin cambios de
+contenido», en «5.1 Reglas transversales» del documento vivo al cierre,
+docs/harness-adoption/archive.md).
 
 Uso: python3 tools/scripts/check_moves.py [<commit>]   (por defecto, HEAD)
 

@@ -194,6 +194,21 @@ async fn register_accepts_password_of_exactly_8_chars() {
     );
 }
 
+/// 4 characters, 8 bytes: the minimum counts characters.
+#[tokio::test]
+async fn register_rejects_password_of_4_multibyte_characters() {
+    let app = app().await;
+
+    let response = register(&app, "ana", "ana@example.com", "ññññ").await;
+
+    assert_error(
+        &response,
+        StatusCode::BAD_REQUEST,
+        "IAM_PASSWORD_TOO_SHORT",
+        "Password must be at least 8 characters long.",
+    );
+}
+
 #[tokio::test]
 async fn register_validates_password_before_username_and_email() {
     let app = app().await;
@@ -228,6 +243,36 @@ async fn register_accepts_username_length_bounds() {
 
     assert_eq!(short.status, StatusCode::CREATED, "{}", short.raw_body);
     assert_eq!(long.status, StatusCode::CREATED, "{}", long.raw_body);
+}
+
+/// 2 characters, 3 bytes: the minimum counts characters.
+#[tokio::test]
+async fn register_rejects_username_of_2_multibyte_characters() {
+    let app = app().await;
+
+    let response = register(&app, "ñu", "ana@example.com", PASSWORD).await;
+
+    assert_error(
+        &response,
+        StatusCode::BAD_REQUEST,
+        "IAM_INVALID_USERNAME",
+        "Please enter a valid username.",
+    );
+}
+
+/// 32 characters, 64 bytes: the limit counts characters.
+#[tokio::test]
+async fn register_accepts_username_of_32_accented_characters() {
+    let app = app().await;
+
+    let response = register(&app, &"é".repeat(32), "ana@example.com", PASSWORD).await;
+
+    assert_eq!(
+        response.status,
+        StatusCode::CREATED,
+        "{}",
+        response.raw_body
+    );
 }
 
 #[tokio::test]

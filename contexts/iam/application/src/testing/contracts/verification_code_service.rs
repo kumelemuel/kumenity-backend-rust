@@ -6,9 +6,11 @@
 //! así que la batería no lo afirma (como `HashedPassword` en la de
 //! `PasswordHashingService`, TDD-2.7).
 //!
-//! Nació con la forma async de la receta "Puerto todavía síncrono" (§5.1 de
-//! `docs/harness-adoption.md`): los casos son `async fn` y la macro recibe
-//! `run`. Desde R23 el puerto devuelve `BoxFuture` y lo esperan con `.await`.
+//! Nació con la forma async de la receta "Puerto todavía síncrono" (regla
+//! «Baterías de contrato nuevas», en «5.1 Reglas transversales» del documento
+//! vivo al cierre, `docs/harness-adoption/archive.md`): los casos son
+//! `async fn` y la macro recibe `run`. Desde R23 el puerto devuelve `BoxFuture`
+//! y lo esperan con `.await`.
 
 use super::super::super::ports::outbound::verification_code_service::VerificationCodeService;
 

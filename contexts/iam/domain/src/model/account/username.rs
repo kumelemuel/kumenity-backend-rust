@@ -17,7 +17,7 @@ impl Username {
             return Err(UsernameError::Invalid);
         }
 
-        let length = trimmed.len();
+        let length = trimmed.chars().count();
         if !(3..=32).contains(&length) {
             return Err(UsernameError::Invalid);
         }
@@ -79,6 +79,24 @@ mod tests {
         let result = Username::new(value);
 
         assert_eq!(result, Err(UsernameError::Invalid));
+    }
+
+    #[test]
+    fn rejects_username_of_2_multibyte_characters() {
+        // 2 characters, 3 bytes: the minimum counts characters.
+        let result = Username::new("ñu".to_string());
+
+        assert_eq!(result, Err(UsernameError::Invalid));
+    }
+
+    #[test]
+    fn accepts_username_of_32_accented_characters() {
+        // 32 characters, 64 bytes: the limit counts characters.
+        let value = "é".repeat(32);
+
+        let username = Username::new(value.clone());
+
+        assert_eq!(username.map(|u| u.value().clone()), Ok(value));
     }
 
     #[test]

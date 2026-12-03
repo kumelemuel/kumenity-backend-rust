@@ -223,6 +223,31 @@ async fn create_accepts_slug_and_name_length_bounds() {
     assert_eq!(max.status, StatusCode::OK, "{}", max.raw_body);
 }
 
+/// 4 characters, 6 bytes: the minimum counts characters.
+#[tokio::test]
+async fn create_rejects_name_of_4_multibyte_characters() {
+    let app = app().await;
+
+    let response = create(&app, community("rustaceans", "ñañu")).await;
+
+    assert_error(
+        &response,
+        StatusCode::BAD_REQUEST,
+        "COMMUNITIES_INVALID_COMMUNITY_NAME",
+        "Please enter a valid community name.",
+    );
+}
+
+/// 64 characters, 128 bytes: the limit counts characters.
+#[tokio::test]
+async fn create_accepts_name_of_64_accented_characters() {
+    let app = app().await;
+
+    let response = create(&app, community("rustaceans", &"á".repeat(64))).await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw_body);
+}
+
 #[tokio::test]
 async fn create_validates_slug_before_name() {
     let app = app().await;
