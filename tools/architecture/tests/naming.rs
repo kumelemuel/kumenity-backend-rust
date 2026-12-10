@@ -1236,9 +1236,8 @@ fn first_word(name: &str) -> &str {
     &name[..end]
 }
 
-#[test]
-fn hex_5_adapters_are_named_by_technology_and_concept() {
-    let all = crates();
+/// Violaciones de HEX-5 en los adaptadores, y adaptadores de producción y dobles revisados.
+fn adapter_violations(all: &[Crate]) -> (Vec<String>, usize, usize) {
     let ports: Vec<String> = all
         .iter()
         .filter(|c| c.layer == Layer::Application)
@@ -1255,7 +1254,7 @@ fn hex_5_adapters_are_named_by_technology_and_concept() {
     let mut violations = Vec::new();
     let (mut production, mut doubles) = (0, 0);
 
-    for krate in &all {
+    for krate in all {
         for (path, imp, test) in trait_impls(krate) {
             let Some((_, trait_path, _)) = &imp.trait_ else {
                 continue;
@@ -1307,26 +1306,51 @@ fn hex_5_adapters_are_named_by_technology_and_concept() {
                 }
                 Some(_) => {}
             }
-            if krate.layer != Layer::Infrastructure {
+            if !matches!(krate.layer, Layer::Infrastructure | Layer::Bridge) {
                 violations.push(format!(
                     "{at}: `{name}` es un adaptador de producción en `{}` ({:?}); los \
-                     adaptadores viven en el anillo de infraestructura",
+                     adaptadores viven en el anillo de infraestructura o en un puente (PER-2)",
                     krate.name, krate.layer
                 ));
             }
         }
     }
 
+    (violations, production, doubles)
+}
+
+#[test]
+fn hex_5_adapters_are_named_by_technology_and_concept() {
+    let (violations, production, doubles) = adapter_violations(&crates());
+
     assert_no_violations(
         "hex_5_adapters_are_named_by_technology_and_concept",
         "HEX-5 / TDD-2: un adaptador se llama {Tecnología}{Concepto}Adapter y vive en \
-         infraestructura; un doble, {Fake|Fixed|Stub|Spy}{Concepto}Adapter. Concepto es el \
+         infraestructura o en un puente (PER-2); un doble, {Fake|Fixed|Stub|Spy}{Concepto}Adapter. Concepto es el \
          puerto sin su sufijo de rol o, si es una capacidad del kernel (HEX-8), su nombre completo",
         &[
             ("adaptadores de producción", production),
             ("dobles de test", doubles),
         ],
         violations,
+    );
+}
+
+/// PER-2 / HEX-5: un adaptador de producción vive en infraestructura o en un
+/// puente; en el puente también rige el nombre (`Fake…` es de un doble).
+#[test]
+fn hex_5_adapters_are_checked_in_bridges() {
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/persistence");
+
+    let (violations, production, _) = adapter_violations(&common::crates_at(&fixture));
+
+    assert_eq!(production, 2, "{violations:#?}");
+    assert_eq!(violations.len(), 1, "{violations:#?}");
+    assert!(
+        violations[0].contains("FakeOwnerProfileAdapter")
+            && violations[0].contains("prefijo de doble"),
+        "{violations:#?}"
     );
 }
 
@@ -2072,5 +2096,181 @@ fn hex_4_contracts_are_checked_in_layered_contexts() {
     assert!(
         found("expone `kernel::domain::VerifiedIdentity`"),
         "{violations:#?}"
+    );
+}
+
+/// Lo que un puente no puede nombrar de `{proveedor}_application`: todo lo que
+/// no es el contrato de un caso de uso. Se admiten `ports::inbound`,
+/// `commands`/`queries` (salvo un `…Handler`) y `errors`; un prefijo todavía
+/// incompleto (`x::ports`) no se juzga: lo juzgan las rutas que lo usan.
+/// Devuelve la ruta mostrada hasta lo prohibido.
+fn forbidden_provider_path(path: &[String]) -> Option<String> {
+    let upto = |n: usize| path[..n.min(path.len())].join("::");
+    match path.get(1).map(String::as_str) {
+        None | Some("errors") => None,
+        Some("ports") => match path.get(2).map(String::as_str) {
+            None | Some("inbound") => None,
+            Some(_) => Some(upto(4)),
+        },
+        Some("commands" | "queries") => path
+            .iter()
+            .position(|s| s.ends_with("Handler"))
+            .map(|i| upto(i + 1)),
+        Some(_) => Some(upto(3)),
+    }
+}
+
+/// Usos del proveedor que un puente no puede hacer, y archivos revisados.
+fn bridge_provider_violations(all: &[Crate]) -> (Vec<String>, usize) {
+    /// Rutas de un archivo (en `use` y en el código), con su línea.
+    #[derive(Default)]
+    struct Paths(Vec<(usize, Vec<String>)>);
+    impl<'ast> Visit<'ast> for Paths {
+        fn visit_path(&mut self, path: &'ast syn::Path) {
+            let segments = path.segments.iter().map(|s| s.ident.to_string()).collect();
+            let line = path
+                .segments
+                .first()
+                .map_or(0, |s| s.ident.span().start().line);
+            self.0.push((line, segments));
+            syn::visit::visit_path(self, path);
+        }
+        fn visit_item_use(&mut self, u: &'ast syn::ItemUse) {
+            let line = u.use_token.span.start().line;
+            for (leaf, _) in use_leaves(&u.tree) {
+                self.0.push((line, leaf));
+            }
+        }
+    }
+
+    let mut violations = Vec::new();
+    let mut files = 0;
+    for bridge in all.iter().filter(|c| c.layer == Layer::Bridge) {
+        let Some((_, provider)) = &bridge.bridge else {
+            continue;
+        };
+        let root = format!("{}_application", provider.replace('-', "_"));
+        let mut test_files: Vec<PathBuf> = Vec::new();
+        let mut parsed = Vec::new();
+        for path in bridge.files("src") {
+            let syntax = parse(&path);
+            let mut test_only = common::TestOnly {
+                file: &path,
+                lines: Vec::new(),
+                files: Vec::new(),
+                is_test: common::mentions_test,
+            };
+            let whole_file = syntax.attrs.iter().any(common::mentions_test);
+            test_only.visit_file(&syntax);
+            test_files.append(&mut test_only.files);
+            parsed.push((path.clone(), syntax, whole_file, test_only.lines));
+        }
+        for (path, syntax, whole_file, test_lines) in parsed {
+            if whole_file || test_files.iter().any(|t| path.starts_with(t)) {
+                continue;
+            }
+            files += 1;
+            // Nombres importados (`use x::ports;` → `ports` → `x::ports`) y globs,
+            // para expandir las rutas que empiezan por ellos.
+            let mut imported: std::collections::BTreeMap<String, Vec<String>> =
+                std::collections::BTreeMap::new();
+            let mut globs: Vec<Vec<String>> = Vec::new();
+            for item in &syntax.items {
+                if let syn::Item::Use(u) = item {
+                    for (leaf, local) in use_leaves(&u.tree) {
+                        match local {
+                            Some(name) => {
+                                imported.insert(name, leaf);
+                            }
+                            None => globs.push(leaf),
+                        }
+                    }
+                }
+            }
+            let mut paths = Paths::default();
+            paths.visit_file(&syntax);
+            let mut seen = std::collections::BTreeSet::new();
+            for (line, segments) in paths.0 {
+                if test_lines.iter().any(|(a, b)| (*a..=*b).contains(&line)) {
+                    continue;
+                }
+                let mut candidates = vec![segments.clone()];
+                // Una ruta que ya empieza en el proveedor no se expande.
+                if segments.len() > 1 && segments.first() != Some(&root) {
+                    if let Some(prefix) = imported.get(&segments[0]) {
+                        candidates.push([prefix.clone(), segments[1..].to_vec()].concat());
+                    }
+                    for glob in &globs {
+                        candidates.push([glob.clone(), segments.clone()].concat());
+                    }
+                }
+                let Some(shown) = candidates
+                    .iter()
+                    .filter(|c| c.first() == Some(&root))
+                    .find_map(|c| forbidden_provider_path(c))
+                else {
+                    continue;
+                };
+                if seen.insert((line, shown.clone())) {
+                    violations.push(format!(
+                        "{}:{line}: {} nombra `{shown}` del proveedor `{provider}`: del \
+                         proveedor, solo el contrato del caso de uso",
+                        relative(&path),
+                        bridge.name
+                    ));
+                }
+            }
+        }
+    }
+    violations.sort();
+    (violations, files)
+}
+
+/// PER-2: del proveedor, un puente usa solo el contrato del caso de uso
+/// (`ports::inbound`, `Query`/`Command`, `Response`, `Error`). Sus puertos
+/// salientes o su `Handler` se saltarían el caso de uso. Cargo no lo impide:
+/// el puente declara el `application` del proveedor.
+#[test]
+fn per_2_bridges_use_only_the_provider_use_case() {
+    let (violations, files) = bridge_provider_violations(&crates());
+
+    assert_no_violations(
+        "per_2_bridges_use_only_the_provider_use_case",
+        "PER-2: un puente no nombra los puertos salientes ni los `Handler` de su proveedor",
+        &[("archivos de puentes", files)],
+        violations,
+    );
+}
+
+#[test]
+fn per_2_bridge_provider_use_is_checked_in_the_persistence_fixture() {
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/persistence");
+
+    let (violations, files) = bridge_provider_violations(&common::crates_at(&fixture));
+
+    assert_eq!(files, 2, "{violations:#?}");
+    let file = "tools/architecture/tests/fixtures/persistence/bridges/billing-iam/src/provider.rs";
+    let named = |line: u32, path: &str| {
+        format!(
+            "{file}:{line}: bridges-billing-iam nombra `{path}` del proveedor `iam`: del \
+             proveedor, solo el contrato del caso de uso"
+        )
+    };
+    let app = "iam_application";
+    assert_eq!(
+        violations,
+        [
+            named(
+                10,
+                &format!("{app}::queries::get_account_profile::GetAccountProfileHandler")
+            ),
+            named(21, &format!("{app}::workflows")),
+            named(23, &format!("{app}::testing::FakeAccountAdapter")),
+            named(27, &format!("{app}::ports::outbound::SessionRepository")),
+            named(28, &format!("{app}::workflows::OnboardAccountWorkflow")),
+            named(29, &format!("{app}::testing::FakeAccountAdapter")),
+            named(6, &format!("{app}::ports::outbound::AccountRepository")),
+        ]
     );
 }
