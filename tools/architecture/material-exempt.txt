@@ -18,3 +18,8 @@
 
 err_1_application_errors_do_not_implement_std_error | errores declarados de puertos | los 5 puertos salientes devuelven Fault (R7 a R10) y ninguno declara un error; se borra si un puerto declara uno (ERR-3.4)
 hex_4_event_subscribers_are_named_and_placed | implementaciones de un EventSubscriber en application (fuera de tests) | no hay eventos que consumir; D4 retira el andamiaje
+per_1_persistence_crates_have_an_adr | crates de infraestructura por tecnología | todavía no hay persistencia real (solo en memoria); temporal: el test pide borrarla con el primer crate infrastructure-{tecnología}
+per_4_database_drivers_only_in_technology_infrastructure | crates de infraestructura por tecnología | todavía no hay persistencia real (solo en memoria); temporal: el test pide borrarla con el primer crate infrastructure-{tecnología}
+per_2_migrations_reference_only_their_own_tables | archivos de migración | sin base de datos no hay migraciones; temporal, hasta el primer adaptador persistente
+per_3_insert_batteries_cover_duplicates_and_concurrency | puertos salientes con insert | los repositorios usan buscar y guardar; se borra cuando se adopte `insert` («se hace» #10)
+per_2_bridges_use_only_the_provider_use_case | archivos de puentes | ningún contexto consulta a otro en proceso
