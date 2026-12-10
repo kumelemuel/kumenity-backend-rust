@@ -2,7 +2,7 @@
 
 La adopción de los principios craft-backend (HEX, ERR, TDD, VER y RS) **terminó el 2026-12-02 con P4**. Este documento ya no lleva el seguimiento de la adopción. Guarda lo que sigue vigente: el estado final, las reglas, cómo sincronizar con el harness y el trabajo pendiente. Todo lo demás está en el archivo:
 
-- [`harness-adoption/archive.md`](harness-adoption/archive.md): lo cerrado. Incluye el inventario completo por regla, las decisiones D1 a D22, los puntos de replanificación P1 a P4, las sincronizaciones S1 a S5 y las fricciones. Al final está el texto completo de este documento antes de P4 («Documento vivo al cierre de la adopción»).
+- [`harness-adoption/archive.md`](harness-adoption/archive.md): lo cerrado. Incluye el inventario completo por regla, las decisiones D1 a D22, los puntos de replanificación P1 a P4, las sincronizaciones S1 a S7 y las fricciones. Al final está el texto completo de este documento antes de P4 («Documento vivo al cierre de la adopción»).
 - [`harness-adoption/archive/`](harness-adoption/archive/): el detalle de cada rebanada desde R21. Las anteriores están en `archive.md`, §5.3.
 - [`harness-adoption/costs.md`](harness-adoption/costs.md): el registro de costos, con una fila por rebanada, sincronización y replanificación.
 - [`harness-adoption/ai-harness-proposals.md`](harness-adoption/ai-harness-proposals.md): las 13 propuestas de P4 para ai-harness, todas resueltas en 1.0.0 (S6), con su PR.
@@ -12,10 +12,10 @@ La adopción de los principios craft-backend (HEX, ERR, TDD, VER y RS) **termin�
 | Dato | Valor |
 |---|---|
 | Cierre | P4, 2026-12-02, sobre `90b87f0` (`main`, después de R31) |
-| Harness | `tools/architecture` de ai-harness `v1.0.1`, como copia fiel de la plantilla sin el modo legacy (S6, 2026-12-03). Antes, `v1.0.0-rc.5` (S5) |
+| Harness | `tools/architecture` de ai-harness `v1.6.1`, como copia fiel de la plantilla sin el modo legacy (S7, 2026-12-10). Antes, `v1.0.1` (S6) |
 | Auditoría final | `craft-backend:architecture-reviewer` sobre todo el repo: ningún hallazgo alto nuevo; 5 nuevos de severidad baja (HEX-7.16 a HEX-7.18, ERR-1.9 y VER-1.11) |
 | Línea base | **Vacía** desde R28a (90be78c) |
-| Exenciones de material | 2, del usuario (`tools/architecture/material-exempt.txt`) |
+| Exenciones de material | 7, del usuario (`tools/architecture/material-exempt.txt`): 2 de la adopción y 5 de S7, cuatro de ellas temporales hasta el primer adaptador persistente (puntos 10 y 14 de «se hace») |
 | Tests | 491 en verde (`cargo test --workspace --locked`), 163 de ellos de arquitectura |
 | Inventario | 145 hallazgos: 133 resueltos, 3 descartados y 9 en la lista «se hace». Ninguno abierto |
 
@@ -61,10 +61,11 @@ En el orden sugerido. Las de «antes del primer despliegue con usuarios» no hac
 | 7 | Reducir las features de `tokio` a las que usa cada crate (hoy `full`). Verificar con `cargo tree -e features`. *(S6)* La plantilla de 1.0.0 lo hace en `edge/http` (`[dev-dependencies]`: `macros` y `rt`). En `edge/http`, **hecho** (b058287, copia de la plantilla v1.0.1). Quedan `iam-infrastructure`, `communities-api` y `apps/server`. | (fricción de R29) | S | ya, en los crates que quedan |
 | 8 | `Debug` a mano en `HashedPassword` y en el código de verificación pendiente, que no los imprima: `Account` deriva `Debug` con los dos adentro. | (§4) | XS | ya |
 | 9 | `Problem::into_response` sin el `unwrap_or(500)`: el archivo viene de la plantilla, así que va primero a ai-harness (propuesta 4). *(S6)* La plantilla lo corrige desde 1.0.0 (ai-harness #49): `Problem` guarda el `StatusCode` y lo serializa como `u16`. Se adopta copiando ese cambio de `edge/http/src/problem.rs` (y el comentario de `with_code` de 1.0.1) en un PR de código. Es un refactor: el contrato HTTP no cambia y la red de seguridad lo fija. | ERR-1.9 | XS | **hecho** (ac1793f) |
-| 10 | Declarar el duplicado en `save` (`AccountRepositoryError::Duplicate` y `CommunityRepositoryError::Duplicate`), con su caso en la batería, traducido a `Conflict`. Su cierre borra la exención del punto 2. | ERR-3.4, ERR-3.5 | S cada uno | con el primer adaptador persistente; antes del primer despliegue con usuarios (D20) |
+| 10 | Declarar el duplicado en `save` (`AccountRepositoryError::Duplicate` y `CommunityRepositoryError::Duplicate`), con su caso en la batería, traducido a `Conflict`. Su cierre borra la exención del punto 2. *(S7)* La plantilla lo resuelve de otra forma desde 1.3.0: `insert` responde `{Inserted, SlugTaken}` (PER-3) y `save` solo actualiza, sin crear. Se adopta esa forma, como en `CommunityRepository` de la plantilla, con los casos de duplicado y de altas concurrentes en la batería. Su cierre borra también la exención de `per_3_insert_batteries_…`. | ERR-3.4, ERR-3.5 | S cada uno | con el primer adaptador persistente; antes del primer despliegue con usuarios (D20) |
 | 11 | Cerrar la enumeración por `/auth/identify` y `/auth/verify`: hoy responden 404 o 200 según exista la cuenta. Pide una decisión de producto. | (§4, P1) | S | antes del primer despliegue con usuarios |
 | 12 | Limitar los intentos del código de verificación (6 dígitos, sin límite). | (§4, P1) | M | antes del primer despliegue con usuarios |
 | 13 | Entregar el código de verificación: un puerto de notificación y su adaptador. Hoy la verificación solo se completa en los tests. | (§4, P1) | M | antes del primer despliegue con usuarios |
+| 14 | *(S7)* El primer adaptador persistente: decisión con `craft-backend:persistence-decision` (ADR en `docs/adr/`), un crate `contexts/{ctx}/infrastructure-{tecnología}` con sus migraciones y `restore`, la batería contra una base de prueba (`attributes: [ignore]`, `TEST_DATABASE_URL`, job de CI con el servicio de la base) y la selección del adaptador por variable obligatoria en `apps/server`. La receta es el ejemplo `communities/infrastructure-postgres` de la plantilla v1.5.0 a v1.6.1. Su cierre borra las exenciones de `per_1`, `per_4` y `per_2` de migraciones. | (S7) | L | antes del primer despliegue con usuarios (D20); va con el punto 10 |
 
 ### Aceptado
 

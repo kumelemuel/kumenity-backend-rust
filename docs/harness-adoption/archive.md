@@ -1287,6 +1287,7 @@ Una por PR propio, sin cambios de código (`/craft-backend:adoption sincronizar 
 | 2026-11-26 | `v1.0.0-rc.4` | #56 | 29 → 35 | 29 | ninguna | 6: HEX-2.3, HEX-2.4, HEX-2.6, HEX-2.7, HEX-8.2, HEX-8.8 (ningún ID nuevo) |
 | 2026-12-02 | `v1.0.0-rc.5` | #76 | 0 → 0 | 0 | ninguna | ninguna (VER-1.10 se resuelve: la regla llega sin entradas) |
 | 2026-12-03 | `v1.0.1` | #84 | 0 → 0 | 0 | ninguna | ninguna |
+| 2026-12-10 | `v1.6.1` | #87 | 0 → 0 | 0 | ninguna | ninguna (5 exenciones de material nuevas, del usuario) |
 
 #### S6: `v1.0.1`
 
@@ -1321,6 +1322,27 @@ Las demás diferencias en `kernel/` (sin `clock.rs`, D4; `Entity`; comentarios),
 Resultado de `compare_baseline.py` (salida 0): **se mantienen 0, cambian de clave 0, desaparecen o bajan 0, suben 0, nuevas 0.** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` y `cargo test --workspace --locked` (502 tests; 147 de arquitectura, uno más que en `main`) en verde.
 
 **Propuestas:** las 13 de `ai-harness-proposals.md` quedan resueltas, con su PR de ai-harness (#49 a #59).
+
+#### S7: `v1.6.1`
+
+Sincroniza `tools/architecture` con la plantilla de ai-harness `v1.6.1` (plugin `craft-backend` 1.6.1), sin tocar código de producción. Parte de `v1.0.1` (S6) y recibe 1.0.2 a 1.6.1. Según el CHANGELOG, ninguna clave de `baseline.txt` cambia. Trae las reglas de persistencia y sus fixtures (`tests/fixtures/persistence/`, `tests/fixtures/restore/`): `per_1_persistence_crates_have_an_adr`, `per_4_database_drivers_only_in_technology_infrastructure` (1.2.0), `per_2_bridges_see_only_their_two_applications` y `hex_5_adapters_are_checked_in_bridges` (1.2.0, 1.4.0), `hex_7_restore_only_in_persistence_adapters`, `per_2_migrations_reference_only_their_own_tables`, `per_3_insert_batteries_cover_duplicates_and_concurrency` y `per_2_bridges_use_only_the_provider_use_case` (1.6.0).
+
+**Medición:** sobre `main` en `451c113` (después de #86), con `CRAFT_BACKEND_BASELINE_INIT=1`. `ARCH_BASELINE_PRINT=1 cargo test -p architecture --no-fail-fast -- --nocapture` no imprime ninguna entrada: `baseline.txt` queda vacía.
+
+**Entradas por regla nueva:** 0 en cada una. Lo que revisan hoy: `per_4`, 0 crates de infraestructura por tecnología y 14 fuera de ella; `per_1`, 0 crates por tecnología; `per_2` de migraciones, 0 archivos; `per_2` de puentes, 0 archivos; `per_3`, 0 puertos salientes con `insert`; `hex_7_restore_…`, 110 archivos de producción, sin `restore` fuera de lugar.
+
+**Copia fiel, con el modo legacy borrado entero**, como en S6. Se hizo con una fusión de tres vías por archivo (base: plantilla `v1.0.1`; un lado, kumenity; el otro, `v1.6.1`), que reaplica el borrado de S6 sobre lo nuevo. Un solo conflicto, en `tests/naming.rs`: el test legacy `hex_4_contracts_are_checked_in_legacy_contexts`, que sale. Además:
+- `tests/persistence.rs`: sale el `violations.dedup()` de `per_4`, que solo existía porque un contexto legacy aparece una vez por capa virtual. Sin legacy, cada clave sale de una tabla TOML y no se repite.
+- `grep -rn legacy tools/architecture` solo deja los dos mensajes que nombran la sección del README y `legacy_x_contract!` en un string de test.
+- `cargo fmt` reagrupa los `use`. Las cabeceras de `baseline.txt` y `material-exempt.txt` no cambian en este tag; `baseline.txt` conserva la línea de los IDs.
+
+**Material** (`ARCH_REQUIRE_MATERIAL=1`). Fallan cinco conjuntos vacíos, como anunciaba el CHANGELOG (1.2.0 y 1.6.0). El usuario escribió las cinco exenciones, todas temporales salvo la de puentes: `per_1` y `per_4` («crates de infraestructura por tecnología», hasta el primer crate `infrastructure-{tecnología}`), `per_2` de migraciones («archivos de migración», hasta el primer adaptador persistente), `per_3` («puertos salientes con insert», hasta que se adopte `insert`, «se hace» #10) y `per_2` de puentes («archivos de puentes»: ningún contexto consulta a otro en proceso). Con ellas, en verde.
+
+**Comparación fuera de `tools/architecture`** (paso 6). Entre `v1.0.1` y `v1.6.1` la plantilla no cambia `kernel/`, `edge/`, `infrastructure/*`, `clippy.toml` ni `rustfmt.toml`: las diferencias que kumenity tiene ahí son las de S6. Lo que cambia, sin copiar en este PR:
+- **La forma insert/save del puerto** (1.3.0): `CommunityRepository::insert` responde `CommunityInsertion::{Inserted, SlugTaken}`, `save` solo actualiza, la batería suma los casos de duplicado y de altas concurrentes, y `create_community` conserva la lectura previa como optimización. Lo adopta el punto 10 de «se hace», que cambia de forma: ya no `Duplicate` en `save`, sino `insert` en `AccountRepository` y `CommunityRepository`.
+- **Baterías con `attributes` y fábrica asíncrona** (1.4.0; `contract_attributes.rs`, `blocking_adapter.rs`), **`Community::restore`** (1.5.0), el crate `infrastructure-postgres` con sqlx, su migración, `corrupt_data.rs` y el ADR, `sqlx` en `[workspace.dependencies]`, `COMMUNITIES_STORE` obligatoria en `apps/server`, el job `rust-containers` y `TEST_DATABASE_URL` (1.5.0, 1.6.1). Lo adopta el punto 14 de «se hace», nuevo: el primer adaptador persistente.
+
+Resultado de `compare_baseline.py` (salida 0): **se mantienen 0, cambian de clave 0, desaparecen o bajan 0, suben 0, nuevas 0.** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --locked` (524 tests; 176 de arquitectura) y `ARCH_REQUIRE_MATERIAL=1 cargo test -p architecture` en verde.
 
 #### S5: `v1.0.0-rc.5`
 
