@@ -7,8 +7,9 @@
 //! y, con la feature `testing`, para los de otros crates.
 
 use super::ports::outbound::{
-    access_token_service::AccessTokenService, account_repository::AccountRepository,
-    dtos::access_token_payloads::AccessTokenVerdict,
+    access_token_service::AccessTokenService,
+    account_repository::AccountRepository,
+    dtos::{access_token_payloads::AccessTokenVerdict, account_payloads::AccountInsertion},
     password_hashing_service::PasswordHashingService,
     verification_code_service::VerificationCodeService,
 };
@@ -49,6 +50,7 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
 pub enum AccountOperation {
     FindByUsername,
     FindByEmail,
+    Insert,
     Save,
 }
 
@@ -65,6 +67,8 @@ pub enum AccountOperation {
 pub struct FakeAccountAdapter {
     accounts: Mutex<Vec<Account>>,
     failing: Vec<AccountOperation>,
+    /// `stale_reads()`: `find_by_*` no ven lo guardado.
+    stale_reads: bool,
 }
 
 impl FakeAccountAdapter {
@@ -77,6 +81,7 @@ impl FakeAccountAdapter {
         Self {
             accounts: Mutex::new(accounts.into_iter().collect()),
             failing: Vec::new(),
+            stale_reads: false,
         }
     }
 
@@ -87,6 +92,7 @@ impl FakeAccountAdapter {
             failing: vec![
                 AccountOperation::FindByUsername,
                 AccountOperation::FindByEmail,
+                AccountOperation::Insert,
                 AccountOperation::Save,
             ],
             ..Self::empty()
@@ -97,6 +103,22 @@ impl FakeAccountAdapter {
     pub fn failing_on(mut self, operation: AccountOperation) -> Self {
         self.failing.push(operation);
         self
+    }
+
+    /// `find_by_email` y `find_by_username` responden `None` aunque la
+    /// cuenta esté guardada: simula otra alta que gana la clave entre la
+    /// lectura y la escritura (PER-3). `insert` sigue el contrato.
+    pub fn stale_reads(mut self) -> Self {
+        self.stale_reads = true;
+        self
+    }
+
+    /// Lo guardado, en orden de alta.
+    pub fn saved(&self) -> Vec<Account> {
+        self.accounts
+            .lock()
+            .expect("invariante: mutex sin envenenar")
+            .clone()
     }
 
     fn store(&self, operation: AccountOperation) -> Result<MutexGuard<'_, Vec<Account>>, Fault> {
@@ -120,6 +142,7 @@ impl AccountRepository for FakeAccountAdapter {
             Ok(accounts
                 .iter()
                 .find(|account| account.username().key() == username.key())
+                .filter(|_| !self.stale_reads)
                 .cloned())
         })
     }
@@ -133,21 +156,57 @@ impl AccountRepository for FakeAccountAdapter {
             Ok(accounts
                 .iter()
                 .find(|account| account.email().value() == email)
+                .filter(|_| !self.stale_reads)
                 .cloned())
+        })
+    }
+
+    fn insert<'a>(
+        &'a self,
+        account: &'a Account,
+    ) -> BoxFuture<'a, Result<AccountInsertion, Fault>> {
+        Box::pin(async move {
+            // Comparar y guardar bajo el mismo bloqueo: atómico (PER-3).
+            let mut accounts = self.store(AccountOperation::Insert)?;
+            if accounts.iter().any(|a| a.id() == account.id()) {
+                return Err(Fault::new("fake repository: id repetido"));
+            }
+            if accounts.iter().any(|a| a.email() == account.email()) {
+                return Ok(AccountInsertion::EmailTaken);
+            }
+            if accounts
+                .iter()
+                .any(|a| a.username().key() == account.username().key())
+            {
+                return Ok(AccountInsertion::UsernameTaken);
+            }
+            accounts.push(account.clone());
+            Ok(AccountInsertion::Inserted)
         })
     }
 
     fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
             let mut accounts = self.store(AccountOperation::Save)?;
-            // Mismo id: reemplaza, como cualquier repositorio (contrato).
-            match accounts.iter_mut().find(|a| a.id() == account.id()) {
-                Some(existing) => *existing = account.clone(),
-                None => accounts.push(account.clone()),
+            // Solo actualiza, y conserva el email y el username (contrato).
+            if let Some(existing) = accounts.iter_mut().find(|a| a.id() == account.id()) {
+                *existing = keeping_the_keys(existing, account);
             }
             Ok(())
         })
     }
+}
+
+/// `updated` con el email y el username de `stored`: las claves no cambian en
+/// una actualización.
+fn keeping_the_keys(stored: &Account, updated: &Account) -> Account {
+    Account::restore(
+        updated.id().clone(),
+        stored.username().clone(),
+        stored.email().clone(),
+        updated.password().clone(),
+        *updated.status(),
+    )
 }
 
 /// Operación de `PasswordHashingService`, para hacer fallar solo esa en un

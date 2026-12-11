@@ -1,4 +1,6 @@
-use iam_application::ports::outbound::account_repository::AccountRepository;
+use iam_application::ports::outbound::{
+    account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
+};
 use iam_domain::model::account::{Account, account_id::AccountId, username::Username};
 use kernel::{BoxFuture, Fault};
 use std::{
@@ -55,9 +57,43 @@ impl AccountRepository for InMemoryAccountAdapter {
         })
     }
 
+    fn insert<'a>(
+        &'a self,
+        account: &'a Account,
+    ) -> BoxFuture<'a, Result<AccountInsertion, Fault>> {
+        Box::pin(async move {
+            // Comparar y guardar bajo el mismo bloqueo: atómico (PER-3).
+            let mut accounts = self.store();
+            if accounts.contains_key(account.id()) {
+                return Err(Fault::new("in-memory repository: id repetido"));
+            }
+            if accounts.values().any(|a| a.email() == account.email()) {
+                return Ok(AccountInsertion::EmailTaken);
+            }
+            if accounts
+                .values()
+                .any(|a| a.username().key() == account.username().key())
+            {
+                return Ok(AccountInsertion::UsernameTaken);
+            }
+            accounts.insert(account.id().clone(), account.clone());
+            Ok(AccountInsertion::Inserted)
+        })
+    }
+
     fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
-            self.store().insert(account.id().clone(), account.clone());
+            // Solo actualiza; el email y el username guardados no cambian
+            // (contrato).
+            if let Some(stored) = self.store().get_mut(account.id()) {
+                *stored = Account::restore(
+                    account.id().clone(),
+                    stored.username().clone(),
+                    stored.email().clone(),
+                    account.password().clone(),
+                    *account.status(),
+                );
+            }
             Ok(())
         })
     }

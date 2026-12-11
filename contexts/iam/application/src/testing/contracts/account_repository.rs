@@ -2,36 +2,49 @@
 //! handlers. Lo pasan el doble con estado y todos los adaptadores reales.
 //!
 //! El puerto no declara errores (ERR-3): cualquier falla es `Fault`, así que no
-//! hay casos por variante ni escenarios de la fábrica para provocarlas.
+//! hay casos por variante ni escenarios de la fábrica para provocarlas. Las
+//! respuestas de `insert` (`AccountInsertion`) tienen un caso cada una, y la
+//! unicidad, uno de altas concurrentes (PER-3). Toda cuenta entra por
+//! `insert`; `save` solo actualiza.
 //!
-//! Los casos y los helpers son `async fn` y la macro recibe `run` (D12, R16b);
-//! desde R23 el puerto devuelve `BoxFuture` y lo esperan con `.await`.
+//! Los casos y los helpers son `async fn` (D12, R16b); la fábrica también es
+//! async, para que un adaptador con IO real cree su pool dentro de `run`.
 
-use super::super::super::ports::outbound::account_repository::AccountRepository;
+use super::super::super::ports::outbound::{
+    account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
+};
 use iam_domain::model::account::{
     Account, account_id::AccountId, account_status::AccountStatus, code_validation::CodeValidation,
     email::Email, hashed_password::HashedPassword, username::Username,
 };
+use std::future::Future;
 
 const HASH: &str =
     "$2b$12$12345678901234567890123456789012345673434534534534346346346346346890123456789012";
 
-fn account_with_id(id: AccountId, username: &str, email: &str) -> Account {
+fn registered() -> AccountStatus {
+    AccountStatus::Registered {
+        code_validation: CodeValidation::new(123_123).expect("invariante: código de prueba válido"),
+    }
+}
+
+fn account_with(id: &str, username: &str, email: &str, status: AccountStatus) -> Account {
     Account::restore(
-        id,
+        AccountId::new(id.into()),
         Username::new(username.into()).expect("invariante: username de prueba válido"),
         Email::new(email.into()).expect("invariante: email de prueba válido"),
         HashedPassword::new(HASH.into()).expect("invariante: hash de prueba válido"),
-        AccountStatus::Registered {
-            code_validation: CodeValidation::new(123_123)
-                .expect("invariante: código de prueba válido"),
-        },
+        status,
     )
+}
+
+fn account_with_id(id: &str, username: &str, email: &str) -> Account {
+    account_with(id, username, email, registered())
 }
 
 fn account(username: &str, email: &str) -> Account {
     // Distinct per username, so each account of a case has its own id.
-    account_with_id(AccountId::new(format!("id-{username}")), username, email)
+    account_with_id(&format!("id-{}", username.trim()), username, email)
 }
 
 type Snapshot = (AccountId, Username, Email, HashedPassword, AccountStatus);
@@ -45,6 +58,13 @@ fn snapshot(account: &Account) -> Snapshot {
         account.password().clone(),
         *account.status(),
     )
+}
+
+async fn insert(adapter: &impl AccountRepository, account: &Account) -> AccountInsertion {
+    adapter
+        .insert(account)
+        .await
+        .expect("contrato: insert no falla con el adaptador sano")
 }
 
 async fn save(adapter: &impl AccountRepository, account: &Account) {
@@ -73,62 +93,74 @@ async fn by_username(adapter: &impl AccountRepository, value: &str) -> Option<Sn
         .map(snapshot)
 }
 
-/// Lo que se guarda se encuentra por su email, igual a como se guardó.
-pub async fn finds_by_email_what_was_saved<R: AccountRepository>(new_adapter: impl Fn() -> R) {
-    let adapter = new_adapter();
-    let saved = account("ana", "ana@example.com");
+/// Lo que se da de alta se encuentra por su email, igual a como se guardó.
+pub async fn finds_by_email_what_was_inserted<R: AccountRepository, F: Future<Output = R>>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    let inserted = account("ana", "ana@example.com");
 
-    save(&adapter, &saved).await;
+    insert(&adapter, &inserted).await;
 
     assert_eq!(
         by_email(&adapter, "ana@example.com").await,
-        Some(snapshot(&saved))
+        Some(snapshot(&inserted))
     );
 }
 
-/// Lo que se guarda se encuentra por su username, igual a como se guardó.
-pub async fn finds_by_username_what_was_saved<R: AccountRepository>(new_adapter: impl Fn() -> R) {
-    let adapter = new_adapter();
-    let saved = account("ana", "ana@example.com");
+/// Lo que se da de alta se encuentra por su username, igual a como se guardó.
+pub async fn finds_by_username_what_was_inserted<R: AccountRepository, F: Future<Output = R>>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    let inserted = account("ana", "ana@example.com");
 
-    save(&adapter, &saved).await;
+    insert(&adapter, &inserted).await;
 
-    assert_eq!(by_username(&adapter, "ana").await, Some(snapshot(&saved)));
+    assert_eq!(
+        by_username(&adapter, "ana").await,
+        Some(snapshot(&inserted))
+    );
 }
 
 /// "No existe" no es un error: `find_by_email` devuelve `None` (ERR-1).
-pub async fn unknown_email_is_none_not_an_error<R: AccountRepository>(new_adapter: impl Fn() -> R) {
-    let adapter = new_adapter();
+pub async fn unknown_email_is_none_not_an_error<R: AccountRepository, F: Future<Output = R>>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
 
     assert_eq!(by_email(&adapter, "ana@example.com").await, None);
 }
 
 /// "No existe" no es un error: `find_by_username` devuelve `None` (ERR-1).
-pub async fn unknown_username_is_none_not_an_error<R: AccountRepository>(
-    new_adapter: impl Fn() -> R,
+pub async fn unknown_username_is_none_not_an_error<R: AccountRepository, F: Future<Output = R>>(
+    new_adapter: impl Fn() -> F,
 ) {
-    let adapter = new_adapter();
+    let adapter = new_adapter().await;
 
     assert_eq!(by_username(&adapter, "ana").await, None);
 }
 
 /// El email se compara entero: ni prefijo ni extensión de uno guardado.
-pub async fn find_by_email_matches_the_whole_email<R: AccountRepository>(
-    new_adapter: impl Fn() -> R,
+pub async fn find_by_email_matches_the_whole_email<R: AccountRepository, F: Future<Output = R>>(
+    new_adapter: impl Fn() -> F,
 ) {
-    let adapter = new_adapter();
-    save(&adapter, &account("ana", "ana@example.com")).await;
+    let adapter = new_adapter().await;
+    insert(&adapter, &account("ana", "ana@example.com")).await;
 
     assert_eq!(by_email(&adapter, "ana@example").await, None);
     assert_eq!(by_email(&adapter, "ana@example.com.ar").await, None);
 }
 
 /// El username se compara entero: ni prefijo ni extensión de uno guardado.
-pub async fn find_by_username_matches_the_whole_username<R: AccountRepository>(
-    new_adapter: impl Fn() -> R,
+pub async fn find_by_username_matches_the_whole_username<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
 ) {
-    let adapter = new_adapter();
-    save(&adapter, &account("anabel", "anabel@example.com")).await;
+    let adapter = new_adapter().await;
+    insert(&adapter, &account("anabel", "anabel@example.com")).await;
 
     assert_eq!(by_username(&adapter, "ana").await, None);
     assert_eq!(by_username(&adapter, "anabella").await, None);
@@ -138,40 +170,46 @@ pub async fn find_by_username_matches_the_whole_username<R: AccountRepository>(
 /// creada con `Email` y `Username` de una entrada con mayúsculas y espacios se
 /// encuentra con el valor normalizado de otra entrada equivalente. Es la
 /// búsqueda que hace el alta (HEX-7.1).
-pub async fn finds_by_the_normalized_email_and_username<R: AccountRepository>(
-    new_adapter: impl Fn() -> R,
+pub async fn finds_by_the_normalized_email_and_username<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
 ) {
-    let adapter = new_adapter();
-    let saved = account("  ana ", " Ana@Example.COM ");
-    save(&adapter, &saved).await;
+    let adapter = new_adapter().await;
+    let inserted = account("  ana ", " Ana@Example.COM ");
+    insert(&adapter, &inserted).await;
 
     let email = Email::new("ANA@example.com".into()).expect("invariante: email de prueba válido");
     let username = Username::new(" ana".into()).expect("invariante: username de prueba válido");
 
     assert_eq!(
         by_email(&adapter, email.value()).await,
-        Some(snapshot(&saved))
+        Some(snapshot(&inserted))
     );
     assert_eq!(
         by_username(&adapter, username.value()).await,
-        Some(snapshot(&saved))
+        Some(snapshot(&inserted))
     );
 }
 
 /// El username se busca por su clave canónica (D13 b): cualquier combinación
 /// de mayúsculas encuentra la cuenta, y la cuenta conserva la forma con la que
 /// se escribió al registrarse.
-pub async fn finds_by_the_username_key_and_keeps_the_written_form<R: AccountRepository>(
-    new_adapter: impl Fn() -> R,
+pub async fn finds_by_the_username_key_and_keeps_the_written_form<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
 ) {
-    let adapter = new_adapter();
-    let saved = account("Ana", "ana@example.com");
-    save(&adapter, &saved).await;
+    let adapter = new_adapter().await;
+    let inserted = account("Ana", "ana@example.com");
+    insert(&adapter, &inserted).await;
 
     for casing in ["Ana", "ana", "ANA", "aNa"] {
         let found = by_username(&adapter, casing).await;
 
-        assert_eq!(found, Some(snapshot(&saved)), "{casing:?}");
+        assert_eq!(found, Some(snapshot(&inserted)), "{casing:?}");
         assert_eq!(
             found
                 .map(|(_, username, ..)| username.value().clone())
@@ -187,13 +225,16 @@ pub async fn finds_by_the_username_key_and_keeps_the_written_form<R: AccountRepo
 /// mayúsculas, y un `_` es un carácter, no un comodín. Un adaptador que
 /// delegue la comparación en `lower()` con una collation sin Unicode, o en
 /// `ILIKE`, no pasa este caso.
-pub async fn compares_the_username_key_by_unicode_lowercase_and_literally<R: AccountRepository>(
-    new_adapter: impl Fn() -> R,
+pub async fn compares_the_username_key_by_unicode_lowercase_and_literally<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
 ) {
-    let adapter = new_adapter();
+    let adapter = new_adapter().await;
     let nandu = account("Ñandú", "nandu@example.com");
-    save(&adapter, &nandu).await;
-    save(&adapter, &account("ana_b", "ana_b@example.com")).await;
+    insert(&adapter, &nandu).await;
+    insert(&adapter, &account("ana_b", "ana_b@example.com")).await;
 
     assert_eq!(by_username(&adapter, "ÑANDÚ").await, Some(snapshot(&nandu)));
     assert_eq!(by_username(&adapter, "ñandú").await, Some(snapshot(&nandu)));
@@ -201,14 +242,17 @@ pub async fn compares_the_username_key_by_unicode_lowercase_and_literally<R: Acc
 }
 
 /// Con varias cuentas, cada email y cada username encuentran la suya.
-pub async fn finds_each_account_by_its_own_email_and_username<R: AccountRepository>(
-    new_adapter: impl Fn() -> R,
+pub async fn finds_each_account_by_its_own_email_and_username<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
 ) {
-    let adapter = new_adapter();
+    let adapter = new_adapter().await;
     let ana = account("ana", "ana@example.com");
     let bea = account("bea", "bea@example.com");
-    save(&adapter, &ana).await;
-    save(&adapter, &bea).await;
+    insert(&adapter, &ana).await;
+    insert(&adapter, &bea).await;
 
     assert_eq!(
         by_email(&adapter, "ana@example.com").await,
@@ -222,119 +266,464 @@ pub async fn finds_each_account_by_its_own_email_and_username<R: AccountReposito
     assert_eq!(by_username(&adapter, "bea").await, Some(snapshot(&bea)));
 }
 
-/// Guardar un agregado con un id existente lo reemplaza: no lo duplica ni deja
-/// visible el estado anterior.
-pub async fn save_replaces_the_account_with_the_same_id<R: AccountRepository>(
-    new_adapter: impl Fn() -> R,
+/// Un alta con email y username libres responde `Inserted`.
+pub async fn insert_with_free_keys_is_inserted<R: AccountRepository, F: Future<Output = R>>(
+    new_adapter: impl Fn() -> F,
 ) {
-    let adapter = new_adapter();
-    let id = AccountId::new("acc-1".into());
-    save(
+    let adapter = new_adapter().await;
+
+    assert_eq!(
+        insert(&adapter, &account("ana", "ana@example.com")).await,
+        AccountInsertion::Inserted
+    );
+}
+
+/// Un alta con un email ocupado responde `EmailTaken` y no guarda nada: la
+/// cuenta que ya tenía el email sigue intacta.
+pub async fn insert_with_a_taken_email_is_email_taken<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    let first = account("ana", "ana@example.com");
+    insert(&adapter, &first).await;
+
+    assert_eq!(
+        insert(&adapter, &account("bea", "ana@example.com")).await,
+        AccountInsertion::EmailTaken
+    );
+    assert_eq!(by_username(&adapter, "bea").await, None);
+    assert_eq!(
+        by_email(&adapter, "ana@example.com").await,
+        Some(snapshot(&first))
+    );
+}
+
+/// Un alta con un username ocupado, en cualquier combinación de mayúsculas
+/// Unicode, responde `UsernameTaken` y no guarda nada.
+pub async fn insert_with_a_taken_username_key_is_username_taken<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    let first = account("Ñandú", "nandu@example.com");
+    insert(&adapter, &first).await;
+
+    for (id, casing) in [("id-2", "Ñandú"), ("id-3", "ñANDÚ")] {
+        assert_eq!(
+            insert(&adapter, &account_with_id(id, casing, "otro@example.com")).await,
+            AccountInsertion::UsernameTaken,
+            "{casing:?}"
+        );
+    }
+    assert_eq!(by_email(&adapter, "otro@example.com").await, None);
+    assert_eq!(by_username(&adapter, "ñandú").await, Some(snapshot(&first)));
+}
+
+/// Si chocan el email y el username, la respuesta es cualquiera de las dos, y
+/// no se guarda nada.
+pub async fn insert_with_both_keys_taken_names_one_of_them<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    let first = account("ana", "ana@example.com");
+    insert(&adapter, &first).await;
+
+    let outcome = insert(&adapter, &account_with_id("id-2", "ANA", "ana@example.com")).await;
+
+    assert!(
+        matches!(
+            outcome,
+            AccountInsertion::EmailTaken | AccountInsertion::UsernameTaken
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(by_username(&adapter, "ana").await, Some(snapshot(&first)));
+}
+
+/// Un id repetido no es una respuesta del almacén: es el generador de ids
+/// roto, como una clave primaria violada. Es `Fault` y no reemplaza nada.
+pub async fn insert_with_an_existing_id_is_a_fault<R: AccountRepository, F: Future<Output = R>>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    let first = account_with_id("acc-1", "ana", "ana@example.com");
+    insert(&adapter, &first).await;
+
+    let outcome = adapter
+        .insert(&account_with_id("acc-1", "bea", "bea@example.com"))
+        .await;
+
+    assert!(
+        outcome.is_err(),
+        "contrato: un id repetido es Fault: {outcome:?}"
+    );
+    assert_eq!(by_email(&adapter, "bea@example.com").await, None);
+    assert_eq!(
+        by_email(&adapter, "ana@example.com").await,
+        Some(snapshot(&first))
+    );
+}
+
+/// `save` actualiza la cuenta con el mismo id (la verificación la pasa a
+/// `Active`): no la duplica ni deja visible el estado anterior.
+pub async fn save_replaces_the_account_with_the_same_id<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    insert(
         &adapter,
-        &account_with_id(id.clone(), "first", "first@example.com"),
+        &account_with_id("acc-1", "ana", "ana@example.com"),
     )
     .await;
-    let second = account_with_id(id, "second", "second@example.com");
-    save(&adapter, &second).await;
+    let active = account_with("acc-1", "ana", "ana@example.com", AccountStatus::Active);
 
-    assert_eq!(by_email(&adapter, "first@example.com").await, None);
-    assert_eq!(by_username(&adapter, "first").await, None);
+    save(&adapter, &active).await;
+
     assert_eq!(
-        by_email(&adapter, "second@example.com").await,
-        Some(snapshot(&second))
+        by_email(&adapter, "ana@example.com").await,
+        Some(snapshot(&active))
+    );
+    assert_eq!(by_username(&adapter, "ana").await, Some(snapshot(&active)));
+}
+
+/// `save` no cambia el email ni el username: son las claves únicas, y
+/// cambiarlas pasaría por alto la unicidad que garantiza `insert` (PER-3).
+/// Actualiza el resto de la cuenta y conserva las claves guardadas.
+pub async fn save_keeps_the_stored_email_and_username<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    insert(
+        &adapter,
+        &account_with_id("acc-1", "ana", "ana@example.com"),
+    )
+    .await;
+
+    save(
+        &adapter,
+        &account_with("acc-1", "bea", "bea@example.com", AccountStatus::Active),
+    )
+    .await;
+
+    let kept = account_with("acc-1", "ana", "ana@example.com", AccountStatus::Active);
+    assert_eq!(
+        by_email(&adapter, "ana@example.com").await,
+        Some(snapshot(&kept))
+    );
+    assert_eq!(by_username(&adapter, "ana").await, Some(snapshot(&kept)));
+    assert_eq!(by_email(&adapter, "bea@example.com").await, None);
+    assert_eq!(by_username(&adapter, "bea").await, None);
+}
+
+/// `save` no es un alta: con un id desconocido no crea nada (el alta, con su
+/// unicidad, es `insert`).
+pub async fn save_does_not_create_an_unknown_account<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+
+    save(&adapter, &account("ana", "ana@example.com")).await;
+
+    assert_eq!(by_email(&adapter, "ana@example.com").await, None);
+    assert_eq!(by_username(&adapter, "ana").await, None);
+}
+
+/// Cuántos hilos compiten por una misma clave en cada ronda del caso
+/// concurrente.
+pub const CONTENDERS: usize = 8;
+
+/// Rondas del caso concurrente. Las pares compiten por el email y las impares
+/// por el username: una carrera que se pierde a veces se ve en alguna ronda.
+pub const ROUNDS: usize = 20;
+
+fn contender_id(round: usize, contender: usize) -> String {
+    format!("acc-{round}-{contender}")
+}
+
+/// La cuenta de un competidor: id propio; la clave en disputa es la de la
+/// ronda, la otra es propia.
+fn contender_account(round: usize, contender: usize) -> Account {
+    let (username, email) = if round % 2 == 0 {
+        (
+            format!("user-{round}-{contender}"),
+            format!("race-{round}@example.com"),
+        )
+    } else {
+        (
+            format!("race-{round}"),
+            format!("user-{round}-{contender}@example.com"),
+        )
+    };
+    account_with_id(&contender_id(round, contender), &username, &email)
+}
+
+/// Un competidor del caso concurrente.
+pub async fn contend_for_a_key<R: AccountRepository>(
+    adapter: &R,
+    round: usize,
+    contender: usize,
+) -> AccountInsertion {
+    insert(adapter, &contender_account(round, contender)).await
+}
+
+/// En una ronda, exactamente un competidor guarda; los demás ven la clave de
+/// la ronda tomada. Devuelve el índice del ganador.
+pub fn one_contender_wins(round: usize, outcomes: &[AccountInsertion]) -> usize {
+    let taken = if round % 2 == 0 {
+        AccountInsertion::EmailTaken
+    } else {
+        AccountInsertion::UsernameTaken
+    };
+    let winners: Vec<usize> = outcomes
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| **o == AccountInsertion::Inserted)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(
+        winners.len(),
+        1,
+        "contrato: un solo alta gana la clave en la ronda {round}: {outcomes:?}"
+    );
+    assert!(
+        outcomes
+            .iter()
+            .all(|o| *o == AccountInsertion::Inserted || *o == taken),
+        "contrato: los perdedores de la ronda {round} ven {taken:?}: {outcomes:?}"
+    );
+    assert_eq!(outcomes.len(), CONTENDERS);
+    winners[0]
+}
+
+/// Después de la ronda, la clave es del ganador.
+pub async fn the_key_belongs_to_the_winner<R: AccountRepository>(
+    adapter: &R,
+    round: usize,
+    winner: usize,
+) {
+    let found = if round % 2 == 0 {
+        by_email(adapter, &format!("race-{round}@example.com")).await
+    } else {
+        by_username(adapter, &format!("race-{round}")).await
+    };
+    assert_eq!(
+        found.map(|(id, ..)| id.as_str().to_string()),
+        Some(contender_id(round, winner)),
+        "contrato: la clave de la ronda {round} es del ganador"
     );
 }
 
 /// Genera un `#[test]` por caso del contrato de `AccountRepository`.
 ///
-/// `new_adapter`: expresión que construye un adaptador nuevo y vacío. Se
-/// evalúa en un módulo hijo del que invoca la macro (`use super::*`).
-///
-/// `run`: ejecuta el future de cada caso (`block_on` para el doble y el
-/// adaptador en memoria).
+/// - `new_adapter`: expresión que construye un adaptador nuevo y vacío. Se
+///   evalúa en un módulo hijo del que invoca la macro (`use super::*`), y
+///   siempre dentro de un future que ejecuta `run`: puede esperar (`.await`),
+///   y un adaptador con IO real crea ahí su pool, en su runtime.
+/// - `attributes` (opcional): atributos para cada test generado. Una batería
+///   contra una base real lleva `attributes: [ignore = "…"]` y corre con
+///   `-- --ignored`.
+/// - `run`: cómo ejecutar cada future (`block_on` para el doble y el adaptador
+///   en memoria, o un runtime real). El caso concurrente lo llama desde varios
+///   hilos a la vez.
 ///
 /// Un caso nuevo se agrega aquí y como `async fn` arriba.
 #[macro_export]
 macro_rules! account_repository_contract {
     (new_adapter: $new_adapter:expr, run: $run:expr $(,)?) => {
+        $crate::account_repository_contract! {
+            new_adapter: $new_adapter,
+            run: $run,
+            attributes: [],
+        }
+    };
+    (
+        new_adapter: $new_adapter:expr,
+        run: $run:expr,
+        attributes: [$($attribute:meta),* $(,)?] $(,)?
+    ) => {
         mod account_repository_contract {
             #[allow(unused_imports)]
             use super::*;
             use $crate::testing::contracts::account_repository as contract;
 
             #[test]
-            fn finds_by_email_what_was_saved() {
-                ($run)(contract::finds_by_email_what_was_saved(|| $new_adapter));
+            $(#[$attribute])*
+            fn finds_by_email_what_was_inserted() {
+                ($run)(contract::finds_by_email_what_was_inserted(|| async { $new_adapter }));
             }
 
             #[test]
-            fn finds_by_username_what_was_saved() {
-                ($run)(contract::finds_by_username_what_was_saved(|| $new_adapter));
+            $(#[$attribute])*
+            fn finds_by_username_what_was_inserted() {
+                ($run)(contract::finds_by_username_what_was_inserted(|| async { $new_adapter }));
             }
 
             #[test]
+            $(#[$attribute])*
             fn unknown_email_is_none_not_an_error() {
-                ($run)(contract::unknown_email_is_none_not_an_error(|| {
-                    $new_adapter
-                }));
+                ($run)(contract::unknown_email_is_none_not_an_error(|| async { $new_adapter }));
             }
 
             #[test]
+            $(#[$attribute])*
             fn unknown_username_is_none_not_an_error() {
-                ($run)(contract::unknown_username_is_none_not_an_error(|| {
-                    $new_adapter
-                }));
+                ($run)(contract::unknown_username_is_none_not_an_error(|| async { $new_adapter }));
             }
 
             #[test]
+            $(#[$attribute])*
             fn find_by_email_matches_the_whole_email() {
-                ($run)(contract::find_by_email_matches_the_whole_email(|| {
-                    $new_adapter
-                }));
+                ($run)(contract::find_by_email_matches_the_whole_email(|| async { $new_adapter }));
             }
 
             #[test]
+            $(#[$attribute])*
             fn find_by_username_matches_the_whole_username() {
                 ($run)(contract::find_by_username_matches_the_whole_username(
-                    || $new_adapter,
+                    || async { $new_adapter },
                 ));
             }
 
             #[test]
+            $(#[$attribute])*
             fn finds_by_the_normalized_email_and_username() {
-                ($run)(contract::finds_by_the_normalized_email_and_username(|| {
-                    $new_adapter
-                }));
+                ($run)(contract::finds_by_the_normalized_email_and_username(
+                    || async { $new_adapter },
+                ));
             }
 
             #[test]
+            $(#[$attribute])*
             fn finds_by_the_username_key_and_keeps_the_written_form() {
-                ($run)(
-                    contract::finds_by_the_username_key_and_keeps_the_written_form(|| $new_adapter),
-                );
+                ($run)(contract::finds_by_the_username_key_and_keeps_the_written_form(
+                    || async { $new_adapter },
+                ));
             }
 
             #[test]
+            $(#[$attribute])*
             fn compares_the_username_key_by_unicode_lowercase_and_literally() {
-                ($run)(
-                    contract::compares_the_username_key_by_unicode_lowercase_and_literally(|| {
-                        $new_adapter
-                    }),
-                );
+                ($run)(contract::compares_the_username_key_by_unicode_lowercase_and_literally(
+                    || async { $new_adapter },
+                ));
             }
 
             #[test]
+            $(#[$attribute])*
             fn finds_each_account_by_its_own_email_and_username() {
                 ($run)(contract::finds_each_account_by_its_own_email_and_username(
-                    || $new_adapter,
+                    || async { $new_adapter },
                 ));
             }
 
             #[test]
+            $(#[$attribute])*
+            fn insert_with_free_keys_is_inserted() {
+                ($run)(contract::insert_with_free_keys_is_inserted(|| async { $new_adapter }));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn insert_with_a_taken_email_is_email_taken() {
+                ($run)(contract::insert_with_a_taken_email_is_email_taken(
+                    || async { $new_adapter },
+                ));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn insert_with_a_taken_username_key_is_username_taken() {
+                ($run)(contract::insert_with_a_taken_username_key_is_username_taken(
+                    || async { $new_adapter },
+                ));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn insert_with_both_keys_taken_names_one_of_them() {
+                ($run)(contract::insert_with_both_keys_taken_names_one_of_them(
+                    || async { $new_adapter },
+                ));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn insert_with_an_existing_id_is_a_fault() {
+                ($run)(contract::insert_with_an_existing_id_is_a_fault(|| async { $new_adapter }));
+            }
+
+            #[test]
+            $(#[$attribute])*
             fn save_replaces_the_account_with_the_same_id() {
-                ($run)(contract::save_replaces_the_account_with_the_same_id(|| {
-                    $new_adapter
-                }));
+                ($run)(contract::save_replaces_the_account_with_the_same_id(
+                    || async { $new_adapter },
+                ));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn save_keeps_the_stored_email_and_username() {
+                ($run)(contract::save_keeps_the_stored_email_and_username(
+                    || async { $new_adapter },
+                ));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn save_does_not_create_an_unknown_account() {
+                ($run)(contract::save_does_not_create_an_unknown_account(
+                    || async { $new_adapter },
+                ));
+            }
+
+            /// PER-3: en cada ronda, altas concurrentes de la misma clave en
+            /// hilos reales, soltadas a la vez por una barrera.
+            #[test]
+            $(#[$attribute])*
+            fn concurrent_inserts_of_a_key_keep_one() {
+                let adapter = ($run)(async { $new_adapter });
+                for round in 0..contract::ROUNDS {
+                    let barrier = std::sync::Barrier::new(contract::CONTENDERS);
+                    let outcomes: Vec<_> = std::thread::scope(|scope| {
+                        let contenders: Vec<_> = (0..contract::CONTENDERS)
+                            .map(|contender| {
+                                let (adapter, barrier) = (&adapter, &barrier);
+                                scope.spawn(move || {
+                                    barrier.wait();
+                                    ($run)(contract::contend_for_a_key(adapter, round, contender))
+                                })
+                            })
+                            .collect();
+                        contenders
+                            .into_iter()
+                            .map(|c| {
+                                c.join()
+                                    .expect("contrato: un competidor no entra en pánico")
+                            })
+                            .collect()
+                    });
+                    let winner = contract::one_contender_wins(round, &outcomes);
+                    ($run)(contract::the_key_belongs_to_the_winner(
+                        &adapter, round, winner,
+                    ));
+                }
             }
         }
     };
