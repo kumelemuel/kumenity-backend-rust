@@ -1,0 +1,184 @@
+use iam_application::ports::outbound::{
+    account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
+};
+use iam_domain::model::account::{
+    Account, account_id::AccountId, account_status::AccountStatus, code_validation::CodeValidation,
+    email::Email, hashed_password::HashedPassword, username::Username,
+};
+use kernel::{BoxFuture, Fault};
+use sqlx::{
+    FromRow, Row,
+    postgres::{PgPool, PgPoolOptions, PgRow},
+};
+
+/// Nombres de los índices únicos (migración `create_accounts`): su violación
+/// es `EmailTaken` o `UsernameTaken`; cualquier otra, `Fault` (PER-3).
+const EMAIL_KEY: &str = "accounts_email_key";
+const USERNAME_KEY: &str = "accounts_username_key_key";
+
+const REGISTERED: &str = "registered";
+const ACTIVE: &str = "active";
+
+const COLUMNS: &str = "id, username, email, password_hash, status, verification_code";
+
+/// Adaptador de `AccountRepository` sobre PostgreSQL.
+pub struct PostgresAccountAdapter {
+    pool: PgPool,
+}
+
+impl PostgresAccountAdapter {
+    /// Abre el pool y aplica las migraciones pendientes (embebidas en el
+    /// binario). Un error aquí es de arranque: lo informa `main`.
+    pub async fn connect(url: &str) -> Result<Self, Fault> {
+        let pool = PgPoolOptions::new().connect(url).await?;
+        sqlx::migrate!().run(&pool).await?;
+        Ok(Self { pool })
+    }
+
+    async fn find_where(&self, column: &str, value: &str) -> Result<Option<Account>, Fault> {
+        let row: Option<AccountRow> = sqlx::query_as(&format!(
+            "SELECT {COLUMNS} FROM accounts WHERE {column} = $1"
+        ))
+        .bind(value)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(AccountRow::into_account).transpose()
+    }
+}
+
+/// La fila, privada del adaptador: el modelo de persistencia no sale de aquí.
+struct AccountRow {
+    id: String,
+    username: String,
+    email: String,
+    password_hash: String,
+    status: String,
+    verification_code: Option<i32>,
+}
+
+impl FromRow<'_, PgRow> for AccountRow {
+    fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            username: row.try_get("username")?,
+            email: row.try_get("email")?,
+            password_hash: row.try_get("password_hash")?,
+            status: row.try_get("status")?,
+            verification_code: row.try_get("verification_code")?,
+        })
+    }
+}
+
+impl AccountRow {
+    /// Reconstituye el agregado (HEX-7). Un dato que ya no pasa su value
+    /// object es un dato corrupto: árbol B, sin el valor en el mensaje (ERR-4).
+    fn into_account(self) -> Result<Account, Fault> {
+        let username = Username::new(self.username)
+            .map_err(|_| Fault::new("dato corrupto: username persistido inválido"))?;
+        let email = Email::new(self.email)
+            .map_err(|_| Fault::new("dato corrupto: email persistido inválido"))?;
+        let password = HashedPassword::new(self.password_hash)
+            .map_err(|_| Fault::new("dato corrupto: hash persistido inválido"))?;
+        let status = match (self.status.as_str(), self.verification_code) {
+            (REGISTERED, Some(code)) => AccountStatus::Registered {
+                code_validation: u32::try_from(code)
+                    .ok()
+                    .and_then(|code| CodeValidation::new(code).ok())
+                    .ok_or_else(|| Fault::new("dato corrupto: código persistido inválido"))?,
+            },
+            (ACTIVE, None) => AccountStatus::Active,
+            _ => return Err(Fault::new("dato corrupto: estado persistido inválido")),
+        };
+        Ok(Account::restore(
+            AccountId::new(self.id),
+            username,
+            email,
+            password,
+            status,
+        ))
+    }
+}
+
+/// El estado en sus dos columnas: `status` y el código pendiente, si hay.
+fn status_columns(status: &AccountStatus) -> (&'static str, Option<i32>) {
+    match status {
+        AccountStatus::Registered { code_validation } => (
+            REGISTERED,
+            Some(
+                i32::try_from(*code_validation.value())
+                    .expect("invariante: un código de 6 dígitos cabe en i32"),
+            ),
+        ),
+        AccountStatus::Active => (ACTIVE, None),
+    }
+}
+
+impl AccountRepository for PostgresAccountAdapter {
+    fn find_by_username<'a>(
+        &'a self,
+        username: &'a Username,
+    ) -> BoxFuture<'a, Result<Option<Account>, Fault>> {
+        Box::pin(async move { self.find_where("username_key", &username.key()).await })
+    }
+
+    fn find_by_email<'a>(
+        &'a self,
+        email: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Account>, Fault>> {
+        Box::pin(async move { self.find_where("email", email).await })
+    }
+
+    fn insert<'a>(
+        &'a self,
+        account: &'a Account,
+    ) -> BoxFuture<'a, Result<AccountInsertion, Fault>> {
+        Box::pin(async move {
+            let (status, code) = status_columns(account.status());
+            let outcome = sqlx::query(
+                "INSERT INTO accounts \
+                 (id, username, username_key, email, password_hash, status, verification_code) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            )
+            .bind(account.id().as_str())
+            .bind(account.username().value())
+            .bind(account.username().key())
+            .bind(account.email().value())
+            .bind(account.password().value())
+            .bind(status)
+            .bind(code)
+            .execute(&self.pool)
+            .await;
+            match outcome {
+                Ok(_) => Ok(AccountInsertion::Inserted),
+                // Un índice único respondió: éxito del puerto (ERR-3).
+                Err(sqlx::Error::Database(error)) if error.constraint() == Some(EMAIL_KEY) => {
+                    Ok(AccountInsertion::EmailTaken)
+                }
+                Err(sqlx::Error::Database(error)) if error.constraint() == Some(USERNAME_KEY) => {
+                    Ok(AccountInsertion::UsernameTaken)
+                }
+                // La clave primaria (un id repetido) o cualquier otra falla.
+                Err(error) => Err(error.into()),
+            }
+        })
+    }
+
+    /// Actualiza la cuenta con el mismo id; con uno desconocido no cambia
+    /// ninguna fila. El email y el username no cambian en una actualización.
+    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
+        Box::pin(async move {
+            let (status, code) = status_columns(account.status());
+            sqlx::query(
+                "UPDATE accounts SET password_hash = $2, status = $3, verification_code = $4 \
+                 WHERE id = $1",
+            )
+            .bind(account.id().as_str())
+            .bind(account.password().value())
+            .bind(status)
+            .bind(code)
+            .execute(&self.pool)
+            .await?;
+            Ok(())
+        })
+    }
+}
