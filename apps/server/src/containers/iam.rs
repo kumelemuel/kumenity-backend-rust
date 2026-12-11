@@ -31,7 +31,8 @@ use std::{
 };
 
 /// The outbound adapters of `iam`. The composition root builds them
-/// (`production`); a test can hand in doubles instead.
+/// (`production`, with the account repository of `IAM_STORE`); a test can
+/// hand in doubles instead.
 pub struct IamAdapters {
     pub accounts: Arc<dyn AccountRepository>,
     pub password_hasher: Arc<dyn PasswordHashingService>,
@@ -41,9 +42,11 @@ pub struct IamAdapters {
 }
 
 impl IamAdapters {
-    pub fn production(jwt: &JwtConfig) -> Self {
+    /// The production adapters around `accounts`, which the caller picks
+    /// (`accounts(&store)`): no store is chosen here by default.
+    pub fn production(jwt: &JwtConfig, accounts: Arc<dyn AccountRepository>) -> Self {
         Self {
-            accounts: Arc::new(InMemoryAccountAdapter::new()),
+            accounts,
             password_hasher: Arc::new(Argon2PasswordHashingAdapter::new()),
             ids: Arc::new(UuidIdGeneratorAdapter),
             verification_codes: Arc::new(RandVerificationCodeAdapter),

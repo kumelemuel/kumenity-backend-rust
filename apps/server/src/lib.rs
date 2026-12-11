@@ -20,10 +20,8 @@ pub const PORT: u16 = 3000;
 /// Also fails if a store does not connect or migrate (`IAM_STORE`,
 /// `COMMUNITIES_STORE`).
 pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
-    let iam = IamAdapters {
-        accounts: containers::iam::accounts(&config.iam_store).await?,
-        ..IamAdapters::production(&config.jwt)
-    };
+    let accounts = containers::iam::accounts(&config.iam_store).await?;
+    let iam = IamAdapters::production(&config.jwt, accounts);
     let communities = containers::communities::repository(&config.communities_store).await?;
     let container = AppContainer::build(iam, communities).await?;
     Ok(Server::build(container))
