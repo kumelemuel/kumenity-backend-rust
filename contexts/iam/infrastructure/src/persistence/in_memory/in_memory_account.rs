@@ -83,16 +83,14 @@ impl AccountRepository for InMemoryAccountAdapter {
 
     fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
-            // Solo actualiza; el email y el username guardados no cambian
-            // (contrato).
+            // Solo actualiza; el email y el username son inmutables (contrato).
             if let Some(stored) = self.store().get_mut(account.id()) {
-                *stored = Account::restore(
-                    account.id().clone(),
-                    stored.username().clone(),
-                    stored.email().clone(),
-                    account.password().clone(),
-                    *account.status(),
-                );
+                if stored.email() != account.email() || stored.username() != account.username() {
+                    return Err(Fault::new(
+                        "in-memory repository: save cambia una clave única",
+                    ));
+                }
+                *stored = account.clone();
             }
             Ok(())
         })

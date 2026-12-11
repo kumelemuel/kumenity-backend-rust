@@ -192,20 +192,24 @@ pub async fn save_replaces_the_community_with_the_same_id<
 }
 
 /// `save` no cambia el slug: es inmutable una vez dado de alta, y cambiarlo
-/// pasaría por alto la unicidad que garantiza `insert` (PER-3). Actualiza el
-/// resto del agregado y conserva el slug guardado.
-pub async fn save_keeps_the_stored_slug<R: CommunityRepository, F: Future<Output = R>>(
+/// pasaría por alto la unicidad que garantiza `insert` (PER-3). Un `save` con
+/// otro slug es un invariante roto del llamador: `Fault`, sin cambiar nada.
+pub async fn save_with_another_slug_is_a_fault<R: CommunityRepository, F: Future<Output = R>>(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
-    insert(&adapter, &named("c-1", "rust-chile", "Rust Chile")).await;
+    let stored = named("c-1", "rust-chile", "Rust Chile");
+    insert(&adapter, &stored).await;
 
-    save(&adapter, &named("c-1", "rust-peru", "Rust en Chile")).await;
+    let outcome = adapter
+        .save(&named("c-1", "rust-peru", "Rust en Chile"))
+        .await;
 
-    assert_eq!(
-        find(&adapter, "rust-chile").await,
-        Some(snapshot(&named("c-1", "rust-chile", "Rust en Chile")))
+    assert!(
+        outcome.is_err(),
+        "contrato: cambiar el slug en save es Fault: {outcome:?}"
     );
+    assert_eq!(find(&adapter, "rust-chile").await, Some(snapshot(&stored)));
     assert_eq!(find(&adapter, "rust-peru").await, None);
 }
 
@@ -368,8 +372,8 @@ macro_rules! community_repository_contract {
 
             #[test]
             $(#[$attribute])*
-            fn save_keeps_the_stored_slug() {
-                ($run)(contract::save_keeps_the_stored_slug(|| async { $new_adapter }));
+            fn save_with_another_slug_is_a_fault() {
+                ($run)(contract::save_with_another_slug_is_a_fault(|| async { $new_adapter }));
             }
 
             #[test]

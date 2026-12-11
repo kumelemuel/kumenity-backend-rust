@@ -397,36 +397,59 @@ pub async fn save_replaces_the_account_with_the_same_id<
     assert_eq!(by_username(&adapter, "ana").await, Some(snapshot(&active)));
 }
 
-/// `save` no cambia el email ni el username: son las claves únicas, y
-/// cambiarlas pasaría por alto la unicidad que garantiza `insert` (PER-3).
-/// Actualiza el resto de la cuenta y conserva las claves guardadas.
-pub async fn save_keeps_the_stored_email_and_username<
-    R: AccountRepository,
-    F: Future<Output = R>,
->(
+/// `save` no cambia el email: es una clave única, y cambiarla pasaría por alto
+/// la unicidad que garantiza `insert` (PER-3). Un `save` con otro email es un
+/// invariante roto del llamador: `Fault`, sin cambiar nada.
+pub async fn save_with_another_email_is_a_fault<R: AccountRepository, F: Future<Output = R>>(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
-    insert(
-        &adapter,
-        &account_with_id("acc-1", "ana", "ana@example.com"),
-    )
-    .await;
+    let stored = account_with_id("acc-1", "ana", "ana@example.com");
+    insert(&adapter, &stored).await;
 
-    save(
-        &adapter,
-        &account_with("acc-1", "bea", "bea@example.com", AccountStatus::Active),
-    )
-    .await;
+    let outcome = adapter
+        .save(&account_with(
+            "acc-1",
+            "ana",
+            "bea@example.com",
+            AccountStatus::Active,
+        ))
+        .await;
 
-    let kept = account_with("acc-1", "ana", "ana@example.com", AccountStatus::Active);
+    assert!(
+        outcome.is_err(),
+        "contrato: cambiar el email en save es Fault: {outcome:?}"
+    );
     assert_eq!(
         by_email(&adapter, "ana@example.com").await,
-        Some(snapshot(&kept))
+        Some(snapshot(&stored))
     );
-    assert_eq!(by_username(&adapter, "ana").await, Some(snapshot(&kept)));
     assert_eq!(by_email(&adapter, "bea@example.com").await, None);
-    assert_eq!(by_username(&adapter, "bea").await, None);
+}
+
+/// `save` no cambia el username, tampoco solo en mayúsculas: es una clave
+/// única (PER-3). Un `save` con otro username es `Fault`, sin cambiar nada.
+pub async fn save_with_another_username_is_a_fault<R: AccountRepository, F: Future<Output = R>>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    let stored = account_with_id("acc-1", "ana", "ana@example.com");
+    insert(&adapter, &stored).await;
+
+    let outcome = adapter
+        .save(&account_with(
+            "acc-1",
+            "Ana",
+            "ana@example.com",
+            AccountStatus::Active,
+        ))
+        .await;
+
+    assert!(
+        outcome.is_err(),
+        "contrato: cambiar el username en save es Fault: {outcome:?}"
+    );
+    assert_eq!(by_username(&adapter, "ana").await, Some(snapshot(&stored)));
 }
 
 /// `save` no es un alta: con un id desconocido no crea nada (el alta, con su
@@ -679,8 +702,16 @@ macro_rules! account_repository_contract {
 
             #[test]
             $(#[$attribute])*
-            fn save_keeps_the_stored_email_and_username() {
-                ($run)(contract::save_keeps_the_stored_email_and_username(
+            fn save_with_another_email_is_a_fault() {
+                ($run)(contract::save_with_another_email_is_a_fault(
+                    || async { $new_adapter },
+                ));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn save_with_another_username_is_a_fault() {
+                ($run)(contract::save_with_another_username_is_a_fault(
                     || async { $new_adapter },
                 ));
             }

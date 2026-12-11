@@ -64,15 +64,12 @@ impl CommunityRepository for InMemoryCommunityAdapter {
 
     fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
-            // Solo actualiza; el slug guardado no cambia (contrato).
+            // Solo actualiza; el slug es inmutable (contrato).
             if let Some(stored) = self.store().get_mut(community.id()) {
-                *stored = Community::create(
-                    community.id().clone(),
-                    community.owner_id().clone(),
-                    stored.slug().clone(),
-                    community.name().clone(),
-                    community.is_public(),
-                );
+                if stored.slug() != community.slug() {
+                    return Err(Fault::new("in-memory repository: save cambia el slug"));
+                }
+                *stored = community.clone();
             }
             Ok(())
         })

@@ -25,7 +25,7 @@ pub trait AccountRepository: Send + Sync {
     -> BoxFuture<'a, Result<AccountInsertion, Fault>>;
 
     /// Actualiza la cuenta con el mismo id; con uno desconocido no crea nada.
-    /// El email y el username son inmutables: `save` conserva los guardados
-    /// (cambiarlos saltaría la unicidad de `insert`).
+    /// El email y el username son inmutables (cambiarlos saltaría la
+    /// unicidad de `insert`): un `save` con otro es `Fault` y no cambia nada.
     fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>>;
 }

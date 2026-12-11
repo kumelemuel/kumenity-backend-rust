@@ -188,25 +188,17 @@ impl AccountRepository for FakeAccountAdapter {
     fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
             let mut accounts = self.store(AccountOperation::Save)?;
-            // Solo actualiza, y conserva el email y el username (contrato).
+            // Solo actualiza; el email y el username son inmutables (contrato).
             if let Some(existing) = accounts.iter_mut().find(|a| a.id() == account.id()) {
-                *existing = keeping_the_keys(existing, account);
+                if existing.email() != account.email() || existing.username() != account.username()
+                {
+                    return Err(Fault::new("fake repository: save cambia una clave única"));
+                }
+                *existing = account.clone();
             }
             Ok(())
         })
     }
-}
-
-/// `updated` con el email y el username de `stored`: las claves no cambian en
-/// una actualización.
-fn keeping_the_keys(stored: &Account, updated: &Account) -> Account {
-    Account::restore(
-        updated.id().clone(),
-        stored.username().clone(),
-        stored.email().clone(),
-        updated.password().clone(),
-        *updated.status(),
-    )
 }
 
 /// Operación de `PasswordHashingService`, para hacer fallar solo esa en un

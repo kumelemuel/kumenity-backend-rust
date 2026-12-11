@@ -154,24 +154,16 @@ impl CommunityRepository for FakeCommunityAdapter {
     fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
             let mut communities = self.store(CommunityOperation::Save)?;
-            // Solo actualiza, y conserva el slug guardado (contrato).
+            // Solo actualiza; el slug es inmutable (contrato).
             if let Some(existing) = communities.iter_mut().find(|c| c.id() == community.id()) {
-                *existing = keeping_the_slug(existing, community);
+                if existing.slug() != community.slug() {
+                    return Err(Fault::new("fake repository: save cambia el slug"));
+                }
+                *existing = community.clone();
             }
             Ok(())
         })
     }
-}
-
-/// `updated` con el slug de `stored`: el slug no cambia en una actualización.
-fn keeping_the_slug(stored: &Community, updated: &Community) -> Community {
-    Community::create(
-        updated.id().clone(),
-        updated.owner_id().clone(),
-        stored.slug().clone(),
-        updated.name().clone(),
-        updated.is_public(),
-    )
 }
 
 /// Answers always the same id (TDD-2: `Fixed`, fixed answer).
