@@ -4,7 +4,7 @@ use super::{
         ports::{
             inbound::register_account_use_case::RegisterAccountUseCase,
             outbound::{
-                account_repository::AccountRepository,
+                account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
                 password_hashing_service::PasswordHashingService,
                 verification_code_service::VerificationCodeService,
             },
@@ -107,7 +107,16 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
             let code = self.verification_codes.generate().await?;
             let account = Account::create(id, draft, hashed_password, code);
 
-            self.account_repository.save(&account).await?;
+            // The reads above only fail fast; the guarantee is the answer of
+            // `insert` (PER-3).
+            let resource = match self.account_repository.insert(&account).await? {
+                AccountInsertion::Inserted => None,
+                AccountInsertion::EmailTaken => Some(RegisterAccountResource::Email),
+                AccountInsertion::UsernameTaken => Some(RegisterAccountResource::Username),
+            };
+            if let Some(resource) = resource {
+                return Err(Failure::expected(Conflict { resource }));
+            }
 
             Ok(RegisterAccountResponse {
                 id: account.id().as_str().to_owned(),
@@ -479,12 +488,62 @@ mod tests {
     }
 
     #[test]
-    fn fails_with_unexpected_when_save_fails() {
-        let repo = Arc::new(FakeAccountAdapter::empty().failing_on(AccountOperation::Save));
+    fn fails_with_unexpected_when_insert_fails() {
+        let repo = Arc::new(FakeAccountAdapter::empty().failing_on(AccountOperation::Insert));
 
         let result = register_with(repo, valid_input());
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
+    }
+
+    /// The reads only fail fast: another registration can take the email
+    /// between the read and the insert, and the answer of `insert` decides
+    /// (PER-3).
+    #[test]
+    fn an_email_taken_between_the_read_and_the_insert_is_a_conflict() {
+        let repo = Arc::new(
+            FakeAccountAdapter::containing([registered("other_user", "john@example.com")])
+                .stale_reads(),
+        );
+
+        let result = register_with(repo.clone(), valid_input());
+
+        assert!(
+            matches!(
+                result,
+                Err(Failure::Expected(RegisterAccountError::Conflict(
+                    Conflict {
+                        resource: RegisterAccountResource::Email
+                    }
+                )))
+            ),
+            "{result:?}"
+        );
+        assert_eq!(repo.saved().len(), 1);
+    }
+
+    /// Same as the email, for the username.
+    #[test]
+    fn a_username_taken_between_the_read_and_the_insert_is_a_conflict() {
+        let repo = Arc::new(
+            FakeAccountAdapter::containing([registered("JOHN_DOE", "other@example.com")])
+                .stale_reads(),
+        );
+
+        let result = register_with(repo.clone(), valid_input());
+
+        assert!(
+            matches!(
+                result,
+                Err(Failure::Expected(RegisterAccountError::Conflict(
+                    Conflict {
+                        resource: RegisterAccountResource::Username
+                    }
+                )))
+            ),
+            "{result:?}"
+        );
+        assert_eq!(repo.saved().len(), 1);
     }
 
     #[test]

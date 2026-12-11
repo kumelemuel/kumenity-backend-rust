@@ -21,5 +21,4 @@ hex_4_event_subscribers_are_named_and_placed | implementaciones de un EventSubsc
 per_1_persistence_crates_have_an_adr | crates de infraestructura por tecnología | todavía no hay persistencia real (solo en memoria); temporal: el test pide borrarla con el primer crate infrastructure-{tecnología}
 per_4_database_drivers_only_in_technology_infrastructure | crates de infraestructura por tecnología | todavía no hay persistencia real (solo en memoria); temporal: el test pide borrarla con el primer crate infrastructure-{tecnología}
 per_2_migrations_reference_only_their_own_tables | archivos de migración | sin base de datos no hay migraciones; temporal, hasta el primer adaptador persistente
-per_3_insert_batteries_cover_duplicates_and_concurrency | puertos salientes con insert | los repositorios usan buscar y guardar; se borra cuando se adopte `insert` («se hace» #10)
 per_2_bridges_use_only_the_provider_use_case | archivos de puentes | ningún contexto consulta a otro en proceso
