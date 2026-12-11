@@ -19,7 +19,7 @@ const USERNAME_KEY: &str = "accounts_username_key_key";
 const REGISTERED: &str = "registered";
 const ACTIVE: &str = "active";
 
-const COLUMNS: &str = "id, username, email, password_hash, status, verification_code";
+const COLUMNS: &str = "id, username, username_key, email, password_hash, status, verification_code";
 
 /// Adaptador de `AccountRepository` sobre PostgreSQL.
 pub struct PostgresAccountAdapter {
@@ -61,6 +61,7 @@ impl PostgresAccountAdapter {
 struct AccountRow {
     id: String,
     username: String,
+    username_key: String,
     email: String,
     password_hash: String,
     status: String,
@@ -72,6 +73,7 @@ impl FromRow<'_, PgRow> for AccountRow {
         Ok(Self {
             id: row.try_get("id")?,
             username: row.try_get("username")?,
+            username_key: row.try_get("username_key")?,
             email: row.try_get("email")?,
             password_hash: row.try_get("password_hash")?,
             status: row.try_get("status")?,
@@ -86,6 +88,13 @@ impl AccountRow {
     fn into_account(self) -> Result<Account, Fault> {
         let username = Username::new(self.username)
             .map_err(|_| Fault::new("dato corrupto: username persistido inválido"))?;
+        // La clave guardada tiene que ser la que calcula hoy el dominio: si
+        // no, las búsquedas y el índice único dejan de verla (PER-3).
+        if username.key() != self.username_key {
+            return Err(Fault::new(
+                "dato corrupto: username_key no coincide con Username::key()",
+            ));
+        }
         let email = Email::new(self.email)
             .map_err(|_| Fault::new("dato corrupto: email persistido inválido"))?;
         let password = HashedPassword::new(self.password_hash)
