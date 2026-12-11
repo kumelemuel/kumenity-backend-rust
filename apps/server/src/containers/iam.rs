@@ -1,4 +1,4 @@
-use crate::config::jwt::JwtConfig;
+use crate::config::{jwt::JwtConfig, store::Store};
 use iam_api::IamApi;
 use iam_application::{
     commands::{
@@ -22,6 +22,7 @@ use iam_infrastructure::{
     },
     services::jwt_access_token::JwtAccessTokenAdapter,
 };
+use iam_infrastructure_postgres::PostgresAccountAdapter;
 use infrastructure_uuid::UuidIdGeneratorAdapter;
 use kernel::{Fault, FaultReporter, IdGenerator};
 use std::{
@@ -30,7 +31,8 @@ use std::{
 };
 
 /// The outbound adapters of `iam`. The composition root builds them
-/// (`production`); a test can hand in doubles instead.
+/// (`production`, with the account repository of `IAM_STORE`); a test can
+/// hand in doubles instead.
 pub struct IamAdapters {
     pub accounts: Arc<dyn AccountRepository>,
     pub password_hasher: Arc<dyn PasswordHashingService>,
@@ -40,9 +42,11 @@ pub struct IamAdapters {
 }
 
 impl IamAdapters {
-    pub fn production(jwt: &JwtConfig) -> Self {
+    /// The production adapters around `accounts`, which the caller picks
+    /// (`accounts(&store)`): no store is chosen here by default.
+    pub fn production(jwt: &JwtConfig, accounts: Arc<dyn AccountRepository>) -> Self {
         Self {
-            accounts: Arc::new(InMemoryAccountAdapter::new()),
+            accounts,
             password_hasher: Arc::new(Argon2PasswordHashingAdapter::new()),
             ids: Arc::new(UuidIdGeneratorAdapter),
             verification_codes: Arc::new(RandVerificationCodeAdapter),
@@ -52,6 +56,15 @@ impl IamAdapters {
             )),
         }
     }
+}
+
+/// The account repository of `iam` for `store` (`IAM_STORE`). A `Fault` here
+/// is a startup failure: `main` reports it.
+pub async fn accounts(store: &Store) -> Result<Arc<dyn AccountRepository>, Fault> {
+    Ok(match store {
+        Store::Memory => Arc::new(InMemoryAccountAdapter::new()),
+        Store::Postgres { url } => Arc::new(PostgresAccountAdapter::connect(url).await?),
+    })
 }
 
 #[cfg(test)]

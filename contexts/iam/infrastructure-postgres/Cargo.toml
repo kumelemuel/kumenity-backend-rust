@@ -1,0 +1,19 @@
+[package]
+name = "iam-infrastructure-postgres"
+version.workspace = true
+edition.workspace = true
+
+# Adaptadores de `iam` sobre PostgreSQL (PER-4): el único crate del contexto
+# que compila el driver. Su ADR: docs/adr/0001-persistencia-iam.md.
+[dependencies]
+kernel.workspace = true
+iam-domain.workspace = true
+iam-application.workspace = true
+sqlx.workspace = true
+
+[dev-dependencies]
+iam-application = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+
+[lints]
+workspace = true

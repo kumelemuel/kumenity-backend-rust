@@ -4,7 +4,8 @@
 //! codes, error codes, JWT format), so they survive moving modules around.
 //! The one exception is the construction of the app in `app()`: it uses
 //! `app::build_app_with` with the production adapters, except for a fixed
-//! verification code (`FixedVerificationCodeAdapter`).
+//! verification code (`FixedVerificationCodeAdapter`), and accounts in
+//! memory (`InMemoryAccountAdapter`, as with `IAM_STORE=memory`).
 #![allow(dead_code)]
 
 use app::{IamAdapters, build_app_with, config::jwt::JwtConfig};
@@ -12,6 +13,7 @@ use axum::{Router, body::Body};
 use http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use iam_application::testing::FixedVerificationCodeAdapter;
+use iam_infrastructure::persistence::in_memory::in_memory_account::InMemoryAccountAdapter;
 use serde_json::{Value, json};
 use std::{
     sync::Arc,
@@ -35,10 +37,13 @@ pub struct TestResponse {
 pub async fn app() -> Router {
     build_app_with(IamAdapters {
         verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
-        ..IamAdapters::production(&JwtConfig {
-            secret: SECRET.to_string(),
-            expiration_time: 3600,
-        })
+        ..IamAdapters::production(
+            &JwtConfig {
+                secret: SECRET.to_string(),
+                expiration_time: 3600,
+            },
+            Arc::new(InMemoryAccountAdapter::new()),
+        )
     })
     .await
     .expect("app builds")

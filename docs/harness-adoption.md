@@ -15,7 +15,7 @@ La adopción de los principios craft-backend (HEX, ERR, TDD, VER y RS) **termin�
 | Harness | `tools/architecture` de ai-harness `v1.6.1`, como copia fiel de la plantilla sin el modo legacy (S7, 2026-12-10). Antes, `v1.0.1` (S6) |
 | Auditoría final | `craft-backend:architecture-reviewer` sobre todo el repo: ningún hallazgo alto nuevo; 5 nuevos de severidad baja (HEX-7.16 a HEX-7.18, ERR-1.9 y VER-1.11) |
 | Línea base | **Vacía** desde R28a (90be78c) |
-| Exenciones de material | 7, del usuario (`tools/architecture/material-exempt.txt`): 2 de la adopción y 5 de S7, cuatro de ellas temporales hasta el primer adaptador persistente (puntos 10 y 14 de «se hace») |
+| Exenciones de material | 3, del usuario (`tools/architecture/material-exempt.txt`): 2 de la adopción y 1 de S7. Las cuatro temporales de S7 se borraron, a pedido de sus tests, con los puntos 10 y 14 de «se hace» |
 | Tests | 491 en verde (`cargo test --workspace --locked`), 163 de ellos de arquitectura |
 | Inventario | 145 hallazgos: 133 resueltos, 3 descartados y 9 en la lista «se hace». Ninguno abierto |
 
@@ -65,7 +65,7 @@ En el orden sugerido. Las de «antes del primer despliegue con usuarios» no hac
 | 11 | Cerrar la enumeración por `/auth/identify` y `/auth/verify`: hoy responden 404 o 200 según exista la cuenta. Pide una decisión de producto. | (§4, P1) | S | antes del primer despliegue con usuarios |
 | 12 | Limitar los intentos del código de verificación (6 dígitos, sin límite). | (§4, P1) | M | antes del primer despliegue con usuarios |
 | 13 | Entregar el código de verificación: un puerto de notificación y su adaptador. Hoy la verificación solo se completa en los tests. | (§4, P1) | M | antes del primer despliegue con usuarios |
-| 14 | *(S7)* El primer adaptador persistente: decisión con `craft-backend:persistence-decision` (ADR en `docs/adr/`), un crate `contexts/{ctx}/infrastructure-{tecnología}` con sus migraciones y `restore`, la batería contra una base de prueba (`attributes: [ignore]`, `TEST_DATABASE_URL`, job de CI con el servicio de la base) y la selección del adaptador por variable obligatoria en `apps/server`. La receta es el ejemplo `communities/infrastructure-postgres` de la plantilla v1.5.0 a v1.6.1. Su cierre borra las exenciones de `per_1`, `per_4` y `per_2` de migraciones. | (S7) | L | antes del primer despliegue con usuarios (D20); va con el punto 10 |
+| 14 | *(S7)* El primer adaptador persistente: decisión con `craft-backend:persistence-decision` (ADR en `docs/adr/`), un crate `contexts/{ctx}/infrastructure-{tecnología}` con sus migraciones y `restore`, la batería contra una base de prueba (`attributes: [ignore]`, `TEST_DATABASE_URL`, job de CI con el servicio de la base) y la selección del adaptador por variable obligatoria en `apps/server`. La receta es el ejemplo `communities/infrastructure-postgres` de la plantilla v1.5.0 a v1.6.1. Su cierre borra las exenciones de `per_1`, `per_4` y `per_2` de migraciones. | (S7) | L | **hecho**: `iam-infrastructure-postgres` y `communities-infrastructure-postgres` (ADR 0001 y 0002), selección por `IAM_STORE` y `COMMUNITIES_STORE`, job `rust-containers` en el CI y PostgreSQL en `docker-compose.yml`, con una base y un usuario por contexto |
 
 ### Aceptado
 
