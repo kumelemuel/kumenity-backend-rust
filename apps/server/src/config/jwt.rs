@@ -149,7 +149,14 @@ mod tests {
 
     #[test]
     fn app_config_debug_does_not_reveal_the_secret() {
-        let shown = format!("{:?}", AppConfig { jwt: jwt() });
+        let shown = format!(
+            "{:?}",
+            AppConfig {
+                jwt: jwt(),
+                iam_store: crate::config::store::Store::Memory,
+                communities_store: crate::config::store::Store::Memory,
+            }
+        );
 
         assert!(!shown.contains(SECRET), "{shown}");
     }

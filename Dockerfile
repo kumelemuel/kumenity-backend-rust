@@ -9,7 +9,9 @@
 # Cargo.toml o el Cargo.lock.
 #
 # Configuración solo por variables de entorno (JWT_SECRET,
-# JWT_EXPIRATION_TIME): ningún secreto entra en la imagen.
+# JWT_EXPIRATION_TIME, IAM_STORE, COMMUNITIES_STORE y, con `postgres`, sus
+# *_DATABASE_URL): ningún secreto entra en la imagen. Las migraciones van
+# embebidas en el binario (`sqlx::migrate!`).
 
 ARG DEBIAN=trixie
 

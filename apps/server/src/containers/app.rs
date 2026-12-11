@@ -3,6 +3,7 @@ use crate::containers::{
     iam::{self, IamAdapters},
 };
 use communities_api::CommunitiesApi;
+use communities_application::ports::outbound::community_repository::CommunityRepository;
 use iam_api::IamApi;
 use infrastructure_stderr::StderrFaultReporterAdapter;
 use kernel::{Fault, FaultReporter};
@@ -18,18 +19,35 @@ pub struct AppContainer {
 }
 
 impl AppContainer {
-    pub async fn build(iam_adapters: IamAdapters) -> Result<Self, Fault> {
-        Self::assemble(iam_adapters, Arc::new(StderrFaultReporterAdapter)).await
+    pub async fn build(
+        iam_adapters: IamAdapters,
+        communities: Arc<dyn CommunityRepository>,
+    ) -> Result<Self, Fault> {
+        Self::compose(
+            iam_adapters,
+            communities,
+            Arc::new(StderrFaultReporterAdapter),
+        )
+        .await
     }
 
     /// The path of `build` with the adapters of `iam` and the reporter given:
     /// a test hands in doubles here.
+    #[cfg(test)]
     pub(crate) async fn assemble(
         iam_adapters: IamAdapters,
         faults: Arc<dyn FaultReporter>,
     ) -> Result<Self, Fault> {
+        Self::compose(iam_adapters, communities::in_memory(), faults).await
+    }
+
+    async fn compose(
+        iam_adapters: IamAdapters,
+        community_repository: Arc<dyn CommunityRepository>,
+        faults: Arc<dyn FaultReporter>,
+    ) -> Result<Self, Fault> {
         let iam = iam::api(iam_adapters, faults.clone()).await?;
-        let communities = communities::api(faults.clone());
+        let communities = communities::api(community_repository, faults.clone());
 
         Ok(Self {
             iam,

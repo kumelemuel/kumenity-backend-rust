@@ -16,8 +16,17 @@ pub const PORT: u16 = 3000;
 ///
 /// Fails with the `Fault` of any adapter the composition root has to call
 /// before serving (the decoy hash of D6).
+///
+/// Also fails if a store does not connect or migrate (`IAM_STORE`,
+/// `COMMUNITIES_STORE`).
 pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
-    build_app_with(IamAdapters::production(&config.jwt)).await
+    let iam = IamAdapters {
+        accounts: containers::iam::accounts(&config.iam_store).await?,
+        ..IamAdapters::production(&config.jwt)
+    };
+    let communities = containers::communities::repository(&config.communities_store).await?;
+    let container = AppContainer::build(iam, communities).await?;
+    Ok(Server::build(container))
 }
 
 /// The path of `build_app` with the outbound adapters of `iam` given: the
@@ -25,6 +34,6 @@ pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
 ///
 /// Fails like `build_app`.
 pub async fn build_app_with(iam: IamAdapters) -> Result<Router, Fault> {
-    let container = AppContainer::build(iam).await?;
+    let container = AppContainer::build(iam, containers::communities::in_memory()).await?;
     Ok(Server::build(container))
 }

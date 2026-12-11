@@ -44,6 +44,50 @@ jobs:
           ARCH_REQUIRE_MATERIAL: "1"
         run: cargo test --workspace --locked
 
+  # Las baterías de contrato de los crates de tecnología (`*-infrastructure-*`)
+  # van con `#[ignore]`: aquí corren contra PostgreSQL, como servicio del job.
+  rust-containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Sin crates de tecnología, o sin tests ignorados que corran, el job
+      # quedaría verde sin probar nada contra la base.
+      - name: Baterías ignoradas de los crates de tecnología
+        run: |
+          set -euo pipefail
+          pkgs=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name | select(test("-infrastructure-"))')
+          [ -n "$pkgs" ] || { echo "ningún crate *-infrastructure-*"; exit 1; }
+          echo "$pkgs" | grep -qx iam-infrastructure-postgres
+          echo "$pkgs" | grep -qx communities-infrastructure-postgres
+          : "${TEST_DATABASE_URL:?el job necesita TEST_DATABASE_URL}"
+          for p in $pkgs; do
+            out=$(cargo test --locked -p "$p" -- --ignored 2>&1) || { echo "$out"; exit 1; }
+            echo "$out"
+            echo "$out" | grep -qE 'test result: ok\. [1-9][0-9]* passed' \
+              || { echo "$p: ningún test ignorado corrió contra la base"; exit 1; }
+          done
+
   # Construye la imagen del servidor (Dockerfile) sin publicarla.
   docker:
     runs-on: ubuntu-latest
@@ -68,7 +112,8 @@ jobs:
       - name: Container becomes healthy
         run: |
           docker run -d --name app -e JWT_SECRET="$(openssl rand -base64 48)" \
-            -e JWT_EXPIRATION_TIME=3600 kumenity-backend:ci
+            -e JWT_EXPIRATION_TIME=3600 -e IAM_STORE=memory -e COMMUNITIES_STORE=memory \
+            kumenity-backend:ci
           for _ in $(seq 30); do
             health=$(docker inspect --format '{{.State.Health.Status}}' app)
             [ "$health" = healthy ] && exit 0

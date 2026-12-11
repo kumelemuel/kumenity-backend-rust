@@ -1,4 +1,4 @@
-use crate::config::jwt::JwtConfig;
+use crate::config::{jwt::JwtConfig, store::Store};
 use iam_api::IamApi;
 use iam_application::{
     commands::{
@@ -22,6 +22,7 @@ use iam_infrastructure::{
     },
     services::jwt_access_token::JwtAccessTokenAdapter,
 };
+use iam_infrastructure_postgres::PostgresAccountAdapter;
 use infrastructure_uuid::UuidIdGeneratorAdapter;
 use kernel::{Fault, FaultReporter, IdGenerator};
 use std::{
@@ -52,6 +53,15 @@ impl IamAdapters {
             )),
         }
     }
+}
+
+/// The account repository of `iam` for `store` (`IAM_STORE`). A `Fault` here
+/// is a startup failure: `main` reports it.
+pub async fn accounts(store: &Store) -> Result<Arc<dyn AccountRepository>, Fault> {
+    Ok(match store {
+        Store::Memory => Arc::new(InMemoryAccountAdapter::new()),
+        Store::Postgres { url } => Arc::new(PostgresAccountAdapter::connect(url).await?),
+    })
 }
 
 #[cfg(test)]
