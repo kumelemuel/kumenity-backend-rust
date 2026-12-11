@@ -28,6 +28,17 @@ impl PostgresCommunityAdapter {
         sqlx::migrate!().run(&pool).await?;
         Ok(Self { pool })
     }
+
+    /// El slug nunca cambia y no hay bajas: si la fila existe, sigue
+    /// existiendo con el mismo slug entre el `UPDATE` y esta lectura.
+    async fn exists(&self, id: &CommunityId) -> Result<bool, Fault> {
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM communities WHERE id = $1)")
+                .bind(id.as_str())
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
 }
 
 /// La fila, privada del adaptador: el modelo de persistencia no sale de aquí.
@@ -117,19 +128,26 @@ impl CommunityRepository for PostgresCommunityAdapter {
         })
     }
 
-    /// Actualiza la comunidad con el mismo id; con uno desconocido no cambia
-    /// ninguna fila. El slug no cambia en una actualización.
+    /// Actualiza la comunidad con el mismo id y el mismo slug; con un id
+    /// desconocido no cambia ninguna fila. Con otro slug tampoco, y es
+    /// `Fault`: el slug es inmutable (contrato).
     fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
-            sqlx::query(
-                "UPDATE communities SET owner_id = $2, name = $3, is_public = $4 WHERE id = $1",
+            let updated = sqlx::query(
+                "UPDATE communities SET owner_id = $2, name = $3, is_public = $4 \
+                 WHERE id = $1 AND slug = $5",
             )
             .bind(community.id().as_str())
             .bind(community.owner_id().as_str())
             .bind(community.name().as_str())
             .bind(community.is_public())
+            .bind(community.slug().as_str())
             .execute(&self.pool)
-            .await?;
+            .await?
+            .rows_affected();
+            if updated == 0 && self.exists(community.id()).await? {
+                return Err(Fault::new("save cambia el slug de una comunidad"));
+            }
             Ok(())
         })
     }

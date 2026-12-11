@@ -44,6 +44,17 @@ impl PostgresAccountAdapter {
         .await?;
         row.map(AccountRow::into_account).transpose()
     }
+
+    /// Las claves nunca cambian y no hay bajas: si la fila existe, sigue
+    /// existiendo con las mismas claves entre el `UPDATE` y esta lectura.
+    async fn exists(&self, id: &AccountId) -> Result<bool, Fault> {
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1)")
+                .bind(id.as_str())
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
 }
 
 /// La fila, privada del adaptador: el modelo de persistencia no sale de aquí.
@@ -163,21 +174,28 @@ impl AccountRepository for PostgresAccountAdapter {
         })
     }
 
-    /// Actualiza la cuenta con el mismo id; con uno desconocido no cambia
-    /// ninguna fila. El email y el username no cambian en una actualización.
+    /// Actualiza la cuenta con el mismo id, email y username; con un id
+    /// desconocido no cambia ninguna fila. Con otro email o username
+    /// tampoco, y es `Fault`: son inmutables (contrato).
     fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
             let (status, code) = status_columns(account.status());
-            sqlx::query(
+            let updated = sqlx::query(
                 "UPDATE accounts SET password_hash = $2, status = $3, verification_code = $4 \
-                 WHERE id = $1",
+                 WHERE id = $1 AND email = $5 AND username = $6",
             )
             .bind(account.id().as_str())
             .bind(account.password().value())
             .bind(status)
             .bind(code)
+            .bind(account.email().value())
+            .bind(account.username().value())
             .execute(&self.pool)
-            .await?;
+            .await?
+            .rows_affected();
+            if updated == 0 && self.exists(account.id()).await? {
+                return Err(Fault::new("save cambia una clave única de una cuenta"));
+            }
             Ok(())
         })
     }
