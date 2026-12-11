@@ -1,12 +1,27 @@
+use super::dtos::community_payloads::CommunityInsertion;
 use communities_domain::model::community::Community;
 use kernel::{BoxFuture, Fault};
 
 /// Persistencia de `Community`. No declara errores (ERR-3): cualquier falla
 /// técnica es `Fault` (árbol B).
+///
+/// El alta (`insert`) y la actualización (`save`) son operaciones distintas:
+/// la unicidad del slug la garantiza el almacén en el alta y la devuelve como
+/// respuesta (PER-3); una lectura previa no la garantiza.
 pub trait CommunityRepository: Send + Sync {
     /// "No existe" no es un error: `None` (ERR-1).
     fn find_by_slug<'a>(&'a self, slug: &'a str)
     -> BoxFuture<'a, Result<Option<Community>, Fault>>;
 
+    /// Alta atómica: guarda la comunidad solo si ninguna otra tiene su slug.
+    /// Un id repetido no es una respuesta del almacén: es `Fault`.
+    fn insert<'a>(
+        &'a self,
+        community: &'a Community,
+    ) -> BoxFuture<'a, Result<CommunityInsertion, Fault>>;
+
+    /// Actualiza la comunidad con el mismo id; con uno desconocido no crea
+    /// nada. El slug es inmutable: `save` conserva el guardado (cambiarlo
+    /// saltaría la unicidad de `insert`).
     fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>>;
 }

@@ -3,7 +3,10 @@ use super::{
         errors::{conflict::Conflict, validation::Validation},
         ports::{
             inbound::create_community_use_case::CreateCommunityUseCase,
-            outbound::community_repository::CommunityRepository,
+            outbound::{
+                community_repository::CommunityRepository,
+                dtos::community_payloads::CommunityInsertion,
+            },
         },
     },
     CreateCommunityCommand, CreateCommunityError, CreateCommunityField, CreateCommunityResource,
@@ -23,7 +26,10 @@ use kernel::{BoxFuture, Failure, IdGenerator};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): builds the value objects, checks the slug for a
-/// conflict, creates the community, saves it and maps it.
+/// conflict, creates the community, inserts it and maps it.
+///
+/// The read of the slug only fails fast, in the order below; the guarantee is
+/// the answer of `insert` (PER-3).
 ///
 /// The order is fixed by `apps/server/tests/`: the slug, then its conflict
 /// (`create_checks_slug_uniqueness_before_subject_format`), then the owner,
@@ -95,7 +101,14 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
                 command.is_public,
             );
 
-            self.community_repository.save(&community).await?;
+            match self.community_repository.insert(&community).await? {
+                CommunityInsertion::Inserted => {}
+                CommunityInsertion::SlugTaken => {
+                    return Err(Failure::expected(Conflict {
+                        resource: CreateCommunityResource::Slug,
+                    }));
+                }
+            }
 
             Ok(CreateCommunityResponse {
                 id: community.id().as_str().to_string(),
@@ -327,11 +340,38 @@ mod tests {
     }
 
     #[test]
-    fn fails_with_unexpected_when_save_fails() {
-        let repo = Arc::new(FakeCommunityAdapter::empty().failing_on(CommunityOperation::Save));
+    fn fails_with_unexpected_when_insert_fails() {
+        let repo = Arc::new(FakeCommunityAdapter::empty().failing_on(CommunityOperation::Insert));
 
         let result = create_with(repo, valid_input());
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
+    }
+
+    /// The read only fails fast: another creation can take the slug between
+    /// the read and the insert, and the answer of `insert` decides (PER-3).
+    #[test]
+    fn a_slug_taken_between_the_read_and_the_insert_is_a_conflict() {
+        let repo = Arc::new(FakeCommunityAdapter::empty().stale_reads());
+        let with_id = |id: &'static str| {
+            CreateCommunityHandler::new(repo.clone(), Arc::new(FixedIdGeneratorAdapter(id)))
+        };
+        block_on(with_id("com-1").execute(valid_input()))
+            .expect("the first community with this slug is created");
+
+        let result = block_on(with_id("com-2").execute(valid_input()));
+
+        assert!(
+            matches!(
+                result,
+                Err(Failure::Expected(CreateCommunityError::Conflict(
+                    Conflict {
+                        resource: CreateCommunityResource::Slug
+                    }
+                )))
+            ),
+            "{result:?}"
+        );
+        assert_eq!(repo.saved().len(), 1);
     }
 }

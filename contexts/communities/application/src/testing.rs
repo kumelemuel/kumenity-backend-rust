@@ -7,7 +7,9 @@
 //! contrato (`contracts`) que los adaptadores reales. Disponibles para los
 //! tests de este crate y, con la feature `testing`, para los de otros crates.
 
-use super::ports::outbound::community_repository::CommunityRepository;
+use super::ports::outbound::{
+    community_repository::CommunityRepository, dtos::community_payloads::CommunityInsertion,
+};
 use communities_domain::model::community::Community;
 use kernel::{BoxFuture, Fault, IdGenerator};
 use std::{
@@ -38,6 +40,7 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommunityOperation {
     FindBySlug,
+    Insert,
     Save,
 }
 
@@ -56,6 +59,8 @@ pub struct FakeCommunityAdapter {
     /// `failing()`: todas, también las que se agreguen al puerto.
     failing_all: bool,
     failing: Vec<CommunityOperation>,
+    /// `stale_reads()`: `find_by_slug` no ve lo guardado.
+    stale_reads: bool,
 }
 
 impl FakeCommunityAdapter {
@@ -64,6 +69,7 @@ impl FakeCommunityAdapter {
             communities: Mutex::new(Vec::new()),
             failing_all: false,
             failing: Vec::new(),
+            stale_reads: false,
         }
     }
 
@@ -80,6 +86,22 @@ impl FakeCommunityAdapter {
     pub fn failing_on(mut self, operation: CommunityOperation) -> Self {
         self.failing.push(operation);
         self
+    }
+
+    /// `find_by_slug` responde `None` aunque el slug esté guardado: simula
+    /// otra alta que gana el slug entre la lectura y la escritura (PER-3).
+    /// `insert` sigue el contrato.
+    pub fn stale_reads(mut self) -> Self {
+        self.stale_reads = true;
+        self
+    }
+
+    /// Lo guardado, en orden de alta.
+    pub fn saved(&self) -> Vec<Community> {
+        self.communities
+            .lock()
+            .expect("invariante: mutex sin envenenar")
+            .clone()
     }
 
     fn store(
@@ -106,21 +128,50 @@ impl CommunityRepository for FakeCommunityAdapter {
             Ok(communities
                 .iter()
                 .find(|community| community.slug().as_str() == slug)
+                .filter(|_| !self.stale_reads)
                 .cloned())
+        })
+    }
+
+    fn insert<'a>(
+        &'a self,
+        community: &'a Community,
+    ) -> BoxFuture<'a, Result<CommunityInsertion, Fault>> {
+        Box::pin(async move {
+            // Comparar y guardar bajo el mismo bloqueo: atómico (PER-3).
+            let mut communities = self.store(CommunityOperation::Insert)?;
+            if communities.iter().any(|c| c.id() == community.id()) {
+                return Err(Fault::new("fake repository: id repetido"));
+            }
+            if communities.iter().any(|c| c.slug() == community.slug()) {
+                return Ok(CommunityInsertion::SlugTaken);
+            }
+            communities.push(community.clone());
+            Ok(CommunityInsertion::Inserted)
         })
     }
 
     fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
             let mut communities = self.store(CommunityOperation::Save)?;
-            // Mismo id: reemplaza, como cualquier repositorio (contrato).
-            match communities.iter_mut().find(|c| c.id() == community.id()) {
-                Some(existing) => *existing = community.clone(),
-                None => communities.push(community.clone()),
+            // Solo actualiza, y conserva el slug guardado (contrato).
+            if let Some(existing) = communities.iter_mut().find(|c| c.id() == community.id()) {
+                *existing = keeping_the_slug(existing, community);
             }
             Ok(())
         })
     }
+}
+
+/// `updated` con el slug de `stored`: el slug no cambia en una actualización.
+fn keeping_the_slug(stored: &Community, updated: &Community) -> Community {
+    Community::create(
+        updated.id().clone(),
+        updated.owner_id().clone(),
+        stored.slug().clone(),
+        updated.name().clone(),
+        updated.is_public(),
+    )
 }
 
 /// Answers always the same id (TDD-2: `Fixed`, fixed answer).
@@ -162,6 +213,17 @@ mod tests {
         let adapter = FakeCommunityAdapter::empty().failing_on(CommunityOperation::Save);
 
         assert!(block_on(adapter.save(&community("rust-chile"))).is_err());
+        assert!(matches!(
+            block_on(adapter.find_by_slug("rust-chile")),
+            Ok(None)
+        ));
+    }
+
+    #[test]
+    fn failing_on_insert_fails_only_insert() {
+        let adapter = FakeCommunityAdapter::empty().failing_on(CommunityOperation::Insert);
+
+        assert!(block_on(adapter.insert(&community("rust-chile"))).is_err());
         assert!(matches!(
             block_on(adapter.find_by_slug("rust-chile")),
             Ok(None)
