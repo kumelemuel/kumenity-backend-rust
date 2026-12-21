@@ -19,6 +19,7 @@ use iam_infrastructure::{
     security::{
         argon2_password_hashing::Argon2PasswordHashingAdapter,
         rand_verification_code::RandVerificationCodeAdapter,
+        stderr_verification_code::StderrVerificationCodeAdapter,
     },
     services::jwt_access_token::JwtAccessTokenAdapter,
 };
@@ -54,6 +55,17 @@ impl IamAdapters {
                 jwt.secret.clone(),
                 jwt.expiration_time,
             )),
+        }
+    }
+
+    /// The same adapters, with every verification code also written to
+    /// stderr (`LOG_VERIFICATION_CODES`, development only).
+    pub fn logging_verification_codes(self) -> Self {
+        Self {
+            verification_codes: Arc::new(StderrVerificationCodeAdapter::new(
+                self.verification_codes,
+            )),
+            ..self
         }
     }
 }

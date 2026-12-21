@@ -8,6 +8,9 @@ pub struct AppConfig {
     /// Dónde persiste `communities` (`COMMUNITIES_STORE`,
     /// `COMMUNITIES_DATABASE_URL`).
     pub communities_store: Store,
+    /// `LOG_VERIFICATION_CODES`: writes each verification code to stderr.
+    /// Only for development (`docker-compose.yml`); off when absent.
+    pub log_verification_codes: bool,
 }
 
 impl AppConfig {
@@ -22,11 +25,23 @@ impl AppConfig {
         let iam_store = Store::from_vars(&var, "IAM_STORE", "IAM_DATABASE_URL")?;
         let communities_store =
             Store::from_vars(&var, "COMMUNITIES_STORE", "COMMUNITIES_DATABASE_URL")?;
+        let log_verification_codes = flag(&var, "LOG_VERIFICATION_CODES")?;
         Ok(Self {
             jwt,
             iam_store,
             communities_store,
+            log_verification_codes,
         })
+    }
+}
+
+/// `true` or `false`; absent or empty is `false`. Anything else is an error,
+/// so a typo does not leave the flag off without notice.
+fn flag(var: impl Fn(&str) -> Option<String>, name: &'static str) -> Result<bool, ConfigError> {
+    match var(name).as_deref() {
+        None | Some("") | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err(ConfigError::Invalid(name)),
     }
 }
 
@@ -34,7 +49,7 @@ impl AppConfig {
 mod tests {
     use super::*;
 
-    fn vars(extra: &[(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+    fn vars(extra: &[(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> + use<> {
         let mut pairs = vec![
             ("JWT_SECRET", "s3cr3t-that-must-never-be-logged-ok"),
             ("JWT_EXPIRATION_TIME", "60"),
@@ -46,6 +61,13 @@ mod tests {
                 .find(|(k, _)| *k == name)
                 .map(|(_, v)| (*v).to_string())
         }
+    }
+
+    /// `vars` with both stores in memory, plus `extra`.
+    fn with_stores(extra: &[(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        let mut pairs = vec![("IAM_STORE", "memory"), ("COMMUNITIES_STORE", "memory")];
+        pairs.extend_from_slice(extra);
+        vars(&pairs)
     }
 
     /// Una variable por contexto, sin valor por defecto (ADR 0001 y 0002).
@@ -78,6 +100,41 @@ mod tests {
         assert!(matches!(
             config.communities_store,
             Store::Postgres { ref url } if url == "postgres://db/communities"
+        ));
+    }
+
+    #[test]
+    fn verification_codes_are_not_logged_by_default() {
+        let config = AppConfig::from_vars(with_stores(&[])).expect("valid configuration");
+
+        assert!(!config.log_verification_codes);
+    }
+
+    #[test]
+    fn verification_codes_are_logged_when_the_flag_is_true() {
+        let config = AppConfig::from_vars(with_stores(&[("LOG_VERIFICATION_CODES", "true")]))
+            .expect("valid configuration");
+
+        assert!(config.log_verification_codes);
+    }
+
+    #[test]
+    fn an_empty_or_false_flag_is_off() {
+        for value in ["", "false"] {
+            let config = AppConfig::from_vars(with_stores(&[("LOG_VERIFICATION_CODES", value)]))
+                .expect("valid configuration");
+
+            assert!(!config.log_verification_codes, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn any_other_flag_value_is_invalid() {
+        let result = AppConfig::from_vars(with_stores(&[("LOG_VERIFICATION_CODES", "yes")]));
+
+        assert!(matches!(
+            result,
+            Err(ConfigError::Invalid("LOG_VERIFICATION_CODES"))
         ));
     }
 }

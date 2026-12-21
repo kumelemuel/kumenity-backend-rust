@@ -155,6 +155,7 @@ mod tests {
                 jwt: jwt(),
                 iam_store: crate::config::store::Store::Memory,
                 communities_store: crate::config::store::Store::Memory,
+                log_verification_codes: false,
             }
         );
 

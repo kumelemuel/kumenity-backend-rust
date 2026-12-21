@@ -36,6 +36,9 @@ services:
       IAM_DATABASE_URL: postgres://iam:iam@db:5432/iam
       COMMUNITIES_STORE: postgres
       COMMUNITIES_DATABASE_URL: postgres://communities:communities@db:5432/communities
+      # Desarrollo: cada código de verificación de POST /auth/register sale
+      # en `docker compose logs app`. Se apaga con LOG_VERIFICATION_CODES=false.
+      LOG_VERIFICATION_CODES: ${LOG_VERIFICATION_CODES:-true}
 
 volumes:
   db-data:

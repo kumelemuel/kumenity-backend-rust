@@ -21,7 +21,13 @@ pub const PORT: u16 = 3000;
 /// `COMMUNITIES_STORE`).
 pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
     let accounts = containers::iam::accounts(&config.iam_store).await?;
-    let iam = IamAdapters::production(&config.jwt, accounts);
+    let mut iam = IamAdapters::production(&config.jwt, accounts);
+    if config.log_verification_codes {
+        eprintln!(
+            "LOG_VERIFICATION_CODES=true: verification codes go to stderr (development only)"
+        );
+        iam = iam.logging_verification_codes();
+    }
     let communities = containers::communities::repository(&config.communities_store).await?;
     let container = AppContainer::build(iam, communities).await?;
     Ok(Server::build(container))
