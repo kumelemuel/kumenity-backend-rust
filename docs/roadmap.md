@@ -5,7 +5,7 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-22, con las decisiones D23 a D28 (después de #93).
+Última revisión: 2026-12-22, con las decisiones D23 a D33 (después de #93).
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -71,17 +71,19 @@ contra Postgres) y `docker` (imagen y `HEALTHCHECK`).
 
 ### 3. Antes del primer despliegue con usuarios (D20)
 
-Cinco trabajos, en este orden. Cada uno va en su propio PR (o en varios, si
-pasa de M). Tamaños como en la adopción: XS (<50 líneas), S (<200), M (<500)
+Seis trabajos. Del 1 al 5, en este orden; el 6 no depende de los otros y va
+en cualquier momento antes del despliegue. Cada uno va en su propio PR (o en
+varios, si pasa de M). Tamaños como en la adopción: XS (<50 líneas), S (<200), M (<500)
 y L (>500).
 
 | Orden | Trabajo | Decisiones | «Se hace» | Tamaño | Contrato HTTP |
 |---|---|---|---|---|---|
 | 1 | Concurrencia optimista en `save` | D26 | parte de #12 | M | No cambia |
 | 2 | Entrega del código y reenvío | D23 | #13 | L (dos PRs de M) | **Agrega** el endpoint de reenvío |
-| 3 | Código con HMAC, vencimiento e intentos | D24, D25 | #12 | M | No cambia si se conserva la respuesta de hoy (ver abajo) |
-| 4 | Límite de frecuencia | D27 | #11 | M | **Agrega** el 429 a tres endpoints existentes |
+| 3 | Código con HMAC, vencimiento e intentos | D24, D25, D29 | #12 | M | **Modifica** `/auth/verify` (D29, deliberado) |
+| 4 | Límite de frecuencia | D27, D30, D31 | #11 | M | **Agrega** el 429 a cuatro endpoints existentes |
 | 5 | Publicación de la imagen en GHCR | D28 | — | S | No cambia |
+| 6 | Usernames confusables | D33 | — | S | **Modifica** `register` (D33, deliberado) y, por la búsqueda por clave, `identify` y `authenticate` (ver abajo) |
 
 #### 1. Concurrencia optimista en `save` (D26). Tamaño M
 
@@ -120,10 +122,12 @@ Conviene partirlo en dos PRs de tamaño M:
 - **Contrato HTTP: agrega, no modifica.** El endpoint de reenvío es nuevo,
   con su 429 cuando se pasa del límite. Hay que fijar en 2b el `code` del 429
   de reenvío, que el trabajo 4 reutiliza o distingue.
-- **A cuidar para que `register` no cambie:** si falla el envío, el alta
-  tiene que seguir respondiendo como hoy (la cuenta ya está guardada, y el
-  usuario puede pedir un reenvío). Si el alta respondiera 500 por un fallo
-  de SMTP, el trabajo modificaría un endpoint existente.
+- **Un fallo de SMTP en el alta (D32)** no cambia la respuesta de
+  `register`: la cuenta ya está guardada, el `Fault` se reporta por el
+  `FaultReporter` y el usuario pide un reenvío. Lo fija un test del handler
+  con un doble del puerto que falla.
+- **Umbrales del reenvío:** configurables por variable de entorno, con los
+  contadores en memoria (D31).
 
 #### 3. Código con HMAC, vencimiento e intentos (D24, D25, «se hace» #12). Tamaño M
 
@@ -136,28 +140,31 @@ Conviene partirlo en dos PRs de tamaño M:
 - Migración: las columnas del código pasan a guardar el HMAC, el vencimiento
   y el contador. Los códigos pendientes que ya estén guardados en claro se
   invalidan (sin usuarios reales, alcanza con eso).
-- **Contrato HTTP: hay que decidirlo (señalado).** Hoy un código incorrecto
-  responde 400 `IAM_ACCOUNT_INVALID_VERIFICATION`. Si el código vencido o
-  agotado responde lo mismo, `/auth/verify` no cambia. Si responde un `code`
-  propio (para que el cliente ofrezca «pedir otro código»), **modifica un
-  endpoint existente**: un `code` nuevo en una respuesta que hoy tiene uno
-  solo. Queda en «Decisiones abiertas».
+- **Contrato HTTP: modifica `/auth/verify`, a propósito (D29).** Un código
+  vencido o agotado responde 400 `IAM_VERIFICATION_CODE_EXPIRED`, el mismo
+  `code` para los dos casos. El código incorrecto sigue respondiendo 400
+  `IAM_ACCOUNT_INVALID_VERIFICATION`, y la cuenta ya verificada, 409
+  `IAM_ACCOUNT_ALREADY_VERIFIED` (D21), con cualquier código. Los tests rojos
+  tienen que fijar qué responde el quinto intento fallido (el que agota el
+  código) y que un código correcto pero vencido responde
+  `IAM_VERIFICATION_CODE_EXPIRED`.
 
 #### 4. Límite de frecuencia (D27). Tamaño M
 
-- En `identify`, `register` y `authenticate`, por IP y por identificador. Al
+- Por IP en `identify`, `register`, `authenticate` y `verify` (D30), y
+  además por identificador en `authenticate`, con los umbrales de D31. Al
   superarlo, 429 Problem con su propio `code`.
+- Los contadores viven en memoria por instancia, detrás de una interfaz que
+  permite moverlos a un almacén compartido (D31). Los umbrales se configuran
+  por variable de entorno, con los valores iniciales de D31.
 - La IP detrás de un proxy (qué cabecera se cree y desde qué saltos) queda
   configurable. Se completa cuando se elija el destino del despliegue.
 - Es la mitigación de la enumeración aceptada en D27. Cierra «se hace» #11
   como aceptado, con esa mitigación.
 - **Contrato HTTP: agrega, no modifica.** El 429 es una respuesta nueva en
-  tres endpoints existentes. Sus respuestas de hoy no cambian. Los clientes
-  tienen que conocerla.
-- **Señalado:** `/auth/verify` no está en la lista, aunque D27 lo nombra como
-  vía de enumeración («se hace» #11) y sus intentos por cuenta ya quedan
-  limitados por D25. Queda en «Decisiones abiertas» si también lleva límite
-  por IP.
+  cuatro endpoints existentes (`identify`, `register`, `authenticate` y
+  `verify`). Sus respuestas de hoy no cambian. Los clientes tienen que
+  conocerla.
 
 #### 5. Publicación de la imagen en GHCR (D28). Tamaño S
 
@@ -167,10 +174,65 @@ Conviene partirlo en dos PRs de tamaño M:
 - No cubre el destino del despliegue, que sigue abierto.
 - **Contrato HTTP: no cambia.**
 
-#### Después de los cinco
+#### 6. Usernames confusables (D33). Tamaño S
 
-- **Reevaluar los homoglifos en el username** (aceptado en la adopción, se
-  reevalúa con D20).
+- `Username::new` rechaza los usernames que mezclan alfabetos (UTS #39, sin
+  contar los caracteres comunes como dígitos o `_`). Un username con tildes o
+  eñes sigue siendo de un solo alfabeto, así que el punto 1 de «se hace»
+  (contar caracteres, no bytes) no cambia.
+- `Username::key()` incorpora el skeleton de UTS #39, así que dos usernames
+  confusables tienen la misma clave y el índice único de `username_key` los
+  trata como el mismo. Pide una dependencia fuera de std (por ejemplo
+  `unicode-security`), que se elige en el PR.
+- Reemplaza lo aceptado en la adopción sobre los homoglifos (R31), que se
+  reevaluaba con D20.
+- **Migración de las claves guardadas.** La clave se calcula en el dominio,
+  nunca en la base, así que una migración SQL no puede recalcularla. Las
+  filas con la clave vieja pasan a ser `Fault` (lo fija
+  `a_username_key_that_no_longer_matches_the_username_is_a_fault`, en
+  `contexts/iam/infrastructure-postgres/tests/corrupt_data.rs`). Sin
+  usuarios reales alcanza con vaciar las bases de desarrollo, pero el PR
+  tiene que decirlo.
+- **Contrato HTTP: modifica `register`, a propósito.**
+  - Un username que mezcla alfabetos responde 400 `IAM_INVALID_USERNAME`
+    (el `code` de hoy para un username inválido), donde hoy responde 201.
+  - Un username confusable con uno registrado responde 409
+    `IAM_ACCOUNT_USERNAME_ALREADY_EXISTS`, donde hoy responde 201.
+- **Señalado: también cambian `identify` y `authenticate`.** Los dos buscan
+  por `key()` (D10, D13). Con el skeleton en la clave, un username de un solo
+  alfabeto confusable con uno registrado (por ejemplo «раураl», todo en
+  cirílico, frente a «paypal») encuentra esa cuenta: `identify` responde 200
+  con el username registrado, donde hoy responde 404, y `authenticate`
+  verifica la contraseña contra esa cuenta. Un username mezclado no se puede
+  construir y responde como una cuenta inexistente (D10), como hoy. Además,
+  el skeleton junta secuencias como «rn» y «m», así que usernames distintos
+  y legítimos pueden chocar con 409.
+
+**Tests nuevos (en rojo primero):**
+
+| Capa | Archivo | Test |
+|---|---|---|
+| Dominio | `contexts/iam/domain/src/model/account/username.rs` | `rejects_username_that_mixes_scripts` («Аna», con la «А» cirílica) |
+| Dominio | ídem | `accepts_username_in_a_single_non_latin_script` (todo en cirílico) |
+| Dominio | ídem | `accepts_common_characters_with_any_script` (dígitos y `_` con cirílico) |
+| Dominio | ídem | `confusable_usernames_have_the_same_key` («paypal» y «раураl») |
+| Aplicación | `contexts/iam/application/src/commands/register_account/handler.rs` | `fails_with_conflict_when_username_is_confusable_with_a_taken_one` |
+| Batería | `contexts/iam/application/src/testing/contracts/account_repository.rs` | `insert_with_a_confusable_username_is_username_taken` (doble, memoria y Postgres) |
+| HTTP | `apps/server/tests/auth_api.rs` | `register_rejects_username_that_mixes_scripts_with_400` |
+| HTTP | ídem | `register_rejects_confusable_username_with_409` |
+| HTTP | ídem | `identify_with_a_confusable_username_returns_the_registered_username` |
+| HTTP | ídem | `authenticate_finds_the_account_with_a_confusable_username` |
+
+**Tests existentes que se tocan o tienen que seguir en verde:**
+
+| Archivo | Test | Qué pasa |
+|---|---|---|
+| `contexts/iam/domain/src/model/account/username.rs` | `usernames_that_differ_only_in_casing_have_the_same_key` | Afirma `key() == "ana"`. Cambia si cambia la forma de la clave |
+| `apps/server/tests/auth_api.rs` | `register_rejects_invalid_usernames` | Su lista suma un username mezclado |
+| `contexts/iam/domain/src/model/account/username.rs` y `apps/server/tests/auth_api.rs` | `accepts_username_of_32_accented_characters`, `register_accepts_username_of_32_accented_characters` | Siguen en verde: las tildes no mezclan alfabetos |
+| `contexts/iam/application/src/testing/contracts/account_repository.rs` | `compares_the_username_key_by_unicode_lowercase_and_literally` | Sigue en verde: «Ñandú» y «ÑANDÚ» comparten clave, y `_` no es comodín |
+| `contexts/iam/infrastructure-postgres/tests/corrupt_data.rs` | `a_username_key_that_no_longer_matches_the_username_is_a_fault` | Sigue en verde. Es el motivo de la migración de claves |
+| `apps/server/tests/auth_api.rs`, handlers de `identify` y `authenticate` | Los de mayúsculas y espacios (`…_in_another_casing`, `…_surrounding_spaces_…`) | Siguen en verde: el skeleton se suma a lo que ya normaliza la clave |
 
 ### 4. Limpieza, en cualquier momento
 
@@ -224,26 +286,53 @@ D22.
   login en dos pasos con `identify` revela si un identificador está
   registrado en la app, no a qué comunidades pertenece. Se mitiga con límite
   de frecuencia, sin cambios de contrato en `register`, `verify` ni
-  `identify` (sus respuestas de hoy se mantienen; el 429 se agrega). El
+  `identify` por la enumeración (sus respuestas de hoy se mantienen; el 429
+  se agrega). D29 y D33 cambian `verify` y `register` por otros motivos. El
   señuelo de `authenticate` (D6) se mantiene. **Disparadores de
   reevaluación:** que estar registrado pase a ser un dato sensible, o que se
   detecte abuso de `identify`. Trabajo 4.
 - **D28. La imagen se publica en GHCR.** Desde Actions, con el
   `GITHUB_TOKEN` del workflow. Cierra la mitad «registro» de la decisión
-  sobre imágenes y despliegue; el destino sigue abierto. Trabajo 5.
+  sobre imágenes y despliegue; el destino queda diferido. Trabajo 5.
+- **D29. Código vencido o agotado: 400 `IAM_VERIFICATION_CODE_EXPIRED`.**
+  `/auth/verify` responde el mismo `code` para los dos casos. Es un cambio de
+  contrato deliberado en `/auth/verify`, dentro del trabajo 3.
+- **D30. `verify` también lleva límite por IP.** Se suma al trabajo 4.
+- **D31. Contadores de los límites en memoria por instancia.** Detrás de una
+  interfaz que permite moverlos a un almacén compartido. **Disparador:** más
+  de una instancia. Los umbrales se configuran por variable de entorno, con
+  estos valores iniciales:
 
-## Decisiones abiertas
+  | Endpoint | Por IP | Por identificador o cuenta |
+  |---|---|---|
+  | `identify` | 20 por minuto | — |
+  | `authenticate` | 10 por minuto | 5 por minuto, por identificador |
+  | `register` | 5 por hora | — |
+  | `verify` | 20 por minuto | Por cuenta rige D25 (5 intentos por código) |
+  | Reenviar código | 10 por hora | 1 por minuto y 5 por hora, por cuenta |
 
-Faltan por cerrar las siguientes. Las primeras cinco vienen de antes; las
-tres últimas salieron al ordenar los trabajos de D23 a D28.
+  **Ventanas fijas.** Es lo más simple detrás de la interfaz de D31: por
+  cada clave, un contador y el inicio de su ventana. Se acepta que en el
+  borde entre dos ventanas pasen hasta el doble del umbral. Si eso molesta,
+  se cambia a ventana deslizante detrás de la misma interfaz.
 
-| Decisión | Dónde nace | Quién decide |
+  Trabajos 2 (reenvío) y 4.
+- **D32. Un fallo de SMTP en el alta no cambia la respuesta de `register`.**
+  El `Fault` se reporta, y el usuario pide un reenvío. Trabajo 2.
+- **D33. Usernames confusables.** Los usernames que mezclan alfabetos se
+  rechazan, y la clave de unicidad incorpora el skeleton de UTS #39. Es un
+  cambio de contrato deliberado en `register`. Reemplaza lo aceptado sobre
+  los homoglifos en la adopción (R31). Trabajo 6, tamaño S, antes del
+  despliegue.
+
+## Decisiones diferidas
+
+No hay decisiones abiertas. Estas quedan diferidas, cada una con la condición
+que la reabre.
+
+| Decisión | Dónde nace | Se toma cuando |
 |---|---|---|
-| Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y cómo se obtiene la IP detrás de un proxy (trabajo 4) | Este roadmap | El usuario |
-| El contador de miembros: en el agregado, consultado o garantizado por la base | ADR 0002, T2 | Al diseñar `Membership` |
+| Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y cómo se obtiene la IP detrás de un proxy (trabajo 4) | Este roadmap | Con el trabajo 5, al publicar la imagen |
+| El contador de miembros: en el agregado, consultado o garantizado por la base | ADR 0002, T2 | Cuando exista `Membership` |
 | Dónde vive el contrato de los eventos entre contextos | ADR 0002, PER-2 | Con el primer flujo entre contextos |
-| Retomar el caso de estudio políglota | ADR 0002, DR8 | El usuario |
-| Normalizar los confusables del username (UTS #39) | Adopción, aceptado | Con D20 |
-| Qué responde `/auth/verify` con un código vencido o agotado: el 400 de hoy o un `code` propio (este último modifica un endpoint existente) | Trabajo 3 | El usuario, antes del trabajo 3 |
-| Si `/auth/verify` también lleva límite de frecuencia por IP | Trabajo 4, D27 | El usuario, antes del trabajo 4 |
-| Los umbrales de los límites (reenvío, `identify`, `register`, `authenticate`) y dónde se guardan los contadores (en memoria por instancia o compartidos) | Trabajos 2 y 4 | Con cada trabajo; lo compartido, con el destino del despliegue |
+| Retomar el caso de estudio políglota | ADR 0002, DR8 | Con su disparador: el proyecto vuelve a pedir un contexto en otra familia de base |
