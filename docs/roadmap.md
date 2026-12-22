@@ -83,7 +83,7 @@ y L (>500).
 | 3 | Código con HMAC, vencimiento e intentos | D24, D25, D29 | #12 | M | **Modifica** `/auth/verify` (D29, deliberado) |
 | 4 | Límite de frecuencia | D27, D30, D31 | #11 | M | **Agrega** el 429 a cuatro endpoints existentes |
 | 5 | Publicación de la imagen en GHCR | D28 | — | S | No cambia |
-| 6 | Usernames en alfabeto latino, con clave NFC | D33 | — | S | **Modifica** `register` (D33, deliberado) y, por la búsqueda por clave, `identify` y `authenticate` (ver abajo) |
+| 6 | Usernames con caracteres latinos explícitos y clave NFKC_Casefold | D33 | — | S | **Modifica** `register`, `identify` y `authenticate` (D33, deliberado; ver abajo) |
 
 #### 1. Concurrencia optimista en `save` (D26). Tamaño M
 
@@ -181,20 +181,35 @@ Conviene partirlo en dos PRs de tamaño M:
 - No cubre el destino del despliegue, que sigue abierto.
 - **Contrato HTTP: no cambia.**
 
-#### 6. Usernames en alfabeto latino, con clave NFC (D33). Tamaño S
+#### 6. Usernames con caracteres latinos explícitos y clave NFKC_Casefold (D33). Tamaño S
 
-- `Username::new` admite solo alfabeto latino: letras (incluidas las que
-  llevan tildes y eñes), dígitos y `.`, `_` y `-`. Rechaza cualquier otro
-  alfabeto, los símbolos y los emojis.
-- `Username::key()` es la forma NFC en minúsculas. `value()` conserva la
-  forma escrita (D13). Pide una dependencia fuera de std para NFC (por
-  ejemplo `unicode-normalization`), que se elige en el PR.
+- **Conjunto permitido explícito, por rangos de Unicode.** No se usa la
+  propiedad de alfabeto latino (`Script=Latin`), que incluye las formas de
+  ancho completo, las ligaduras y otras letras que no se quieren.
+
+  | Qué | Rango |
+  |---|---|
+  | Letras latinas básicas | U+0041–U+005A (`A`–`Z`), U+0061–U+007A (`a`–`z`) |
+  | Letras con tildes y eñes | U+00C0–U+00FF (Latin-1 Supplement), sin U+00D7 (`×`) ni U+00F7 (`÷`) |
+  | Dígitos | U+0030–U+0039 (`0`–`9`) |
+  | Separadores | U+002E (`.`), U+005F (`_`), U+002D (`-`) |
+
+  Quedan fuera, entre otras, las formas de ancho completo («Ａｎａ»,
+  U+FF21–U+FF5A), las ligaduras («ﬁ», U+FB01; «ĳ», U+0133), los superíndices
+  («²», «ª», «º», que están en Latin-1 pero fuera de U+00C0–U+00FF), los
+  dígitos de otros sistemas, cualquier otro alfabeto, los símbolos y los
+  emojis.
+- El conjunto y el largo (3..=32, punto 1 de «se hace») se comprueban sobre
+  la forma NFC, para que la «é» descompuesta («e» más U+0301) se acepte y
+  cuente como un carácter. Un acento combinante que no compone dentro del
+  rango queda fuera del conjunto y se rechaza.
+- **Clave: NFKC_Casefold**, como defensa en profundidad. Con el conjunto
+  explícito, la parte de compatibilidad (NFKC) no debería encontrar nada que
+  juntar. Junta las mayúsculas mejor que `to_lowercase` («ß» y «ss») y las
+  formas compuesta y descompuesta. `value()` conserva la forma escrita
+  (D13). Pide una dependencia fuera de std, que se elige en el PR.
 - **Sin skeleton de UTS #39.** Con un solo alfabeto no hay confusables entre
   alfabetos, y el skeleton produce falsos choques como «rn» contra «m».
-- Para que la «é» descompuesta («e» más el acento combinante) se acepte y
-  cuente como un carácter, el alfabeto y el largo (3..=32, punto 1 de «se
-  hace») se comprueban sobre la forma NFC. Un acento combinante que no
-  compone con la letra anterior queda suelto en la forma NFC y se rechaza.
 - **Los nombres en otros alfabetos** irían en un nombre para mostrar aparte,
   sin uso como identidad: ni unicidad, ni búsqueda, ni login. No es parte de
   este trabajo.
@@ -202,46 +217,54 @@ Conviene partirlo en dos PRs de tamaño M:
   reevaluaba con D20.
 - **Migración de los datos guardados.** La clave se calcula en el dominio,
   nunca en la base, así que una migración SQL no puede recalcularla. Una
-  fila con un username fuera del alfabeto, o con una clave que no es la
-  forma NFC, pasa a ser `Fault`. Lo fijan `an_invalid_username_is_a_fault` y
-  `a_username_key_that_no_longer_matches_the_username_is_a_fault`
+  fila con un username fuera del conjunto, o con una clave que no es su
+  NFKC_Casefold, pasa a ser `Fault`. Lo fijan `an_invalid_username_is_a_fault`
+  y `a_username_key_that_no_longer_matches_the_username_is_a_fault`
   (`contexts/iam/infrastructure-postgres/tests/corrupt_data.rs`). Sin
   usuarios reales alcanza con vaciar las bases de desarrollo, pero el PR
   tiene que decirlo.
-- **Contrato HTTP: modifica `register`, a propósito.**
-  - Un username en otro alfabeto, mezclado o con símbolos fuera de `.`, `_`
-    y `-` responde 400 `IAM_INVALID_USERNAME` (el `code` de hoy para un
-    username inválido), donde hoy responde 201.
-  - La forma descompuesta de un username registrado con la forma compuesta
-    (o al revés) responde 409 `IAM_ACCOUNT_USERNAME_ALREADY_EXISTS`, donde
-    hoy responde 201.
-- **Señalado: también cambian `identify` y `authenticate`.** Los dos buscan
-  por `key()` (D10, D13). La forma descompuesta de un username registrado
-  encuentra la cuenta: `identify` responde 200 con el username registrado,
-  donde hoy responde 404, y `authenticate` verifica la contraseña contra esa
-  cuenta, donde hoy responde 401 contra el señuelo. Un username fuera del
-  alfabeto no se puede construir y responde como una cuenta inexistente
-  (D10).
-- **Señalado: las letras latinas de ancho completo** («Ａｎａ», U+FF21 a
-  U+FF5A) son del alfabeto latino según Unicode, y NFC no las junta con las
-  normales (NFKC sí). Si se admiten, «Ａｎａ» y «Ana» son dos cuentas. Queda
-  por fijar en el test rojo del alfabeto; lo más simple es rechazarlas.
+- **Señalado:** el conjunto deja fuera Latin Extended-A (U+0100–U+017F), así
+  que se rechazan letras como «č», «ł» u «ő». Agregarlas pide listarlas una a
+  una, sin las ligaduras ni las formas especiales de ese bloque («ĳ», «ŀ»,
+  «ŉ», «ſ»).
+
+**Cambios de contrato HTTP (deliberados):**
+
+| Endpoint | Caso | Hoy | Con D33 |
+|---|---|---|---|
+| `register` | Username con caracteres fuera del conjunto: otro alfabeto, mezclado, ancho completo, ligaduras, superíndices, símbolos fuera de `.`, `_` y `-` | 201 | 400 `IAM_INVALID_USERNAME` (el `code` de hoy para un username inválido) |
+| `register` | La forma descompuesta de un username registrado con la compuesta, o al revés | 201 | 409 `IAM_ACCOUNT_USERNAME_ALREADY_EXISTS` |
+| `register` | «STRASSE» o «Strasse» con «Straße» registrado, o al revés | 201 | 409 `IAM_ACCOUNT_USERNAME_ALREADY_EXISTS` |
+| `identify` | La forma descompuesta de un username registrado con la compuesta, o al revés | 404 `IAM_ACCOUNT_NOT_FOUND` | 200, con el username tal como se registró |
+| `identify` | «STRASSE» con «Straße» registrado, o al revés | 404 `IAM_ACCOUNT_NOT_FOUND` | 200, con el username tal como se registró |
+| `authenticate` | La forma descompuesta de un username registrado con la compuesta, o al revés | 401 (contra el señuelo, D6) | Verifica la contraseña contra esa cuenta: 200 con la contraseña correcta, 401 sin ella |
+| `authenticate` | «STRASSE» con «Straße» registrado, o al revés | 401 (contra el señuelo, D6) | Verifica la contraseña contra esa cuenta |
+
+Un identificador fuera del conjunto no se puede construir y, en `identify` y
+`authenticate`, responde como una cuenta inexistente (D10), como hoy.
 
 **Tests nuevos (en rojo primero):**
 
 | Capa | Archivo | Test |
 |---|---|---|
-| Dominio | `contexts/iam/domain/src/model/account/username.rs` | `accepts_latin_letters_with_accents_digits_and_separators` («José.Peña_2-b») |
+| Dominio | `contexts/iam/domain/src/model/account/username.rs` | `accepts_latin_letters_with_accents_digits_and_separators` («José.Peña_2-b», «Straße») |
+| Dominio | ídem | `rejects_fullwidth_letters` («Ａｎａ») |
+| Dominio | ídem | `rejects_ligatures_and_superscripts` («ﬁna», «ĳsel», «ana²», «ana.ª») |
 | Dominio | ídem | `rejects_username_in_another_script` («Анна», en cirílico) |
 | Dominio | ídem | `rejects_username_that_mixes_scripts` («Аna», con la «А» cirílica) |
-| Dominio | ídem | `rejects_symbols_outside_dot_underscore_and_hyphen` («ana!», «ana+b», «ana@b», un emoji) |
+| Dominio | ídem | `rejects_symbols_outside_dot_underscore_and_hyphen` («ana!», «ana+b», «ana@b», «a×b», un emoji) |
 | Dominio | ídem | `composed_and_decomposed_e_have_the_same_key` («José» con U+00E9 y con «e» más U+0301) |
+| Dominio | ídem | `eszett_and_double_s_have_the_same_key` («Straße» y «STRASSE») |
 | Dominio | ídem | `counts_length_on_the_nfc_form` (32 «é» descompuestas se aceptan) |
-| Aplicación | `contexts/iam/application/src/commands/register_account/handler.rs` | `fails_with_conflict_when_username_differs_only_in_normalization` |
-| HTTP | `apps/server/tests/auth_api.rs` | `register_rejects_username_outside_the_latin_alphabet_with_400` (otro alfabeto, mezclado, símbolo) |
+| Aplicación | `contexts/iam/application/src/commands/register_account/handler.rs` | `fails_with_conflict_when_username_differs_only_in_normalization` (forma descompuesta) |
+| Aplicación | ídem | `fails_with_conflict_when_username_differs_only_in_case_folding` («Strasse» con «Straße» registrado) |
+| HTTP | `apps/server/tests/auth_api.rs` | `register_rejects_username_outside_the_allowed_characters_with_400` (otro alfabeto, mezclado, «Ａｎａ», símbolo) |
 | HTTP | ídem | `register_rejects_the_decomposed_form_of_a_taken_username_with_409` |
+| HTTP | ídem | `register_rejects_strasse_when_the_eszett_form_is_taken_with_409` |
 | HTTP | ídem | `identify_with_the_decomposed_form_returns_the_registered_username` |
+| HTTP | ídem | `identify_with_double_s_returns_the_eszett_username` |
 | HTTP | ídem | `authenticate_finds_the_account_with_the_decomposed_form` |
+| HTTP | ídem | `authenticate_finds_the_account_with_double_s` |
 
 Sin caso nuevo en la batería del repositorio: la clave llega calculada desde
 el dominio, y el adaptador ya la compara literalmente
@@ -251,13 +274,14 @@ el dominio, y el adaptador ya la compara literalmente
 
 | Archivo | Test | Qué pasa |
 |---|---|---|
-| `apps/server/tests/auth_api.rs` | `register_rejects_invalid_usernames` | Su lista suma un username en otro alfabeto y uno con símbolos |
-| `contexts/iam/domain/src/model/account/username.rs` | `usernames_that_differ_only_in_casing_have_the_same_key` | Sigue en verde: `key() == "ana"` ya es la forma NFC en minúsculas |
-| `contexts/iam/domain/src/model/account/username.rs` y `apps/server/tests/auth_api.rs` | `accepts_username_of_32_accented_characters`, `register_accepts_username_of_32_accented_characters` | Siguen en verde: la «é» es una letra latina |
-| `contexts/iam/application/src/testing/contracts/account_repository.rs` | `compares_the_username_key_by_unicode_lowercase_and_literally` | Sigue en verde: «Ñandú» y «ana_b» son válidos, y `_` no es comodín |
+| `apps/server/tests/auth_api.rs` | `register_rejects_invalid_usernames` | Su lista suma un username en otro alfabeto, uno de ancho completo y uno con símbolos |
+| `contexts/iam/domain/src/model/account/username.rs` | `usernames_that_differ_only_in_casing_have_the_same_key` | Sigue en verde: la NFKC_Casefold de «Ana» es «ana» |
+| `contexts/iam/domain/src/model/account/username.rs` y `apps/server/tests/auth_api.rs` | `accepts_username_of_32_accented_characters`, `register_accepts_username_of_32_accented_characters` | Siguen en verde: la «é» (U+00E9) está en el conjunto |
+| `contexts/iam/application/src/testing/contracts/account_repository.rs` | `compares_the_username_key_by_unicode_lowercase_and_literally` | Sigue en verde: «Ñandú» y «ana_b» son válidos, y `_` no es comodín. Su nombre y su comentario dicen «lowercase»: se actualizan a NFKC_Casefold |
 | `contexts/iam/infrastructure-postgres/tests/corrupt_data.rs` | `an_invalid_username_is_a_fault`, `a_username_key_that_no_longer_matches_the_username_is_a_fault` | Siguen en verde. Son el motivo de la migración |
-| `apps/server/tests/auth_api.rs`, handlers de `identify` y `authenticate` | Los de mayúsculas y espacios (`…_in_another_casing`, `…_surrounding_spaces_…`) | Siguen en verde: NFC se suma a lo que ya normaliza la clave |
+| `apps/server/tests/auth_api.rs`, handlers de `identify` y `authenticate` | Los de mayúsculas y espacios (`…_in_another_casing`, `…_surrounding_spaces_…`) | Siguen en verde: NFKC_Casefold incluye lo que hoy hace `to_lowercase` |
 | Baterías de altas concurrentes | `concurrent_inserts_of_a_key_keep_one` (usernames `race-{round}`) | Siguen en verde: el guion está admitido |
+| `contexts/iam/domain/src/model/account/username.rs` | El comentario de `Username` y de `key()` (D13 b) | Se actualiza: la clave deja de ser «minúsculas» |
 
 ### 4. Limpieza, en cualquier momento
 
@@ -312,7 +336,8 @@ D22.
   registrado en la app, no a qué comunidades pertenece. Se mitiga con límite
   de frecuencia, sin cambios de contrato en `register`, `verify` ni
   `identify` por la enumeración (sus respuestas de hoy se mantienen; el 429
-  se agrega). D29 y D33 cambian `verify` y `register` por otros motivos. El
+  se agrega). D29 y D33 cambian `verify`, `register`, `identify` y `authenticate` por
+  otros motivos. El
   señuelo de `authenticate` (D6) se mantiene. **Disparadores de
   reevaluación:** que estar registrado pase a ser un dato sensible, o que se
   detecte abuso de `identify`. Trabajo 4.
@@ -346,16 +371,21 @@ D22.
   Trabajos 2 (reenvío) y 4.
 - **D32. Un fallo de SMTP en el alta no cambia la respuesta de `register`.**
   El `Fault` se reporta, y el usuario pide un reenvío. Trabajo 2.
-- **D33. Los usernames solo admiten alfabeto latino.** Letras (incluidas
-  las que llevan tildes y eñes), dígitos y `.`, `_` y `-`. La clave de
-  unicidad es la forma NFC en minúsculas. Sin skeleton de UTS #39: con un
-  solo alfabeto no hay confusables entre alfabetos, y el skeleton produce
-  falsos choques como «rn» contra «m». Los nombres en otros alfabetos irían
-  en un nombre para mostrar aparte, sin uso como identidad. Es un cambio de
-  contrato deliberado en `register`. Reemplaza lo aceptado sobre los
+- **D33. Usernames con un conjunto explícito de caracteres latinos.** El
+  conjunto se define por rangos de Unicode, sin usar la propiedad de
+  alfabeto latino: letras latinas básicas, letras con tildes y eñes
+  (Latin-1 Supplement, U+00C0–U+00FF sin `×` ni `÷`), dígitos y `.`, `_` y
+  `-`. Quedan fuera las formas de ancho completo, las ligaduras y los
+  superíndices. La clave de unicidad es la NFKC_Casefold, como defensa en
+  profundidad. Sin skeleton de UTS #39: con un solo alfabeto no hay
+  confusables entre alfabetos, y el skeleton produce falsos choques como «rn»
+  contra «m». Los nombres en otros alfabetos irían en un nombre para mostrar
+  aparte, sin uso como identidad. Es un cambio de contrato deliberado en
+  `register`, `identify` y `authenticate`. Reemplaza lo aceptado sobre los
   homoglifos en la adopción (R31). Trabajo 6, tamaño S, antes del
-  despliegue. *(Rehecha el 2026-12-22: la primera versión, en #95, rechazaba
-  los alfabetos mezclados y agregaba el skeleton a la clave.)*
+  despliegue. *(Rehecha dos veces el 2026-12-22: en #95 rechazaba los
+  alfabetos mezclados y agregaba el skeleton a la clave; en la primera
+  versión de #96, admitía `Script=Latin` y la clave era NFC en minúsculas.)*
 
 ## Decisiones diferidas
 
