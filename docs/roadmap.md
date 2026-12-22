@@ -5,7 +5,7 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-22, con las decisiones D23 a D33 (después de #93).
+Última revisión: 2026-12-22, con las decisiones D23 a D33 (#94, #95) y D33 rehecha.
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -83,7 +83,7 @@ y L (>500).
 | 3 | Código con HMAC, vencimiento e intentos | D24, D25, D29 | #12 | M | **Modifica** `/auth/verify` (D29, deliberado) |
 | 4 | Límite de frecuencia | D27, D30, D31 | #11 | M | **Agrega** el 429 a cuatro endpoints existentes |
 | 5 | Publicación de la imagen en GHCR | D28 | — | S | No cambia |
-| 6 | Usernames confusables | D33 | — | S | **Modifica** `register` (D33, deliberado) y, por la búsqueda por clave, `identify` y `authenticate` (ver abajo) |
+| 6 | Usernames con caracteres latinos explícitos y clave plegada solo con std | D33 | — | S | **Modifica** `register`, `identify` y `authenticate` (D33, deliberado; ver abajo) |
 
 #### 1. Concurrencia optimista en `save` (D26). Tamaño M
 
@@ -135,7 +135,7 @@ Conviene partirlo en dos PRs de tamaño M:
   de entorno, distinta de `JWT_SECRET` y obligatoria. Vence a los 30 minutos
   (pide un reloj inyectado para probarlo).
 - Un contador de intentos fallidos en `Account`. El quinto intento fallido
-  invalida el código, y hay que pedir otro (trabajo 2). Guardar el contador
+  agota el código, y hay que pedir otro (trabajo 2). Guardar el contador
   es lo que pide la concurrencia optimista del trabajo 1.
 - Migración: las columnas del código pasan a guardar el HMAC, el vencimiento
   y el contador. Los códigos pendientes que ya estén guardados en claro se
@@ -144,10 +144,17 @@ Conviene partirlo en dos PRs de tamaño M:
   vencido o agotado responde 400 `IAM_VERIFICATION_CODE_EXPIRED`, el mismo
   `code` para los dos casos. El código incorrecto sigue respondiendo 400
   `IAM_ACCOUNT_INVALID_VERIFICATION`, y la cuenta ya verificada, 409
-  `IAM_ACCOUNT_ALREADY_VERIFIED` (D21), con cualquier código. Los tests rojos
-  tienen que fijar qué responde el quinto intento fallido (el que agota el
-  código) y que un código correcto pero vencido responde
-  `IAM_VERIFICATION_CODE_EXPIRED`.
+  `IAM_ACCOUNT_ALREADY_VERIFIED` (D21), con cualquier código.
+- **Tests rojos que lo fijan** (en el handler de `verify_account` y en
+  `apps/server/tests/auth_api.rs`):
+  - Los intentos fallidos 1 a 4 responden 400
+    `IAM_ACCOUNT_INVALID_VERIFICATION`.
+  - **El quinto intento fallido, el que agota el código, responde
+    directamente 400 `IAM_VERIFICATION_CODE_EXPIRED`** (D29), no
+    `IAM_ACCOUNT_INVALID_VERIFICATION`.
+  - Después del quinto, incluso el código correcto responde
+    `IAM_VERIFICATION_CODE_EXPIRED`.
+  - Un código correcto pero vencido responde `IAM_VERIFICATION_CODE_EXPIRED`.
 
 #### 4. Límite de frecuencia (D27). Tamaño M
 
@@ -174,65 +181,135 @@ Conviene partirlo en dos PRs de tamaño M:
 - No cubre el destino del despliegue, que sigue abierto.
 - **Contrato HTTP: no cambia.**
 
-#### 6. Usernames confusables (D33). Tamaño S
+#### 6. Usernames con caracteres latinos explícitos y clave plegada solo con std (D33). Tamaño S
 
-- `Username::new` rechaza los usernames que mezclan alfabetos (UTS #39, sin
-  contar los caracteres comunes como dígitos o `_`). Un username con tildes o
-  eñes sigue siendo de un solo alfabeto, así que el punto 1 de «se hace»
-  (contar caracteres, no bytes) no cambia.
-- `Username::key()` incorpora el skeleton de UTS #39, así que dos usernames
-  confusables tienen la misma clave y el índice único de `username_key` los
-  trata como el mismo. Pide una dependencia fuera de std (por ejemplo
-  `unicode-security`), que se elige en el PR.
+- **Conjunto permitido explícito, por rangos de Unicode.** No se usa la
+  propiedad de alfabeto latino (`Script=Latin`), que incluye las formas de
+  ancho completo, las ligaduras y otras letras que no se quieren.
+
+  | Qué | Rango |
+  |---|---|
+  | Letras latinas básicas | U+0041–U+005A (`A`–`Z`), U+0061–U+007A (`a`–`z`) |
+  | Letras con tildes y eñes | U+00C0–U+00FF (Latin-1 Supplement), sin U+00D7 (`×`) ni U+00F7 (`÷`) |
+  | Dígitos | U+0030–U+0039 (`0`–`9`) |
+  | Separadores | U+002E (`.`), U+005F (`_`), U+002D (`-`) |
+
+  Quedan fuera, entre otras, las formas de ancho completo («Ａｎａ»,
+  U+FF21–U+FF5A), las ligaduras («ﬁ», U+FB01; «ĳ», U+0133), los superíndices
+  («²», «ª», «º», que están en Latin-1 pero fuera de U+00C0–U+00FF), los
+  dígitos de otros sistemas, cualquier otro alfabeto, los símbolos y los
+  emojis.
+- **Sin dependencias.** La clave se calcula en el dominio, y
+  `hex_2_core_depends_only_on_std_and_the_kernel` (`tools/architecture`) solo
+  admite std y el kernel. Con el conjunto explícito alcanza con std.
+  `Username::new` y `key()` siguen estos pasos, después del `trim` de hoy:
+  1. **Componer** las formas descompuestas de Latin-1 con una tabla: una
+     letra base seguida de un acento grave (U+0300), agudo (U+0301),
+     circunflejo (U+0302), tilde (U+0303), diéresis (U+0308), anillo
+     (U+030A) o cedilla (U+0327) se reemplaza por la letra compuesta del
+     rango U+00C0–U+00FF, si existe («e» más U+0301 → «é»). Un acento que no
+     compone (otra letra base, otro acento, o un segundo acento) queda suelto.
+  2. **Validar** la forma compuesta contra el conjunto. Un acento suelto, o
+     cualquier carácter fuera de los rangos, la rechaza. El largo (3..=32,
+     punto 1 de «se hace») se cuenta sobre la forma compuesta, así que la «é»
+     descompuesta vale un carácter.
+  3. **Plegar las mayúsculas:** `to_lowercase` y después «ß» → «ss».
+- **Equivale a NFKC_Casefold dentro del conjunto permitido.** En
+  U+00C0–U+00FF no hay formas de compatibilidad, así que NFKC solo compone,
+  y la única letra que el plegado de Unicode trata distinto de
+  `to_lowercase` es «ß». Fuera del conjunto no hace falta equivaler, porque
+  la validación rechaza antes de calcular la clave (por ejemplo «Ÿ»,
+  U+0178, la mayúscula de «ÿ», o «ẞ», U+1E9E).
+- `value()` conserva la forma escrita (D13). La clave se vuelve a calcular
+  desde ella al restaurar la fila.
+- **Sin skeleton de UTS #39.** Con un solo alfabeto no hay confusables entre
+  alfabetos, y el skeleton produce falsos choques como «rn» contra «m».
+- **Los nombres en otros alfabetos** irían en un nombre para mostrar aparte,
+  sin uso como identidad: ni unicidad, ni búsqueda, ni login. No es parte de
+  este trabajo.
 - Reemplaza lo aceptado en la adopción sobre los homoglifos (R31), que se
   reevaluaba con D20.
-- **Migración de las claves guardadas.** La clave se calcula en el dominio,
-  nunca en la base, así que una migración SQL no puede recalcularla. Las
-  filas con la clave vieja pasan a ser `Fault` (lo fija
-  `a_username_key_that_no_longer_matches_the_username_is_a_fault`, en
-  `contexts/iam/infrastructure-postgres/tests/corrupt_data.rs`). Sin
+- **Migración de los datos guardados.** La clave se calcula en el dominio,
+  nunca en la base, así que una migración SQL no puede recalcularla. Una
+  fila con un username fuera del conjunto, o con una clave que no es la que
+  calculan los pasos de arriba, pasa a ser `Fault`. Lo fijan `an_invalid_username_is_a_fault`
+  y `a_username_key_that_no_longer_matches_the_username_is_a_fault`
+  (`contexts/iam/infrastructure-postgres/tests/corrupt_data.rs`). Sin
   usuarios reales alcanza con vaciar las bases de desarrollo, pero el PR
   tiene que decirlo.
-- **Contrato HTTP: modifica `register`, a propósito.**
-  - Un username que mezcla alfabetos responde 400 `IAM_INVALID_USERNAME`
-    (el `code` de hoy para un username inválido), donde hoy responde 201.
-  - Un username confusable con uno registrado responde 409
-    `IAM_ACCOUNT_USERNAME_ALREADY_EXISTS`, donde hoy responde 201.
-- **Señalado: también cambian `identify` y `authenticate`.** Los dos buscan
-  por `key()` (D10, D13). Con el skeleton en la clave, un username de un solo
-  alfabeto confusable con uno registrado (por ejemplo «раураl», todo en
-  cirílico, frente a «paypal») encuentra esa cuenta: `identify` responde 200
-  con el username registrado, donde hoy responde 404, y `authenticate`
-  verifica la contraseña contra esa cuenta. Un username mezclado no se puede
-  construir y responde como una cuenta inexistente (D10), como hoy. Además,
-  el skeleton junta secuencias como «rn» y «m», así que usernames distintos
-  y legítimos pueden chocar con 409.
+- **Latin Extended-A (U+0100–U+017F) queda fuera**, así que se rechazan
+  letras como «č», «ł» u «ő». **Disparador de reevaluación:** usuarios de
+  idiomas que necesiten «č», «ł», «ő» u otras letras de ese bloque.
+  Agregarlas pide listarlas una a una (sin las ligaduras ni las formas
+  especiales del bloque: «ĳ», «ŀ», «ŉ», «ſ»), sumar sus acentos a la tabla
+  de composición (carón, ogonek, doble agudo, macrón, breve) y revisar que la
+  equivalencia con NFKC_Casefold se siga cumpliendo.
+
+**Cambios de contrato HTTP (deliberados):**
+
+| Endpoint | Caso | Hoy | Con D33 |
+|---|---|---|---|
+| `register` | Username con caracteres fuera del conjunto: otro alfabeto, mezclado, ancho completo, ligaduras, superíndices, símbolos fuera de `.`, `_` y `-` | 201 | 400 `IAM_INVALID_USERNAME` (el `code` de hoy para un username inválido) |
+| `register` | La forma descompuesta de un username registrado con la compuesta, o al revés | 201 | 409 `IAM_ACCOUNT_USERNAME_ALREADY_EXISTS` |
+| `register` | «STRASSE» o «Strasse» con «Straße» registrado, o al revés | 201 | 409 `IAM_ACCOUNT_USERNAME_ALREADY_EXISTS` |
+| `identify` | La forma descompuesta de un username registrado con la compuesta, o al revés | 404 `IAM_ACCOUNT_NOT_FOUND` | 200, con el username tal como se registró |
+| `identify` | «STRASSE» con «Straße» registrado, o al revés | 404 `IAM_ACCOUNT_NOT_FOUND` | 200, con el username tal como se registró |
+| `authenticate` | La forma descompuesta de un username registrado con la compuesta, o al revés | 401 (contra el señuelo, D6) | Verifica la contraseña contra esa cuenta: 200 con la contraseña correcta, 401 sin ella |
+| `authenticate` | «STRASSE» con «Straße» registrado, o al revés | 401 (contra el señuelo, D6) | Verifica la contraseña contra esa cuenta |
+
+Un identificador fuera del conjunto no se puede construir y, en `identify` y
+`authenticate`, responde como una cuenta inexistente (D10), como hoy.
 
 **Tests nuevos (en rojo primero):**
 
 | Capa | Archivo | Test |
 |---|---|---|
-| Dominio | `contexts/iam/domain/src/model/account/username.rs` | `rejects_username_that_mixes_scripts` («Аna», con la «А» cirílica) |
-| Dominio | ídem | `accepts_username_in_a_single_non_latin_script` (todo en cirílico) |
-| Dominio | ídem | `accepts_common_characters_with_any_script` (dígitos y `_` con cirílico) |
-| Dominio | ídem | `confusable_usernames_have_the_same_key` («paypal» y «раураl») |
-| Aplicación | `contexts/iam/application/src/commands/register_account/handler.rs` | `fails_with_conflict_when_username_is_confusable_with_a_taken_one` |
-| Batería | `contexts/iam/application/src/testing/contracts/account_repository.rs` | `insert_with_a_confusable_username_is_username_taken` (doble, memoria y Postgres) |
-| HTTP | `apps/server/tests/auth_api.rs` | `register_rejects_username_that_mixes_scripts_with_400` |
-| HTTP | ídem | `register_rejects_confusable_username_with_409` |
-| HTTP | ídem | `identify_with_a_confusable_username_returns_the_registered_username` |
-| HTTP | ídem | `authenticate_finds_the_account_with_a_confusable_username` |
+| Dominio | `contexts/iam/domain/src/model/account/username.rs` | `accepts_latin_letters_with_accents_digits_and_separators` («José.Peña_2-b», «Straße») |
+| Dominio | ídem | `rejects_fullwidth_letters` («Ａｎａ») |
+| Dominio | ídem | `rejects_ligatures_and_superscripts` («ﬁna», «ĳsel», «ana²», «ana.ª») |
+| Dominio | ídem | `rejects_username_in_another_script` («Анна», en cirílico) |
+| Dominio | ídem | `rejects_username_that_mixes_scripts` («Аna», con la «А» cirílica) |
+| Dominio | ídem | `rejects_symbols_outside_dot_underscore_and_hyphen` («ana!», «ana+b», «ana@b», «a×b», un emoji) |
+| Dominio | ídem | `composed_and_decomposed_e_have_the_same_key` («José» con U+00E9 y con «e» más U+0301) |
+| Dominio | ídem | `eszett_and_double_s_have_the_same_key` («Straße» y «STRASSE») |
+| Dominio | ídem | `counts_length_on_the_composed_form` (32 «é» descompuestas se aceptan) |
+| Dominio | ídem | `rejects_a_combining_accent_that_does_not_compose` («x» más U+0301, «e» más U+0304, «é» más U+0300) |
+| Dominio | ídem | **`every_allowed_character_has_the_expected_key`** (exhaustivo, ver abajo) |
+| Aplicación | `contexts/iam/application/src/commands/register_account/handler.rs` | `fails_with_conflict_when_username_differs_only_in_normalization` (forma descompuesta) |
+| Aplicación | ídem | `fails_with_conflict_when_username_differs_only_in_case_folding` («Strasse» con «Straße» registrado) |
+| HTTP | `apps/server/tests/auth_api.rs` | `register_rejects_username_outside_the_allowed_characters_with_400` (otro alfabeto, mezclado, «Ａｎａ», símbolo) |
+| HTTP | ídem | `register_rejects_the_decomposed_form_of_a_taken_username_with_409` |
+| HTTP | ídem | `register_rejects_strasse_when_the_eszett_form_is_taken_with_409` |
+| HTTP | ídem | `identify_with_the_decomposed_form_returns_the_registered_username` |
+| HTTP | ídem | `identify_with_double_s_returns_the_eszett_username` |
+| HTTP | ídem | `authenticate_finds_the_account_with_the_decomposed_form` |
+| HTTP | ídem | `authenticate_finds_the_account_with_double_s` |
+
+**El test exhaustivo** recorre cada carácter del conjunto permitido (las 26
+letras básicas en mayúscula y minúscula, las 62 letras de U+00C0–U+00FF, los
+10 dígitos y los 3 separadores). Para cada uno arma un username válido, en
+mayúscula y en minúscula cuando tiene las dos dentro del rango («ß» y «ÿ» no
+tienen mayúscula en él), y en forma compuesta y descompuesta cuando la tiene,
+y afirma la clave esperada. La clave esperada sale de una tabla literal en el
+test (por ejemplo «À», «à» y «a» más U+0300 → «à»; «ß» → «ss»), no de la
+función que se prueba.
+
+Sin caso nuevo en la batería del repositorio: la clave llega calculada desde
+el dominio, y el adaptador ya la compara literalmente
+(`compares_the_username_key_by_unicode_lowercase_and_literally`).
 
 **Tests existentes que se tocan o tienen que seguir en verde:**
 
 | Archivo | Test | Qué pasa |
 |---|---|---|
-| `contexts/iam/domain/src/model/account/username.rs` | `usernames_that_differ_only_in_casing_have_the_same_key` | Afirma `key() == "ana"`. Cambia si cambia la forma de la clave |
-| `apps/server/tests/auth_api.rs` | `register_rejects_invalid_usernames` | Su lista suma un username mezclado |
-| `contexts/iam/domain/src/model/account/username.rs` y `apps/server/tests/auth_api.rs` | `accepts_username_of_32_accented_characters`, `register_accepts_username_of_32_accented_characters` | Siguen en verde: las tildes no mezclan alfabetos |
-| `contexts/iam/application/src/testing/contracts/account_repository.rs` | `compares_the_username_key_by_unicode_lowercase_and_literally` | Sigue en verde: «Ñandú» y «ÑANDÚ» comparten clave, y `_` no es comodín |
-| `contexts/iam/infrastructure-postgres/tests/corrupt_data.rs` | `a_username_key_that_no_longer_matches_the_username_is_a_fault` | Sigue en verde. Es el motivo de la migración de claves |
-| `apps/server/tests/auth_api.rs`, handlers de `identify` y `authenticate` | Los de mayúsculas y espacios (`…_in_another_casing`, `…_surrounding_spaces_…`) | Siguen en verde: el skeleton se suma a lo que ya normaliza la clave |
+| `apps/server/tests/auth_api.rs` | `register_rejects_invalid_usernames` | Su lista suma un username en otro alfabeto, uno de ancho completo y uno con símbolos |
+| `contexts/iam/domain/src/model/account/username.rs` | `usernames_that_differ_only_in_casing_have_the_same_key` | Sigue en verde: la clave de «Ana» es «ana» |
+| `contexts/iam/domain/src/model/account/username.rs` y `apps/server/tests/auth_api.rs` | `accepts_username_of_32_accented_characters`, `register_accepts_username_of_32_accented_characters` | Siguen en verde: la «é» (U+00E9) está en el conjunto |
+| `contexts/iam/application/src/testing/contracts/account_repository.rs` | `compares_the_username_key_by_unicode_lowercase_and_literally` | Sigue en verde: «Ñandú» y «ana_b» son válidos, y `_` no es comodín. Su comentario suma la composición y «ß» → «ss» |
+| `contexts/iam/infrastructure-postgres/tests/corrupt_data.rs` | `an_invalid_username_is_a_fault`, `a_username_key_that_no_longer_matches_the_username_is_a_fault` | Siguen en verde. Son el motivo de la migración |
+| `apps/server/tests/auth_api.rs`, handlers de `identify` y `authenticate` | Los de mayúsculas y espacios (`…_in_another_casing`, `…_surrounding_spaces_…`) | Siguen en verde: el plegado sigue usando `to_lowercase` |
+| Baterías de altas concurrentes | `concurrent_inserts_of_a_key_keep_one` (usernames `race-{round}`) | Siguen en verde: el guion está admitido |
+| `contexts/iam/domain/src/model/account/username.rs` | El comentario de `Username` y de `key()` (D13 b) | Se actualiza: la clave compone y pliega «ß», además de pasar a minúsculas |
 
 ### 4. Limpieza, en cualquier momento
 
@@ -287,7 +364,8 @@ D22.
   registrado en la app, no a qué comunidades pertenece. Se mitiga con límite
   de frecuencia, sin cambios de contrato en `register`, `verify` ni
   `identify` por la enumeración (sus respuestas de hoy se mantienen; el 429
-  se agrega). D29 y D33 cambian `verify` y `register` por otros motivos. El
+  se agrega). D29 y D33 cambian `verify`, `register`, `identify` y `authenticate` por
+  otros motivos. El
   señuelo de `authenticate` (D6) se mantiene. **Disparadores de
   reevaluación:** que estar registrado pase a ser un dato sensible, o que se
   detecte abuso de `identify`. Trabajo 4.
@@ -295,8 +373,10 @@ D22.
   `GITHUB_TOKEN` del workflow. Cierra la mitad «registro» de la decisión
   sobre imágenes y despliegue; el destino queda diferido. Trabajo 5.
 - **D29. Código vencido o agotado: 400 `IAM_VERIFICATION_CODE_EXPIRED`.**
-  `/auth/verify` responde el mismo `code` para los dos casos. Es un cambio de
-  contrato deliberado en `/auth/verify`, dentro del trabajo 3.
+  `/auth/verify` responde el mismo `code` para los dos casos. El quinto
+  intento fallido, el que agota el código, responde directamente
+  `IAM_VERIFICATION_CODE_EXPIRED`, y lo fija el test rojo del trabajo 3. Es
+  un cambio de contrato deliberado en `/auth/verify`, dentro del trabajo 3.
 - **D30. `verify` también lleva límite por IP.** Se suma al trabajo 4.
 - **D31. Contadores de los límites en memoria por instancia.** Detrás de una
   interfaz que permite moverlos a un almacén compartido. **Disparador:** más
@@ -319,11 +399,28 @@ D22.
   Trabajos 2 (reenvío) y 4.
 - **D32. Un fallo de SMTP en el alta no cambia la respuesta de `register`.**
   El `Fault` se reporta, y el usuario pide un reenvío. Trabajo 2.
-- **D33. Usernames confusables.** Los usernames que mezclan alfabetos se
-  rechazan, y la clave de unicidad incorpora el skeleton de UTS #39. Es un
-  cambio de contrato deliberado en `register`. Reemplaza lo aceptado sobre
-  los homoglifos en la adopción (R31). Trabajo 6, tamaño S, antes del
-  despliegue.
+- **D33. Usernames con un conjunto explícito de caracteres latinos.** El
+  conjunto se define por rangos de Unicode, sin usar la propiedad de
+  alfabeto latino: letras latinas básicas, letras con tildes y eñes
+  (Latin-1 Supplement, U+00C0–U+00FF sin `×` ni `÷`), dígitos y `.`, `_` y
+  `-`. Quedan fuera las formas de ancho completo, las ligaduras, los
+  superíndices y Latin Extended-A (disparador: usuarios de idiomas que
+  necesiten «č», «ł», «ő» u otras letras de ese bloque). La clave se calcula
+  solo con std, porque el dominio solo admite std y el kernel
+  (`hex_2_core`): se componen las formas descompuestas de Latin-1 con una
+  tabla, se valida contra el conjunto y se pliega con `to_lowercase` más
+  «ß» → «ss». Equivale a NFKC_Casefold dentro del conjunto, y fuera de él la
+  validación rechaza antes. Lo fija un test exhaustivo sobre cada carácter
+  permitido. Sin skeleton de UTS #39: con un solo alfabeto no hay
+  confusables entre alfabetos, y el skeleton produce falsos choques como «rn»
+  contra «m». Los nombres en otros alfabetos irían en un nombre para mostrar
+  aparte, sin uso como identidad. Es un cambio de contrato deliberado en
+  `register`, `identify` y `authenticate`. Reemplaza lo aceptado sobre los
+  homoglifos en la adopción (R31). Trabajo 6, tamaño S, antes del
+  despliegue. *(Rehecha tres veces el 2026-12-22: en #95 rechazaba los
+  alfabetos mezclados y agregaba el skeleton a la clave; en #96 admitía
+  primero `Script=Latin` con clave NFC en minúsculas, y después la clave era
+  NFKC_Casefold con una dependencia.)*
 
 ## Decisiones diferidas
 
@@ -335,4 +432,5 @@ que la reabre.
 | Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y cómo se obtiene la IP detrás de un proxy (trabajo 4) | Este roadmap | Con el trabajo 5, al publicar la imagen |
 | El contador de miembros: en el agregado, consultado o garantizado por la base | ADR 0002, T2 | Cuando exista `Membership` |
 | Dónde vive el contrato de los eventos entre contextos | ADR 0002, PER-2 | Con el primer flujo entre contextos |
+| Admitir Latin Extended-A en el username («č», «ł», «ő») | D33 | Con su disparador: usuarios de idiomas que necesiten letras de ese bloque |
 | Retomar el caso de estudio políglota | ADR 0002, DR8 | Con su disparador: el proyecto vuelve a pedir un contexto en otra familia de base |

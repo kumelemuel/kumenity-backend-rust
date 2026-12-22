@@ -6,6 +6,10 @@ Backend Rust con arquitectura hexagonal, adoptada con el harness craft-backend (
 
 `docs/roadmap.md` tiene el estado del proyecto: lo hecho con su PR, lo pendiente en orden y las decisiones abiertas. **Cada PR de funcionalidad o de infraestructura actualiza `docs/roadmap.md` en el mismo PR**: mueve lo que cierra a «Hecho», con su número de PR, y ajusta lo pendiente y las decisiones abiertas.
 
+## Push a una rama con PR
+
+Antes de hacer push a una rama que ya tiene PR, `gh pr view <n> --json state`. Si el PR ya está mergeado, no se hace push a esa rama: se abre una rama nueva desde `origin/main` actualizado y un PR nuevo.
+
 ## Reglas vigentes de `tools/architecture`
 
 - **La línea base tiene que quedar vacía.** `tools/architecture/baseline.txt` no tiene entradas, y ningún PR de código agrega una: una violación nueva se corrige en el mismo PR que la introduce.
