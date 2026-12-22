@@ -48,6 +48,7 @@ struct CommunityRow {
     slug: String,
     name: String,
     is_public: bool,
+    version: i64,
 }
 
 impl FromRow<'_, PgRow> for CommunityRow {
@@ -58,6 +59,7 @@ impl FromRow<'_, PgRow> for CommunityRow {
             slug: row.try_get("slug")?,
             name: row.try_get("name")?,
             is_public: row.try_get("is_public")?,
+            version: row.try_get("version")?,
         })
     }
 }
@@ -74,14 +76,22 @@ impl CommunityRow {
             .map_err(|_| Fault::new("dato corrupto: slug persistido inválido"))?;
         let name = CommunityName::new(self.name)
             .map_err(|_| Fault::new("dato corrupto: nombre persistido inválido"))?;
+        let version = u64::try_from(self.version)
+            .map_err(|_| Fault::new("dato corrupto: versión persistida negativa"))?;
         Ok(Community::restore(
             CommunityId::new(self.id),
             owner_id,
             slug,
             name,
             self.is_public,
+            version,
         ))
     }
+}
+
+/// La versión en su columna `BIGINT`.
+fn stored_version(version: u64) -> i64 {
+    i64::try_from(version).expect("invariante: una versión cabe en BIGINT")
 }
 
 impl CommunityRepository for PostgresCommunityAdapter {
@@ -91,7 +101,8 @@ impl CommunityRepository for PostgresCommunityAdapter {
     ) -> BoxFuture<'a, Result<Option<Community>, Fault>> {
         Box::pin(async move {
             let row: Option<CommunityRow> = sqlx::query_as(
-                "SELECT id, owner_id, slug, name, is_public FROM communities WHERE slug = $1",
+                "SELECT id, owner_id, slug, name, is_public, version FROM communities \
+                 WHERE slug = $1",
             )
             .bind(slug)
             .fetch_optional(&self.pool)
@@ -107,14 +118,15 @@ impl CommunityRepository for PostgresCommunityAdapter {
     ) -> BoxFuture<'a, Result<CommunityInsertion, Fault>> {
         Box::pin(async move {
             let outcome = sqlx::query(
-                "INSERT INTO communities (id, owner_id, slug, name, is_public) \
-                 VALUES ($1, $2, $3, $4, $5)",
+                "INSERT INTO communities (id, owner_id, slug, name, is_public, version) \
+                 VALUES ($1, $2, $3, $4, $5, $6)",
             )
             .bind(community.id().as_str())
             .bind(community.owner_id().as_str())
             .bind(community.slug().as_str())
             .bind(community.name().as_str())
             .bind(community.is_public())
+            .bind(stored_version(community.version()))
             .execute(&self.pool)
             .await;
             match outcome {

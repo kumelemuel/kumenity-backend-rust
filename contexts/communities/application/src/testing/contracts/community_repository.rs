@@ -74,6 +74,15 @@ async fn find(adapter: &impl CommunityRepository, value: &str) -> Option<Snapsho
         .map(snapshot)
 }
 
+/// La versión con la que se carga la comunidad del slug, si existe.
+async fn version_of(adapter: &impl CommunityRepository, value: &str) -> Option<u64> {
+    adapter
+        .find_by_slug(value)
+        .await
+        .expect("contrato: find_by_slug no falla con el adaptador sano")
+        .map(|community| community.version())
+}
+
 /// Lo que se da de alta se encuentra por su slug, igual a como se guardó.
 pub async fn finds_an_inserted_community_by_slug<R: CommunityRepository, F: Future<Output = R>>(
     new_adapter: impl Fn() -> F,
@@ -83,6 +92,19 @@ pub async fn finds_an_inserted_community_by_slug<R: CommunityRepository, F: Futu
     insert(&adapter, &first).await;
 
     assert_eq!(find(&adapter, "rust-chile").await, Some(snapshot(&first)));
+}
+
+/// Un alta nace con la versión 0, y se encuentra con esa versión (D26).
+pub async fn finds_an_inserted_community_at_version_zero<
+    R: CommunityRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    insert(&adapter, &community("c-1", "rust-chile")).await;
+
+    assert_eq!(version_of(&adapter, "rust-chile").await, Some(0));
 }
 
 /// "No existe" no es un error: `find_by_slug` devuelve `None` (ERR-1).
@@ -324,6 +346,14 @@ macro_rules! community_repository_contract {
             $(#[$attribute])*
             fn finds_an_inserted_community_by_slug() {
                 ($run)(contract::finds_an_inserted_community_by_slug(|| async { $new_adapter }));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn finds_an_inserted_community_at_version_zero() {
+                ($run)(contract::finds_an_inserted_community_at_version_zero(
+                    || async { $new_adapter },
+                ));
             }
 
             #[test]

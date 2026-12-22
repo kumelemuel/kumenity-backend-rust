@@ -32,6 +32,7 @@ fn community(id: &str, slug: &str, name: &str) -> Community {
         CommunitySlug::new(slug.to_string()).expect("invariante: slug de prueba válido"),
         CommunityName::new(name.to_string()).expect("invariante: nombre de prueba válido"),
         true,
+        0,
     )
 }
 
