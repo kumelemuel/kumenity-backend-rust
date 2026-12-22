@@ -5,7 +5,7 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-22, con el trabajo 1 (concurrencia optimista, #97) hecho.
+Última revisión: 2026-12-22, con el trabajo 2a (entrega del código por SMTP, #98) hecho.
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -30,9 +30,11 @@ después de la adopción van en «Decisiones cerradas», en este documento.
 | «Se hace» #1, #9 | Contar caracteres en vez de bytes (HEX-7.16 a HEX-7.18). `Problem` guarda el `StatusCode` (ERR-1.9). | #83, #85 |
 | Limpieza | Se borró `contexts/iam/Cargo.lock`, que seguía versionado. | #93 |
 | Concurrencia optimista en `save` (D26, trabajo 1 de «Antes del primer despliegue») | `Account` y `Community` llevan la versión con la que se cargaron (alta en 0; `restore` recibe la guardada). `save` responde `AccountSave` y `CommunitySave::{Saved, Stale}`: actualiza solo si la versión sigue siendo la guardada y la sube en 1. Un id desconocido es `Fault` (`save` solo actualiza). En memoria y en los Fake, comparar y escribir bajo el mismo `Mutex`; en Postgres, un solo `UPDATE … WHERE id AND version` y, sin filas afectadas, una lectura que distingue el id desconocido y la clave cambiada (`Fault`) de otra versión (`Stale`). Migración con la columna `version` (`BIGINT`, 0 por defecto, `CHECK >= 0`) en `accounts` y `communities`. Las baterías de los dos contextos suman cuatro casos, entre ellos `concurrent_saves_of_a_version_keep_one` (8 hilos reales por ronda). `verify_account` recarga la cuenta y reaplica el caso de uso ante `Stale`, hasta 3 intentos; después, `Fault` (el 500 que ya existía: el contrato HTTP no cambia). Los Fake ganan `stale_saves(n)` y, en iam, `overtaken_on_save_by(cuenta)`. | #97 |
+| Entrega del código de verificación (D23, trabajo 2a; parte de «se hace» #13) | Puerto `VerificationCodeDeliveryGateway` en iam (`Gateway` porque `hex_5_outbound_ports_are_named_by_role` no admite `VerificationCodeDelivery` a secas), con `SpyVerificationCodeDeliveryAdapter` y su batería. Crate `iam-infrastructure-smtp` con `lettre` 0.11 (tokio y rustls): `SmtpVerificationCodeDeliveryAdapter`, y de un error de SMTP queda solo la clase y el código de respuesta, nunca el texto (ni el código de verificación ni la contraseña SMTP, fijado por `tests/fault_detail.rs`). `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` y `SMTP_TLS` (`none`, `starttls`, `tls`) son obligatorias; `SMTP_USERNAME` y `SMTP_PASSWORD`, juntas o ninguna. `register` entrega el código después de un `insert` `Inserted`; si la entrega falla, responde igual y el `Fault` se reporta con el `FaultReporter` (D32, desviación aceptada de ERR-4: ver «Aceptado» en `docs/harness-adoption.md`). Mailpit en compose (`axllent/mailpit:v1.35.1`, interfaz en `MAILPIT_UI_PORT`) y como servicio de `rust-containers`, que corre las pruebas del adaptador contra Mailpit real (`TEST_SMTP_URL`, `TEST_MAILPIT_API_URL`). `LOG_VERIFICATION_CODES` sigue: se retira en 2b. | #98 |
 
 CI hoy: los jobs `rust` (fmt, clippy y tests), `rust-containers` (baterías
-contra Postgres) y `docker` (imagen y `HEALTHCHECK`).
+contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
+(imagen y `HEALTHCHECK`).
 
 ## Pendiente, en orden
 
@@ -72,8 +74,8 @@ contra Postgres) y `docker` (imagen y `HEALTHCHECK`).
 
 ### 3. Antes del primer despliegue con usuarios (D20)
 
-Seis trabajos. El 1 ya está hecho (#97, en «Hecho»). Del 2 al 5, en este
-orden; el 6 no depende de los otros y va en cualquier momento antes del
+Seis trabajos. El 1 ya está hecho (#97), y del 2, la parte 2a (#98), los dos
+en «Hecho». Del 2b al 5, en este orden; el 6 no depende de los otros y va en cualquier momento antes del
 despliegue. Cada uno va en su propio PR (o en
 varios, si pasa de M). Tamaños como en la adopción: XS (<50 líneas), S (<200), M (<500)
 y L (>500).
@@ -81,7 +83,7 @@ y L (>500).
 | Orden | Trabajo | Decisiones | «Se hace» | Tamaño | Contrato HTTP |
 |---|---|---|---|---|---|
 | 1 | ~~Concurrencia optimista en `save`~~ **Hecho (#97)** | D26 | parte de #12 | M | No cambia |
-| 2 | Entrega del código y reenvío | D23 | #13 | L (dos PRs de M) | **Agrega** el endpoint de reenvío |
+| 2 | Entrega del código y reenvío (**2a hecho, #98**; falta 2b) | D23 | #13 | L (dos PRs de M) | **Agrega** el endpoint de reenvío (2b) |
 | 3 | Código con HMAC, vencimiento e intentos | D24, D25, D29 | #12 | M | **Modifica** `/auth/verify` (D29, deliberado) |
 | 4 | Límite de frecuencia | D27, D30, D31 | #11 | M | **Agrega** el 429 a cuatro endpoints existentes |
 | 5 | Publicación de la imagen en GHCR | D28 | — | S | No cambia |
@@ -98,11 +100,9 @@ con `save`: un caso de uso nuevo que lo haga maneja `Stale` como
 
 Conviene partirlo en dos PRs de tamaño M:
 
-- **2a. Puerto y adaptador.** Un puerto de salida en iam (por ejemplo
-  `VerificationCodeDelivery`) y un adaptador SMTP genérico con `lettre`. El
-  servidor SMTP se configura por variables de entorno. Mailpit se suma al
-  `docker-compose.yml` para desarrollo. El alta envía el código por el
-  puerto.
+- **2a. Puerto y adaptador. Hecho en #98** (ver «Hecho»). El reenvío
+  entrega con el mismo puerto (`VerificationCodeDeliveryGateway`) y prueba
+  con el mismo Spy.
 - **2b. Reenviar el código.** Un caso de uso nuevo, con su endpoint, que
   genera un código nuevo, lo guarda (con `save`, trabajo 1) y lo envía. Tiene
   su propio límite de frecuencia. Al terminar se retira
@@ -387,7 +387,9 @@ D22.
 
   Trabajos 2 (reenvío) y 4.
 - **D32. Un fallo de SMTP en el alta no cambia la respuesta de `register`.**
-  El `Fault` se reporta, y el usuario pide un reenvío. Trabajo 2.
+  El `Fault` se reporta, y el usuario pide un reenvío. Trabajo 2. Hecho en 2a
+  (#98): lo reporta el handler con el `FaultReporter`, una desviación de
+  ERR-4 que el usuario aceptó (`docs/harness-adoption.md`, «Aceptado»).
 - **D33. Usernames con un conjunto explícito de caracteres latinos.** El
   conjunto se define por rangos de Unicode, sin usar la propiedad de
   alfabeto latino: letras latinas básicas, letras con tildes y eñes
