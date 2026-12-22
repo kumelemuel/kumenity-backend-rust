@@ -35,6 +35,7 @@ fn account_with(id: &str, username: &str, email: &str, status: AccountStatus) ->
         Email::new(email.into()).expect("invariante: email de prueba válido"),
         HashedPassword::new(HASH.into()).expect("invariante: hash de prueba válido"),
         status,
+        0,
     )
 }
 
@@ -83,6 +84,15 @@ async fn by_email(adapter: &impl AccountRepository, value: &str) -> Option<Snaps
         .map(snapshot)
 }
 
+/// La versión con la que se carga la cuenta del email, si existe.
+async fn version_of(adapter: &impl AccountRepository, value: &str) -> Option<u64> {
+    adapter
+        .find_by_email(value)
+        .await
+        .expect("contrato: find_by_email no falla con el adaptador sano")
+        .map(|account| account.version())
+}
+
 async fn by_username(adapter: &impl AccountRepository, value: &str) -> Option<Snapshot> {
     let username = Username::new(value.into()).expect("invariante: username de prueba válido");
     adapter
@@ -121,6 +131,19 @@ pub async fn finds_by_username_what_was_inserted<R: AccountRepository, F: Future
         by_username(&adapter, "ana").await,
         Some(snapshot(&inserted))
     );
+}
+
+/// Un alta nace con la versión 0, y se encuentra con esa versión (D26).
+pub async fn finds_an_inserted_account_at_version_zero<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    insert(&adapter, &account("ana", "ana@example.com")).await;
+
+    assert_eq!(version_of(&adapter, "ana@example.com").await, Some(0));
 }
 
 /// "No existe" no es un error: `find_by_email` devuelve `None` (ERR-1).
@@ -596,6 +619,14 @@ macro_rules! account_repository_contract {
             $(#[$attribute])*
             fn finds_by_username_what_was_inserted() {
                 ($run)(contract::finds_by_username_what_was_inserted(|| async { $new_adapter }));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn finds_an_inserted_account_at_version_zero() {
+                ($run)(contract::finds_an_inserted_account_at_version_zero(
+                    || async { $new_adapter },
+                ));
             }
 
             #[test]

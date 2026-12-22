@@ -130,6 +130,7 @@ mod tests {
                 .expect("invariante: email de prueba válido"),
             hash_of(PASSWORD),
             status,
+            0,
         )
     }
 

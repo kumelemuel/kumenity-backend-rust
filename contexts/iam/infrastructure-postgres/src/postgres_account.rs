@@ -20,7 +20,8 @@ const USERNAME_KEY: &str = "accounts_username_key_key";
 const REGISTERED: &str = "registered";
 const ACTIVE: &str = "active";
 
-const COLUMNS: &str = "id, username, username_key, email, password_hash, status, verification_code";
+const COLUMNS: &str =
+    "id, username, username_key, email, password_hash, status, verification_code, version";
 
 /// Adaptador de `AccountRepository` sobre PostgreSQL.
 pub struct PostgresAccountAdapter {
@@ -67,6 +68,7 @@ struct AccountRow {
     password_hash: String,
     status: String,
     verification_code: Option<i32>,
+    version: i64,
 }
 
 impl FromRow<'_, PgRow> for AccountRow {
@@ -79,6 +81,7 @@ impl FromRow<'_, PgRow> for AccountRow {
             password_hash: row.try_get("password_hash")?,
             status: row.try_get("status")?,
             verification_code: row.try_get("verification_code")?,
+            version: row.try_get("version")?,
         })
     }
 }
@@ -110,12 +113,15 @@ impl AccountRow {
             (ACTIVE, None) => AccountStatus::Active,
             _ => return Err(Fault::new("dato corrupto: estado persistido inválido")),
         };
+        let version = u64::try_from(self.version)
+            .map_err(|_| Fault::new("dato corrupto: versión persistida negativa"))?;
         Ok(Account::restore(
             AccountId::new(self.id),
             username,
             email,
             password,
             status,
+            version,
         ))
     }
 }
@@ -132,6 +138,11 @@ fn status_columns(status: &AccountStatus) -> (&'static str, Option<i32>) {
         ),
         AccountStatus::Active => (ACTIVE, None),
     }
+}
+
+/// La versión en su columna `BIGINT`.
+fn stored_version(version: u64) -> i64 {
+    i64::try_from(version).expect("invariante: una versión cabe en BIGINT")
 }
 
 impl AccountRepository for PostgresAccountAdapter {
@@ -157,8 +168,9 @@ impl AccountRepository for PostgresAccountAdapter {
             let (status, code) = status_columns(account.status());
             let outcome = sqlx::query(
                 "INSERT INTO accounts \
-                 (id, username, username_key, email, password_hash, status, verification_code) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                 (id, username, username_key, email, password_hash, status, verification_code, \
+                 version) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
             )
             .bind(account.id().as_str())
             .bind(account.username().value())
@@ -167,6 +179,7 @@ impl AccountRepository for PostgresAccountAdapter {
             .bind(account.password().value())
             .bind(status)
             .bind(code)
+            .bind(stored_version(account.version()))
             .execute(&self.pool)
             .await;
             match outcome {
