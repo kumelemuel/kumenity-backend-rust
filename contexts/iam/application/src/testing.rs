@@ -14,12 +14,14 @@ use super::ports::outbound::{
         account_payloads::{AccountInsertion, AccountSave},
     },
     password_hashing_service::PasswordHashingService,
+    verification_code_delivery_gateway::VerificationCodeDeliveryGateway,
     verification_code_service::VerificationCodeService,
 };
 use iam_domain::model::account::{
-    Account, code_validation::CodeValidation, hashed_password::HashedPassword, username::Username,
+    Account, code_validation::CodeValidation, email::Email, hashed_password::HashedPassword,
+    username::Username,
 };
-use kernel::{BoxFuture, Fault, IdGenerator};
+use kernel::{BoxFuture, Fault, FaultReporter, IdGenerator};
 use std::{
     collections::{HashMap, VecDeque},
     future::Future,
@@ -563,6 +565,88 @@ impl VerificationCodeService for FixedVerificationCodeAdapter {
     }
 }
 
+/// Doble de `VerificationCodeDeliveryGateway`: registra cada entrega
+/// (email y código), o falla. Una sola operación, así que no tiene
+/// `failing_on`: `failing()` la hace fallar (como
+/// `FixedVerificationCodeAdapter`). Una entrega que falla también queda
+/// registrada: se intentó.
+#[derive(Default)]
+pub struct SpyVerificationCodeDeliveryAdapter {
+    failing: bool,
+    deliveries: Mutex<Vec<(String, u32)>>,
+}
+
+impl SpyVerificationCodeDeliveryAdapter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Simula una falla técnica no declarada (árbol B).
+    pub fn failing() -> Self {
+        Self {
+            failing: true,
+            ..Self::default()
+        }
+    }
+
+    /// `(email, código)` de cada entrega intentada, en orden.
+    pub fn deliveries(&self) -> Vec<(String, u32)> {
+        self.deliveries
+            .lock()
+            .expect("invariante: mutex sin envenenar")
+            .clone()
+    }
+}
+
+impl VerificationCodeDeliveryGateway for SpyVerificationCodeDeliveryAdapter {
+    fn deliver<'a>(
+        &'a self,
+        email: &'a Email,
+        code: &'a CodeValidation,
+    ) -> BoxFuture<'a, Result<(), Fault>> {
+        Box::pin(async move {
+            self.deliveries
+                .lock()
+                .expect("invariante: mutex sin envenenar")
+                .push((email.value().clone(), *code.value()));
+            if self.failing {
+                return Err(Fault::new("spy verification code delivery outage"));
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Doble del `FaultReporter` del kernel: registra el detalle de cada `Fault`
+/// reportado.
+#[derive(Default)]
+pub struct SpyFaultReporterAdapter {
+    reported: Mutex<Vec<String>>,
+}
+
+impl SpyFaultReporterAdapter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// El detalle (`Fault::detail`) de cada `Fault` reportado, en orden.
+    pub fn reported(&self) -> Vec<String> {
+        self.reported
+            .lock()
+            .expect("invariante: mutex sin envenenar")
+            .clone()
+    }
+}
+
+impl FaultReporter for SpyFaultReporterAdapter {
+    fn report(&self, fault: &Fault) {
+        self.reported
+            .lock()
+            .expect("invariante: mutex sin envenenar")
+            .push(fault.detail().to_string());
+    }
+}
+
 /// Answers always the same id (TDD-2: `Fixed`, fixed answer).
 pub struct FixedIdGeneratorAdapter(pub &'static str);
 
@@ -637,6 +721,42 @@ mod tests {
         crate::verification_code_service_contract! {
             new_service: FixedVerificationCodeAdapter::new(123_123),
             run: block_on,
+        }
+    }
+
+    mod spy_verification_code_delivery {
+        use super::*;
+
+        crate::verification_code_delivery_gateway_contract! {
+            new_adapter: SpyVerificationCodeDeliveryAdapter::new(),
+            run: block_on,
+        }
+
+        fn deliver(adapter: &SpyVerificationCodeDeliveryAdapter) -> Result<(), Fault> {
+            block_on(adapter.deliver(
+                &Email::new("ana@example.com".into()).expect("invariante: email válido"),
+                &CodeValidation::new(123_456).expect("invariante: código válido"),
+            ))
+        }
+
+        #[test]
+        fn records_each_delivery() {
+            let adapter = SpyVerificationCodeDeliveryAdapter::new();
+
+            deliver(&adapter).expect("el Spy sano entrega");
+
+            assert_eq!(
+                adapter.deliveries(),
+                [("ana@example.com".to_string(), 123_456)]
+            );
+        }
+
+        #[test]
+        fn failing_fails_and_still_records_the_attempt() {
+            let adapter = SpyVerificationCodeDeliveryAdapter::failing();
+
+            assert!(deliver(&adapter).is_err());
+            assert_eq!(adapter.deliveries().len(), 1);
         }
     }
 
