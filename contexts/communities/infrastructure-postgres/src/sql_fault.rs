@@ -31,16 +31,44 @@ impl Error for DatabaseFault {}
 
 /// Todo error de sqlx de este crate pasa por aquí, nunca por `?` directo: el
 /// `From` de `Fault` guardaría el `sqlx::Error` entero, y su `Debug` imprime
-/// el `DETAIL`. Los errores que no vienen de la base (conexión, pool,
-/// decodificación) no llevan filas y se guardan como están.
+/// el `DETAIL`.
+///
+/// Fuera de los errores de la base, la lista de los que se guardan enteros es
+/// cerrada: los de conexión, pool y esquema, que no llevan filas (revisado
+/// contra sqlx 0.8.6). De los demás (decodificación, codificación, los del
+/// driver y cualquier variante nueva) queda solo el nombre: su fuente puede
+/// citar un valor, por ejemplo el fragmento de un JSON que no se pudo leer.
 pub(crate) fn fault(error: sqlx::Error) -> Fault {
+    use sqlx::Error as E;
     match error {
-        sqlx::Error::Database(error) => Fault::new(DatabaseFault {
+        E::Database(error) => Fault::new(DatabaseFault {
             sqlstate: error.code().map(|code| code.into_owned()),
             constraint: error.constraint().map(str::to_owned),
             table: error.table().map(str::to_owned),
         }),
-        other => Fault::new(other),
+        E::Migrate(error) => migration_fault(*error),
+        error @ (E::Configuration(_)
+        | E::Io(_)
+        | E::Tls(_)
+        | E::Protocol(_)
+        | E::RowNotFound
+        | E::TypeNotFound { .. }
+        | E::ColumnIndexOutOfBounds { .. }
+        | E::ColumnNotFound(_)
+        | E::PoolTimedOut
+        | E::PoolClosed
+        | E::WorkerCrashed
+        | E::InvalidSavePointStatement
+        | E::BeginFailed) => Fault::new(error),
+        // El nombre de la columna es del esquema, no un dato.
+        E::ColumnDecode { index, .. } => {
+            Fault::new(format!("sqlx: no se pudo decodificar la columna {index}"))
+        }
+        E::Encode(_) => Fault::new("sqlx: no se pudo codificar un parámetro"),
+        E::Decode(_) => Fault::new("sqlx: no se pudo decodificar un valor"),
+        E::AnyDriverError(_) => Fault::new("sqlx: error del driver"),
+        E::InvalidArgument(_) => Fault::new("sqlx: argumento inválido"),
+        _ => Fault::new("sqlx: error sin clasificar"),
     }
 }
 
