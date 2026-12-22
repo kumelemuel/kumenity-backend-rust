@@ -15,6 +15,7 @@ use iam_domain::model::account::{
 use iam_infrastructure_postgres::PostgresAccountAdapter;
 use kernel::Fault;
 use sqlx::{Connection, PgConnection};
+use std::error::Error;
 
 const ID: &str = "id-fila-secreta";
 const USERNAME: &str = "usuario_secreto";
@@ -60,23 +61,29 @@ async fn reject_the_code(connection: &mut PgConnection) {
     .expect("invariante: la restricción de prueba se agrega");
 }
 
-/// Ni el `Display` ni el `Debug` del `Fault`, ni los de su detalle, llevan
-/// alguno de `values`. Sí llevan el SQLSTATE, la restricción y la tabla.
+/// Ni el `Display` ni el `Debug` del `Fault`, ni los de ningún eslabón de su
+/// cadena de causas (la que imprime el `FaultReporter`), llevan alguno de
+/// `values`. Sí llevan el SQLSTATE, la restricción y la tabla.
 fn assert_hides(fault: &Fault, values: &[&str], sqlstate: &str, constraint: &str) {
-    let texts = [
-        fault.to_string(),
-        format!("{fault:?}"),
-        fault.detail().to_string(),
-        format!("{:?}", fault.detail()),
-    ];
+    let mut texts = vec![fault.to_string(), format!("{fault:?}")];
+    let mut link: Option<&(dyn Error + 'static)> = Some(fault.detail());
+    while let Some(error) = link {
+        texts.push(error.to_string());
+        texts.push(format!("{error:?}"));
+        link = error.source();
+    }
     for text in &texts {
         for value in values {
             assert!(!text.contains(value), "el Fault lleva «{value}»: {text}");
         }
     }
-    let debug = format!("{fault:?}");
-    for expected in [sqlstate, constraint, "accounts"] {
-        assert!(debug.contains(expected), "falta «{expected}»: {debug}");
+    let detail = fault.detail().to_string();
+    for expected in [
+        format!("SQLSTATE {sqlstate}"),
+        format!("restricción {constraint}"),
+        "tabla accounts".to_string(),
+    ] {
+        assert!(detail.contains(&expected), "falta «{expected}»: {detail}");
     }
 }
 

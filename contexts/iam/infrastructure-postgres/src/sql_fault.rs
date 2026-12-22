@@ -56,3 +56,63 @@ pub(crate) fn migration_fault(error: sqlx::migrate::MigrateError) -> Fault {
         other => Fault::new(other),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lo que se puede leer de un `Fault`: los `Display` y `Debug`, y la cadena
+    /// de causas que imprime el `FaultReporter`.
+    fn every_text(fault: &Fault) -> Vec<String> {
+        let mut texts = vec![fault.to_string(), format!("{fault:?}")];
+        let mut link: Option<&(dyn Error + 'static)> = Some(fault.detail());
+        while let Some(error) = link {
+            texts.push(error.to_string());
+            texts.push(format!("{error:?}"));
+            link = error.source();
+        }
+        texts
+    }
+
+    fn quoting_a_value() -> Box<dyn Error + Send + Sync> {
+        "no se pudo decodificar «valor-secreto»".into()
+    }
+
+    #[test]
+    fn errors_whose_source_may_quote_a_value_keep_only_their_variant() {
+        let errors = [
+            sqlx::Error::ColumnDecode {
+                index: "\"email\"".into(),
+                source: quoting_a_value(),
+            },
+            sqlx::Error::Decode(quoting_a_value()),
+            sqlx::Error::Encode(quoting_a_value()),
+            sqlx::Error::AnyDriverError(quoting_a_value()),
+            sqlx::Error::InvalidArgument("valor-secreto".into()),
+        ];
+
+        for error in errors {
+            let fault = fault(error);
+            for text in every_text(&fault) {
+                assert!(!text.contains("valor-secreto"), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_column_decode_error_keeps_the_column_name() {
+        let fault = fault(sqlx::Error::ColumnDecode {
+            index: "\"email\"".into(),
+            source: quoting_a_value(),
+        });
+
+        assert!(fault.detail().to_string().contains("email"));
+    }
+
+    #[test]
+    fn errors_without_row_data_keep_their_detail() {
+        let fault = fault(sqlx::Error::Protocol("handshake inesperado".into()));
+
+        assert!(fault.detail().to_string().contains("handshake inesperado"));
+    }
+}
