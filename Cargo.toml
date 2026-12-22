@@ -23,6 +23,7 @@ iam-domain = { path = "contexts/iam/domain" }
 iam-application = { path = "contexts/iam/application" }
 iam-infrastructure = { path = "contexts/iam/infrastructure" }
 iam-infrastructure-postgres = { path = "contexts/iam/infrastructure-postgres" }
+iam-infrastructure-smtp = { path = "contexts/iam/infrastructure-smtp" }
 iam-api = { path = "contexts/iam/api" }
 kernel = { path = "kernel" }
 edge-http = { path = "edge/http" }
@@ -35,8 +36,10 @@ dotenvy = "0.15"
 http = "1.4.0"
 http-body-util = "0.1"
 jsonwebtoken = "9"
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls-tls"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 rand = "0.8.5"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "migrate", "macros"] }

@@ -45,7 +45,8 @@ jobs:
         run: cargo test --workspace --locked
 
   # Las baterías de contrato de los crates de tecnología (`*-infrastructure-*`)
-  # van con `#[ignore]`: aquí corren contra PostgreSQL, como servicio del job.
+  # van con `#[ignore]`: aquí corren contra PostgreSQL y Mailpit, como
+  # servicios del job.
   rust-containers:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -61,8 +62,27 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 20
+      # SMTP de iam-infrastructure-smtp (tests/common/mod.rs): acepta
+      # cualquier credencial sin TLS y rechaza los destinatarios que no son
+      # @example.com, para probar la autenticación y un rechazo.
+      mailpit:
+        image: axllent/mailpit:v1.35.1
+        env:
+          MP_SMTP_AUTH_ACCEPT_ANY: "true"
+          MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+          MP_SMTP_ALLOWED_RECIPIENTS: '@example\.com$'
+        ports:
+          - 1025:1025
+          - 8025:8025
+        options: >-
+          --health-cmd "/mailpit readyz"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
     env:
       TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432
+      TEST_SMTP_URL: smtp://127.0.0.1:1025
+      TEST_MAILPIT_API_URL: http://127.0.0.1:8025
     steps:
       - uses: actions/checkout@v4
 
@@ -80,12 +100,15 @@ jobs:
           [ -n "$pkgs" ] || { echo "ningún crate *-infrastructure-*"; exit 1; }
           echo "$pkgs" | grep -qx iam-infrastructure-postgres
           echo "$pkgs" | grep -qx communities-infrastructure-postgres
+          echo "$pkgs" | grep -qx iam-infrastructure-smtp
           : "${TEST_DATABASE_URL:?el job necesita TEST_DATABASE_URL}"
+          : "${TEST_SMTP_URL:?el job necesita TEST_SMTP_URL}"
+          : "${TEST_MAILPIT_API_URL:?el job necesita TEST_MAILPIT_API_URL}"
           for p in $pkgs; do
             out=$(cargo test --locked -p "$p" -- --ignored 2>&1) || { echo "$out"; exit 1; }
             echo "$out"
             echo "$out" | grep -qE 'test result: ok\. [1-9][0-9]* passed' \
-              || { echo "$p: ningún test ignorado corrió contra la base"; exit 1; }
+              || { echo "$p: ningún test ignorado corrió contra su servicio"; exit 1; }
           done
 
   # Construye la imagen del servidor (Dockerfile) sin publicarla.
