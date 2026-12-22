@@ -119,6 +119,18 @@ impl FakeCommunityAdapter {
     }
 }
 
+/// `community`, como si se hubiera guardado con `version`.
+fn at_version(community: &Community, version: u64) -> Community {
+    Community::restore(
+        community.id().clone(),
+        community.owner_id().clone(),
+        community.slug().clone(),
+        community.name().clone(),
+        community.is_public(),
+        version,
+    )
+}
+
 impl CommunityRepository for FakeCommunityAdapter {
     fn find_by_slug<'a>(
         &'a self,
@@ -154,14 +166,20 @@ impl CommunityRepository for FakeCommunityAdapter {
 
     fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<CommunitySave, Fault>> {
         Box::pin(async move {
+            // Comparar la versión y guardar bajo el mismo bloqueo: atómico (D26).
             let mut communities = self.store(CommunityOperation::Save)?;
-            // Solo actualiza; el slug es inmutable (contrato).
-            if let Some(existing) = communities.iter_mut().find(|c| c.id() == community.id()) {
-                if existing.slug() != community.slug() {
-                    return Err(Fault::new("fake repository: save cambia el slug"));
-                }
-                *existing = community.clone();
+            // Solo actualiza (contrato): un id desconocido es `Fault`.
+            let Some(existing) = communities.iter_mut().find(|c| c.id() == community.id()) else {
+                return Err(Fault::new("fake repository: save de un id desconocido"));
+            };
+            // El slug es inmutable (contrato).
+            if existing.slug() != community.slug() {
+                return Err(Fault::new("fake repository: save cambia el slug"));
             }
+            if existing.version() != community.version() {
+                return Ok(CommunitySave::Stale);
+            }
+            *existing = at_version(community, community.version() + 1);
             Ok(CommunitySave::Saved)
         })
     }
@@ -226,8 +244,10 @@ mod tests {
     #[test]
     fn failing_on_find_by_slug_fails_only_find_by_slug() {
         let adapter = FakeCommunityAdapter::empty().failing_on(CommunityOperation::FindBySlug);
+        let stored = community("rust-chile");
+        block_on(adapter.insert(&stored)).expect("invariante: insert sigue el contrato");
 
-        assert!(block_on(adapter.save(&community("rust-chile"))).is_ok());
+        assert!(block_on(adapter.save(&stored)).is_ok());
         assert!(block_on(adapter.find_by_slug("rust-chile")).is_err());
     }
 }

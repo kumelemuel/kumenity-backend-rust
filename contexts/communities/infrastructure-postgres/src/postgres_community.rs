@@ -31,12 +31,12 @@ impl PostgresCommunityAdapter {
         Ok(Self { pool })
     }
 
-    /// El slug nunca cambia y no hay bajas: si la fila existe, sigue
-    /// existiendo con el mismo slug entre el `UPDATE` y esta lectura.
-    async fn exists(&self, id: &CommunityId) -> Result<bool, Fault> {
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM communities WHERE id = $1)")
+    /// El slug guardado de la comunidad, si existe. El slug nunca cambia y
+    /// no hay bajas: lo que se lee aquí es lo que vio el `UPDATE` anterior.
+    async fn stored_slug(&self, id: &CommunityId) -> Result<Option<String>, Fault> {
+        sqlx::query_scalar("SELECT slug FROM communities WHERE id = $1")
             .bind(id.as_str())
-            .fetch_one(&self.pool)
+            .fetch_optional(&self.pool)
             .await
             .map_err(fault)
     }
@@ -142,28 +142,39 @@ impl CommunityRepository for PostgresCommunityAdapter {
         })
     }
 
-    /// Actualiza la comunidad con el mismo id y el mismo slug; con un id
-    /// desconocido no cambia ninguna fila. Con otro slug tampoco, y es
-    /// `Fault`: el slug es inmutable (contrato).
+    /// Actualiza la comunidad con el mismo id, slug y versión, y sube la
+    /// versión en 1, en un solo `UPDATE`: dos `save` de la misma versión no
+    /// pueden ganar los dos (D26). Si no cambió ninguna fila, la fila dice
+    /// por qué: sin fila, un id desconocido (`Fault`); con otro slug, una
+    /// clave inmutable cambiada (`Fault`); si no, otra versión (`Stale`),
+    /// porque la versión solo sube.
     fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<CommunitySave, Fault>> {
         Box::pin(async move {
             let updated = sqlx::query(
-                "UPDATE communities SET owner_id = $2, name = $3, is_public = $4 \
-                 WHERE id = $1 AND slug = $5",
+                "UPDATE communities SET owner_id = $2, name = $3, is_public = $4, \
+                 version = version + 1 \
+                 WHERE id = $1 AND slug = $5 AND version = $6",
             )
             .bind(community.id().as_str())
             .bind(community.owner_id().as_str())
             .bind(community.name().as_str())
             .bind(community.is_public())
             .bind(community.slug().as_str())
+            .bind(stored_version(community.version()))
             .execute(&self.pool)
             .await
             .map_err(fault)?
             .rows_affected();
-            if updated == 0 && self.exists(community.id()).await? {
-                return Err(Fault::new("save cambia el slug de una comunidad"));
+            if updated > 0 {
+                return Ok(CommunitySave::Saved);
             }
-            Ok(CommunitySave::Saved)
+            match self.stored_slug(community.id()).await? {
+                None => Err(Fault::new("save de una comunidad que no existe")),
+                Some(slug) if slug != community.slug().as_str() => {
+                    Err(Fault::new("save cambia el slug de una comunidad"))
+                }
+                Some(_) => Ok(CommunitySave::Stale),
+            }
         })
     }
 }

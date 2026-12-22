@@ -5,7 +5,9 @@
 //! hay casos por variante ni escenarios de la fábrica para provocarlas. Las
 //! respuestas de `insert` (`CommunityInsertion`) tienen un caso cada una, y la
 //! unicidad, uno de altas concurrentes (PER-3). Toda comunidad entra por
-//! `insert`; `save` solo actualiza.
+//! `insert`; `save` solo actualiza, y solo si la versión de la comunidad
+//! sigue siendo la guardada (D26): `Saved` o `Stale`, con un caso cada una y
+//! uno de guardados concurrentes.
 //!
 //! Los casos y los helpers son `async fn`; la fábrica también es async, para
 //! que un adaptador con IO real cree su pool dentro de `run`.
@@ -235,19 +237,135 @@ pub async fn save_with_another_slug_is_a_fault<R: CommunityRepository, F: Future
     assert_eq!(find(&adapter, "rust-peru").await, None);
 }
 
-/// `save` no es un alta: con un id desconocido no crea nada (el alta, con su
-/// unicidad, es `insert`).
-pub async fn save_does_not_create_an_unknown_community<
+/// `save` solo actualiza: con un id desconocido es un invariante roto del
+/// llamador (una comunidad entra por `insert`), así que es `Fault` y no crea
+/// nada (D26).
+pub async fn save_of_an_unknown_id_is_a_fault<R: CommunityRepository, F: Future<Output = R>>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+
+    let outcome = adapter.save(&community("c-1", "rust-chile")).await;
+
+    assert!(
+        outcome.is_err(),
+        "contrato: save de un id desconocido es Fault: {outcome:?}"
+    );
+    assert_eq!(find(&adapter, "rust-chile").await, None);
+}
+
+/// La comunidad del slug, como la carga el adaptador (con su versión).
+async fn load(adapter: &impl CommunityRepository, value: &str) -> Community {
+    adapter
+        .find_by_slug(value)
+        .await
+        .expect("contrato: find_by_slug no falla con el adaptador sano")
+        .expect("invariante: la comunidad del caso está guardada")
+}
+
+/// `community` con otro nombre y la misma versión: lo que guardaría un caso
+/// de uso después de cambiarla.
+fn renamed(community: &Community, name: &str) -> Community {
+    Community::restore(
+        community.id().clone(),
+        community.owner_id().clone(),
+        community.slug().clone(),
+        CommunityName::new(name.into()).expect("invariante: nombre de prueba válido"),
+        community.is_public(),
+        community.version(),
+    )
+}
+
+/// Guardar con la versión vigente responde `Saved` y sube la versión
+/// guardada en 1; la comunidad recargada se guarda otra vez (D26).
+pub async fn save_with_the_current_version_is_saved_and_bumps_it<
     R: CommunityRepository,
     F: Future<Output = R>,
 >(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
+    insert(&adapter, &community("c-1", "rust-chile")).await;
+    let loaded = load(&adapter, "rust-chile").await;
+    let changed = renamed(&loaded, "Rust en Chile");
 
-    save(&adapter, &community("c-1", "rust-chile")).await;
+    assert_eq!(save(&adapter, &changed).await, CommunitySave::Saved);
+    let reloaded = load(&adapter, "rust-chile").await;
+    assert_eq!(snapshot(&reloaded), snapshot(&changed));
+    assert_eq!(reloaded.version(), loaded.version() + 1);
 
-    assert_eq!(find(&adapter, "rust-chile").await, None);
+    assert_eq!(save(&adapter, &reloaded).await, CommunitySave::Saved);
+    assert_eq!(
+        version_of(&adapter, "rust-chile").await,
+        Some(loaded.version() + 2)
+    );
+}
+
+/// Dos copias cargadas de la misma versión: la primera que se guarda
+/// responde `Saved`, y la segunda, `Stale`, sin guardar nada (D26).
+pub async fn save_of_a_stale_copy_is_stale<R: CommunityRepository, F: Future<Output = R>>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    insert(&adapter, &community("c-1", "rust-chile")).await;
+    let first = renamed(&load(&adapter, "rust-chile").await, "Rust en Chile");
+    let second = renamed(&load(&adapter, "rust-chile").await, "Rust de Chile");
+
+    assert_eq!(save(&adapter, &first).await, CommunitySave::Saved);
+    assert_eq!(save(&adapter, &second).await, CommunitySave::Stale);
+
+    let stored = load(&adapter, "rust-chile").await;
+    assert_eq!(snapshot(&stored), snapshot(&first));
+    assert_eq!(stored.version(), first.version() + 1);
+}
+
+/// Cuántas tareas guardan a la vez en cada ronda del caso concurrente de
+/// `save`.
+pub const SAVERS: usize = 8;
+
+/// Slug de una ronda del caso concurrente de `save` (`save-race-a`…).
+fn save_race_slug(round: usize) -> String {
+    format!("save-{}", race_slug(round))
+}
+
+/// Prepara una ronda del caso concurrente de `save`: da de alta su
+/// comunidad y devuelve la copia cargada que todas las tareas van a guardar.
+pub async fn load_for_a_save_race<R: CommunityRepository>(adapter: &R, round: usize) -> Community {
+    let slug = save_race_slug(round);
+    insert(adapter, &community(&format!("c-save-{round}"), &slug)).await;
+    renamed(&load(adapter, &slug).await, "Rust en carrera")
+}
+
+/// Una tarea del caso concurrente de `save`.
+pub async fn race_to_save<R: CommunityRepository>(
+    adapter: &R,
+    community: &Community,
+) -> CommunitySave {
+    save(adapter, community).await
+}
+
+/// En una ronda, exactamente una tarea responde `Saved` y las demás,
+/// `Stale`; la versión guardada subió una sola vez.
+pub async fn one_save_wins<R: CommunityRepository>(
+    adapter: &R,
+    round: usize,
+    loaded: &Community,
+    outcomes: &[CommunitySave],
+) {
+    assert_eq!(outcomes.len(), SAVERS);
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|o| **o == CommunitySave::Saved)
+            .count(),
+        1,
+        "contrato: un solo save gana en la ronda {round}: {outcomes:?}"
+    );
+    assert_eq!(
+        version_of(adapter, &save_race_slug(round)).await,
+        Some(loaded.version() + 1),
+        "contrato: la versión de la ronda {round} subió una vez"
+    );
 }
 
 /// Cuántos hilos compiten por un mismo slug en cada ronda del caso concurrente.
@@ -408,8 +526,53 @@ macro_rules! community_repository_contract {
 
             #[test]
             $(#[$attribute])*
-            fn save_does_not_create_an_unknown_community() {
-                ($run)(contract::save_does_not_create_an_unknown_community(|| async { $new_adapter }));
+            fn save_of_an_unknown_id_is_a_fault() {
+                ($run)(contract::save_of_an_unknown_id_is_a_fault(|| async { $new_adapter }));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn save_with_the_current_version_is_saved_and_bumps_it() {
+                ($run)(contract::save_with_the_current_version_is_saved_and_bumps_it(
+                    || async { $new_adapter },
+                ));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn save_of_a_stale_copy_is_stale() {
+                ($run)(contract::save_of_a_stale_copy_is_stale(|| async { $new_adapter }));
+            }
+
+            /// D26: en cada ronda, tareas que cargaron la misma versión
+            /// guardan a la vez, en hilos reales soltados por una barrera.
+            #[test]
+            $(#[$attribute])*
+            fn concurrent_saves_of_a_version_keep_one() {
+                let adapter = ($run)(async { $new_adapter });
+                for round in 0..contract::ROUNDS {
+                    let loaded = ($run)(contract::load_for_a_save_race(&adapter, round));
+                    let barrier = std::sync::Barrier::new(contract::SAVERS);
+                    let outcomes: Vec<_> = std::thread::scope(|scope| {
+                        let savers: Vec<_> = (0..contract::SAVERS)
+                            .map(|_| {
+                                let (adapter, barrier, loaded) = (&adapter, &barrier, &loaded);
+                                scope.spawn(move || {
+                                    barrier.wait();
+                                    ($run)(contract::race_to_save(adapter, loaded))
+                                })
+                            })
+                            .collect();
+                        savers
+                            .into_iter()
+                            .map(|s| {
+                                s.join()
+                                    .expect("contrato: una tarea no entra en pánico")
+                            })
+                            .collect()
+                    });
+                    ($run)(contract::one_save_wins(&adapter, round, &loaded, &outcomes));
+                }
             }
 
             /// PER-3: en cada ronda, altas concurrentes del mismo slug en hilos
