@@ -23,7 +23,7 @@ mergeados y el repo.
 | PostgreSQL en compose y en el CI | El servicio `db` (`postgres:16-alpine`) usa `docker/postgres/init.sql`, que crea una base y un usuario por contexto y hace `REVOKE CONNECT … FROM PUBLIC`. En compose, `app` va fijo a `postgres`. El job `rust-containers` del CI levanta Postgres como servicio. | #90 |
 | Baterías contra la base real | Las baterías de contrato y los tests de datos corruptos de cada `*-infrastructure-postgres` llevan `#[ignore]` y usan `TEST_DATABASE_URL`. `rust-containers` las corre con `--ignored` y falla si no corrió ninguna. | #90 |
 | Código de verificación en los logs (solo para desarrollo) | `LOG_VERIFICATION_CODES=true` envuelve `VerificationCodeService` en un decorador que escribe cada código en stderr. Compose lo deja prendido. No reemplaza la entrega del código («se hace» #13). | #91 |
-| Errores de Postgres sin datos de filas | En los dos `*-infrastructure-postgres`, todo error de sqlx pasa por `sql_fault::fault`: el `Fault` de un error de la base lleva solo el SQLSTATE, la restricción y la tabla, sin el `DETAIL` (la fila) ni el mensaje. Las migraciones también. Lo fija `tests/fault_detail.rs` contra la base real: una violación de la clave primaria y una de `CHECK` (en `insert` y en `save`) no dejan el valor ni en el `Display` ni en el `Debug`. | #93 |
+| Errores de Postgres sin datos de filas | En los dos `*-infrastructure-postgres`, todo error de sqlx pasa por `sql_fault::fault`: el `Fault` de un error de la base lleva solo el SQLSTATE, la restricción y la tabla, sin el `DETAIL` (la fila) ni el mensaje. Las migraciones también. Fuera de la base, solo una lista cerrada de errores sin filas (conexión, pool, esquema) se guarda entera. De los demás (decodificación, codificación, driver, variantes nuevas) queda solo el nombre. Lo fija `tests/fault_detail.rs` contra la base real: una violación de la clave primaria y una de `CHECK` (en `insert` y en `save`) no dejan el valor ni en el `Display` ni en el `Debug`. | #93 |
 | «Se hace» #8 | `HashedPassword` y `CodeValidation` tienen un `Debug` a mano que imprime `<oculto>`, así que el `Debug` derivado de `Account` ya no muestra el hash ni el código pendiente. | #93 |
 | «Se hace» #1, #9 | Contar caracteres en vez de bytes (HEX-7.16 a HEX-7.18). `Problem` guarda el `StatusCode` (ERR-1.9). | #83, #85 |
 | Limpieza | Se borró `contexts/iam/Cargo.lock`, que seguía versionado. | #93 |
@@ -54,6 +54,18 @@ contra Postgres) y `docker` (imagen y `HEALTHCHECK`).
   meter la fila, y ningún test lo ve si no fuerza esa violación. Viene del
   hallazgo 6 de la revisión de arquitectura de #90. Va en un PR propio del
   kernel. Tamaño S.
+- **Que el `?` directo sobre sqlx sea imposible, no una disciplina** (revisor
+  de #93). Hoy ningún test exige el `map_err(fault)` de `connect`, las
+  migraciones, `find_*` ni `exists`, y tampoco que se descarte el mensaje de
+  Postgres (las violaciones probadas no lo llevan con valores). Hay dos
+  formas: funciones de `sql_fault` sobre el pool que ya devuelvan
+  `Result<_, Fault>`, o un test de arquitectura que prohíba el `?` sobre sqlx
+  en `*/infrastructure-postgres/src` y compare las dos copias de
+  `sql_fault.rs`. Un test nuevo en `tools/architecture` rompe la copia fiel
+  del harness, así que la segunda forma va primero como propuesta a
+  ai-harness. Tamaño S.
+- **El email en el `Debug` de `Account`.** «Se hace» #8 ocultó el hash y el
+  código, pero el email es un dato personal (ERR-4). Tamaño XS.
 
 ### 3. Antes del primer despliegue con usuarios (D20)
 
