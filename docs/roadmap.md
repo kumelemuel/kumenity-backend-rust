@@ -83,7 +83,7 @@ y L (>500).
 | 3 | Código con HMAC, vencimiento e intentos | D24, D25, D29 | #12 | M | **Modifica** `/auth/verify` (D29, deliberado) |
 | 4 | Límite de frecuencia | D27, D30, D31 | #11 | M | **Agrega** el 429 a cuatro endpoints existentes |
 | 5 | Publicación de la imagen en GHCR | D28 | — | S | No cambia |
-| 6 | Usernames con caracteres latinos explícitos y clave NFKC_Casefold | D33 | — | S | **Modifica** `register`, `identify` y `authenticate` (D33, deliberado; ver abajo) |
+| 6 | Usernames con caracteres latinos explícitos y clave plegada solo con std | D33 | — | S | **Modifica** `register`, `identify` y `authenticate` (D33, deliberado; ver abajo) |
 
 #### 1. Concurrencia optimista en `save` (D26). Tamaño M
 
@@ -181,7 +181,7 @@ Conviene partirlo en dos PRs de tamaño M:
 - No cubre el destino del despliegue, que sigue abierto.
 - **Contrato HTTP: no cambia.**
 
-#### 6. Usernames con caracteres latinos explícitos y clave NFKC_Casefold (D33). Tamaño S
+#### 6. Usernames con caracteres latinos explícitos y clave plegada solo con std (D33). Tamaño S
 
 - **Conjunto permitido explícito, por rangos de Unicode.** No se usa la
   propiedad de alfabeto latino (`Script=Latin`), que incluye las formas de
@@ -199,15 +199,29 @@ Conviene partirlo en dos PRs de tamaño M:
   («²», «ª», «º», que están en Latin-1 pero fuera de U+00C0–U+00FF), los
   dígitos de otros sistemas, cualquier otro alfabeto, los símbolos y los
   emojis.
-- El conjunto y el largo (3..=32, punto 1 de «se hace») se comprueban sobre
-  la forma NFC, para que la «é» descompuesta («e» más U+0301) se acepte y
-  cuente como un carácter. Un acento combinante que no compone dentro del
-  rango queda fuera del conjunto y se rechaza.
-- **Clave: NFKC_Casefold**, como defensa en profundidad. Con el conjunto
-  explícito, la parte de compatibilidad (NFKC) no debería encontrar nada que
-  juntar. Junta las mayúsculas mejor que `to_lowercase` («ß» y «ss») y las
-  formas compuesta y descompuesta. `value()` conserva la forma escrita
-  (D13). Pide una dependencia fuera de std, que se elige en el PR.
+- **Sin dependencias.** La clave se calcula en el dominio, y
+  `hex_2_core_depends_only_on_std_and_the_kernel` (`tools/architecture`) solo
+  admite std y el kernel. Con el conjunto explícito alcanza con std.
+  `Username::new` y `key()` siguen estos pasos, después del `trim` de hoy:
+  1. **Componer** las formas descompuestas de Latin-1 con una tabla: una
+     letra base seguida de un acento grave (U+0300), agudo (U+0301),
+     circunflejo (U+0302), tilde (U+0303), diéresis (U+0308), anillo
+     (U+030A) o cedilla (U+0327) se reemplaza por la letra compuesta del
+     rango U+00C0–U+00FF, si existe («e» más U+0301 → «é»). Un acento que no
+     compone (otra letra base, otro acento, o un segundo acento) queda suelto.
+  2. **Validar** la forma compuesta contra el conjunto. Un acento suelto, o
+     cualquier carácter fuera de los rangos, la rechaza. El largo (3..=32,
+     punto 1 de «se hace») se cuenta sobre la forma compuesta, así que la «é»
+     descompuesta vale un carácter.
+  3. **Plegar las mayúsculas:** `to_lowercase` y después «ß» → «ss».
+- **Equivale a NFKC_Casefold dentro del conjunto permitido.** En
+  U+00C0–U+00FF no hay formas de compatibilidad, así que NFKC solo compone,
+  y la única letra que el plegado de Unicode trata distinto de
+  `to_lowercase` es «ß». Fuera del conjunto no hace falta equivaler, porque
+  la validación rechaza antes de calcular la clave (por ejemplo «Ÿ»,
+  U+0178, la mayúscula de «ÿ», o «ẞ», U+1E9E).
+- `value()` conserva la forma escrita (D13). La clave se vuelve a calcular
+  desde ella al restaurar la fila.
 - **Sin skeleton de UTS #39.** Con un solo alfabeto no hay confusables entre
   alfabetos, y el skeleton produce falsos choques como «rn» contra «m».
 - **Los nombres en otros alfabetos** irían en un nombre para mostrar aparte,
@@ -217,16 +231,19 @@ Conviene partirlo en dos PRs de tamaño M:
   reevaluaba con D20.
 - **Migración de los datos guardados.** La clave se calcula en el dominio,
   nunca en la base, así que una migración SQL no puede recalcularla. Una
-  fila con un username fuera del conjunto, o con una clave que no es su
-  NFKC_Casefold, pasa a ser `Fault`. Lo fijan `an_invalid_username_is_a_fault`
+  fila con un username fuera del conjunto, o con una clave que no es la que
+  calculan los pasos de arriba, pasa a ser `Fault`. Lo fijan `an_invalid_username_is_a_fault`
   y `a_username_key_that_no_longer_matches_the_username_is_a_fault`
   (`contexts/iam/infrastructure-postgres/tests/corrupt_data.rs`). Sin
   usuarios reales alcanza con vaciar las bases de desarrollo, pero el PR
   tiene que decirlo.
-- **Señalado:** el conjunto deja fuera Latin Extended-A (U+0100–U+017F), así
-  que se rechazan letras como «č», «ł» u «ő». Agregarlas pide listarlas una a
-  una, sin las ligaduras ni las formas especiales de ese bloque («ĳ», «ŀ»,
-  «ŉ», «ſ»).
+- **Latin Extended-A (U+0100–U+017F) queda fuera**, así que se rechazan
+  letras como «č», «ł» u «ő». **Disparador de reevaluación:** usuarios de
+  idiomas que necesiten «č», «ł», «ő» u otras letras de ese bloque.
+  Agregarlas pide listarlas una a una (sin las ligaduras ni las formas
+  especiales del bloque: «ĳ», «ŀ», «ŉ», «ſ»), sumar sus acentos a la tabla
+  de composición (carón, ogonek, doble agudo, macrón, breve) y revisar que la
+  equivalencia con NFKC_Casefold se siga cumpliendo.
 
 **Cambios de contrato HTTP (deliberados):**
 
@@ -255,7 +272,9 @@ Un identificador fuera del conjunto no se puede construir y, en `identify` y
 | Dominio | ídem | `rejects_symbols_outside_dot_underscore_and_hyphen` («ana!», «ana+b», «ana@b», «a×b», un emoji) |
 | Dominio | ídem | `composed_and_decomposed_e_have_the_same_key` («José» con U+00E9 y con «e» más U+0301) |
 | Dominio | ídem | `eszett_and_double_s_have_the_same_key` («Straße» y «STRASSE») |
-| Dominio | ídem | `counts_length_on_the_nfc_form` (32 «é» descompuestas se aceptan) |
+| Dominio | ídem | `counts_length_on_the_composed_form` (32 «é» descompuestas se aceptan) |
+| Dominio | ídem | `rejects_a_combining_accent_that_does_not_compose` («x» más U+0301, «e» más U+0304, «é» más U+0300) |
+| Dominio | ídem | **`every_allowed_character_has_the_expected_key`** (exhaustivo, ver abajo) |
 | Aplicación | `contexts/iam/application/src/commands/register_account/handler.rs` | `fails_with_conflict_when_username_differs_only_in_normalization` (forma descompuesta) |
 | Aplicación | ídem | `fails_with_conflict_when_username_differs_only_in_case_folding` («Strasse» con «Straße» registrado) |
 | HTTP | `apps/server/tests/auth_api.rs` | `register_rejects_username_outside_the_allowed_characters_with_400` (otro alfabeto, mezclado, «Ａｎａ», símbolo) |
@@ -266,6 +285,15 @@ Un identificador fuera del conjunto no se puede construir y, en `identify` y
 | HTTP | ídem | `authenticate_finds_the_account_with_the_decomposed_form` |
 | HTTP | ídem | `authenticate_finds_the_account_with_double_s` |
 
+**El test exhaustivo** recorre cada carácter del conjunto permitido (las 26
+letras básicas en mayúscula y minúscula, las 62 letras de U+00C0–U+00FF, los
+10 dígitos y los 3 separadores). Para cada uno arma un username válido, en
+mayúscula y en minúscula cuando tiene las dos dentro del rango («ß» y «ÿ» no
+tienen mayúscula en él), y en forma compuesta y descompuesta cuando la tiene,
+y afirma la clave esperada. La clave esperada sale de una tabla literal en el
+test (por ejemplo «À», «à» y «a» más U+0300 → «à»; «ß» → «ss»), no de la
+función que se prueba.
+
 Sin caso nuevo en la batería del repositorio: la clave llega calculada desde
 el dominio, y el adaptador ya la compara literalmente
 (`compares_the_username_key_by_unicode_lowercase_and_literally`).
@@ -275,13 +303,13 @@ el dominio, y el adaptador ya la compara literalmente
 | Archivo | Test | Qué pasa |
 |---|---|---|
 | `apps/server/tests/auth_api.rs` | `register_rejects_invalid_usernames` | Su lista suma un username en otro alfabeto, uno de ancho completo y uno con símbolos |
-| `contexts/iam/domain/src/model/account/username.rs` | `usernames_that_differ_only_in_casing_have_the_same_key` | Sigue en verde: la NFKC_Casefold de «Ana» es «ana» |
+| `contexts/iam/domain/src/model/account/username.rs` | `usernames_that_differ_only_in_casing_have_the_same_key` | Sigue en verde: la clave de «Ana» es «ana» |
 | `contexts/iam/domain/src/model/account/username.rs` y `apps/server/tests/auth_api.rs` | `accepts_username_of_32_accented_characters`, `register_accepts_username_of_32_accented_characters` | Siguen en verde: la «é» (U+00E9) está en el conjunto |
-| `contexts/iam/application/src/testing/contracts/account_repository.rs` | `compares_the_username_key_by_unicode_lowercase_and_literally` | Sigue en verde: «Ñandú» y «ana_b» son válidos, y `_` no es comodín. Su nombre y su comentario dicen «lowercase»: se actualizan a NFKC_Casefold |
+| `contexts/iam/application/src/testing/contracts/account_repository.rs` | `compares_the_username_key_by_unicode_lowercase_and_literally` | Sigue en verde: «Ñandú» y «ana_b» son válidos, y `_` no es comodín. Su comentario suma la composición y «ß» → «ss» |
 | `contexts/iam/infrastructure-postgres/tests/corrupt_data.rs` | `an_invalid_username_is_a_fault`, `a_username_key_that_no_longer_matches_the_username_is_a_fault` | Siguen en verde. Son el motivo de la migración |
-| `apps/server/tests/auth_api.rs`, handlers de `identify` y `authenticate` | Los de mayúsculas y espacios (`…_in_another_casing`, `…_surrounding_spaces_…`) | Siguen en verde: NFKC_Casefold incluye lo que hoy hace `to_lowercase` |
+| `apps/server/tests/auth_api.rs`, handlers de `identify` y `authenticate` | Los de mayúsculas y espacios (`…_in_another_casing`, `…_surrounding_spaces_…`) | Siguen en verde: el plegado sigue usando `to_lowercase` |
 | Baterías de altas concurrentes | `concurrent_inserts_of_a_key_keep_one` (usernames `race-{round}`) | Siguen en verde: el guion está admitido |
-| `contexts/iam/domain/src/model/account/username.rs` | El comentario de `Username` y de `key()` (D13 b) | Se actualiza: la clave deja de ser «minúsculas» |
+| `contexts/iam/domain/src/model/account/username.rs` | El comentario de `Username` y de `key()` (D13 b) | Se actualiza: la clave compone y pliega «ß», además de pasar a minúsculas |
 
 ### 4. Limpieza, en cualquier momento
 
@@ -375,17 +403,24 @@ D22.
   conjunto se define por rangos de Unicode, sin usar la propiedad de
   alfabeto latino: letras latinas básicas, letras con tildes y eñes
   (Latin-1 Supplement, U+00C0–U+00FF sin `×` ni `÷`), dígitos y `.`, `_` y
-  `-`. Quedan fuera las formas de ancho completo, las ligaduras y los
-  superíndices. La clave de unicidad es la NFKC_Casefold, como defensa en
-  profundidad. Sin skeleton de UTS #39: con un solo alfabeto no hay
+  `-`. Quedan fuera las formas de ancho completo, las ligaduras, los
+  superíndices y Latin Extended-A (disparador: usuarios de idiomas que
+  necesiten «č», «ł», «ő» u otras letras de ese bloque). La clave se calcula
+  solo con std, porque el dominio solo admite std y el kernel
+  (`hex_2_core`): se componen las formas descompuestas de Latin-1 con una
+  tabla, se valida contra el conjunto y se pliega con `to_lowercase` más
+  «ß» → «ss». Equivale a NFKC_Casefold dentro del conjunto, y fuera de él la
+  validación rechaza antes. Lo fija un test exhaustivo sobre cada carácter
+  permitido. Sin skeleton de UTS #39: con un solo alfabeto no hay
   confusables entre alfabetos, y el skeleton produce falsos choques como «rn»
   contra «m». Los nombres en otros alfabetos irían en un nombre para mostrar
   aparte, sin uso como identidad. Es un cambio de contrato deliberado en
   `register`, `identify` y `authenticate`. Reemplaza lo aceptado sobre los
   homoglifos en la adopción (R31). Trabajo 6, tamaño S, antes del
-  despliegue. *(Rehecha dos veces el 2026-12-22: en #95 rechazaba los
-  alfabetos mezclados y agregaba el skeleton a la clave; en la primera
-  versión de #96, admitía `Script=Latin` y la clave era NFC en minúsculas.)*
+  despliegue. *(Rehecha tres veces el 2026-12-22: en #95 rechazaba los
+  alfabetos mezclados y agregaba el skeleton a la clave; en #96 admitía
+  primero `Script=Latin` con clave NFC en minúsculas, y después la clave era
+  NFKC_Casefold con una dependencia.)*
 
 ## Decisiones diferidas
 
@@ -397,4 +432,5 @@ que la reabre.
 | Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y cómo se obtiene la IP detrás de un proxy (trabajo 4) | Este roadmap | Con el trabajo 5, al publicar la imagen |
 | El contador de miembros: en el agregado, consultado o garantizado por la base | ADR 0002, T2 | Cuando exista `Membership` |
 | Dónde vive el contrato de los eventos entre contextos | ADR 0002, PER-2 | Con el primer flujo entre contextos |
+| Admitir Latin Extended-A en el username («č», «ł», «ő») | D33 | Con su disparador: usuarios de idiomas que necesiten letras de ese bloque |
 | Retomar el caso de estudio políglota | ADR 0002, DR8 | Con su disparador: el proyecto vuelve a pedir un contexto en otra familia de base |
