@@ -1,6 +1,7 @@
 use crate::sql_fault::{fault, migration_fault};
 use iam_application::ports::outbound::{
-    account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
+    account_repository::AccountRepository,
+    dtos::account_payloads::{AccountInsertion, AccountSave},
 };
 use iam_domain::model::account::{
     Account, account_id::AccountId, account_status::AccountStatus, code_validation::CodeValidation,
@@ -20,7 +21,8 @@ const USERNAME_KEY: &str = "accounts_username_key_key";
 const REGISTERED: &str = "registered";
 const ACTIVE: &str = "active";
 
-const COLUMNS: &str = "id, username, username_key, email, password_hash, status, verification_code";
+const COLUMNS: &str =
+    "id, username, username_key, email, password_hash, status, verification_code, version";
 
 /// Adaptador de `AccountRepository` sobre PostgreSQL.
 pub struct PostgresAccountAdapter {
@@ -47,12 +49,13 @@ impl PostgresAccountAdapter {
         row.map(AccountRow::into_account).transpose()
     }
 
-    /// Las claves nunca cambian y no hay bajas: si la fila existe, sigue
-    /// existiendo con las mismas claves entre el `UPDATE` y esta lectura.
-    async fn exists(&self, id: &AccountId) -> Result<bool, Fault> {
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1)")
+    /// El email y el username guardados de la cuenta, si existe. Las claves
+    /// nunca cambian y no hay bajas: lo que se lee aquí es lo que vio el
+    /// `UPDATE` anterior.
+    async fn stored_keys(&self, id: &AccountId) -> Result<Option<(String, String)>, Fault> {
+        sqlx::query_as("SELECT email, username FROM accounts WHERE id = $1")
             .bind(id.as_str())
-            .fetch_one(&self.pool)
+            .fetch_optional(&self.pool)
             .await
             .map_err(fault)
     }
@@ -67,6 +70,7 @@ struct AccountRow {
     password_hash: String,
     status: String,
     verification_code: Option<i32>,
+    version: i64,
 }
 
 impl FromRow<'_, PgRow> for AccountRow {
@@ -79,6 +83,7 @@ impl FromRow<'_, PgRow> for AccountRow {
             password_hash: row.try_get("password_hash")?,
             status: row.try_get("status")?,
             verification_code: row.try_get("verification_code")?,
+            version: row.try_get("version")?,
         })
     }
 }
@@ -110,12 +115,15 @@ impl AccountRow {
             (ACTIVE, None) => AccountStatus::Active,
             _ => return Err(Fault::new("dato corrupto: estado persistido inválido")),
         };
+        let version = u64::try_from(self.version)
+            .map_err(|_| Fault::new("dato corrupto: versión persistida negativa"))?;
         Ok(Account::restore(
             AccountId::new(self.id),
             username,
             email,
             password,
             status,
+            version,
         ))
     }
 }
@@ -132,6 +140,11 @@ fn status_columns(status: &AccountStatus) -> (&'static str, Option<i32>) {
         ),
         AccountStatus::Active => (ACTIVE, None),
     }
+}
+
+/// La versión en su columna `BIGINT`.
+fn stored_version(version: u64) -> i64 {
+    i64::try_from(version).expect("invariante: una versión cabe en BIGINT")
 }
 
 impl AccountRepository for PostgresAccountAdapter {
@@ -157,8 +170,9 @@ impl AccountRepository for PostgresAccountAdapter {
             let (status, code) = status_columns(account.status());
             let outcome = sqlx::query(
                 "INSERT INTO accounts \
-                 (id, username, username_key, email, password_hash, status, verification_code) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                 (id, username, username_key, email, password_hash, status, verification_code, \
+                 version) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
             )
             .bind(account.id().as_str())
             .bind(account.username().value())
@@ -167,6 +181,7 @@ impl AccountRepository for PostgresAccountAdapter {
             .bind(account.password().value())
             .bind(status)
             .bind(code)
+            .bind(stored_version(account.version()))
             .execute(&self.pool)
             .await;
             match outcome {
@@ -184,15 +199,19 @@ impl AccountRepository for PostgresAccountAdapter {
         })
     }
 
-    /// Actualiza la cuenta con el mismo id, email y username; con un id
-    /// desconocido no cambia ninguna fila. Con otro email o username
-    /// tampoco, y es `Fault`: son inmutables (contrato).
-    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
+    /// Actualiza la cuenta con el mismo id, email, username y versión, y sube
+    /// la versión en 1, en un solo `UPDATE`: dos `save` de la misma versión
+    /// no pueden ganar los dos (D26). Si no cambió ninguna fila, la fila dice
+    /// por qué: sin fila, un id desconocido (`Fault`); con otro email o
+    /// username, una clave inmutable cambiada (`Fault`); si no, otra versión
+    /// (`Stale`), porque la versión solo sube.
+    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<AccountSave, Fault>> {
         Box::pin(async move {
             let (status, code) = status_columns(account.status());
             let updated = sqlx::query(
-                "UPDATE accounts SET password_hash = $2, status = $3, verification_code = $4 \
-                 WHERE id = $1 AND email = $5 AND username = $6",
+                "UPDATE accounts SET password_hash = $2, status = $3, verification_code = $4, \
+                 version = version + 1 \
+                 WHERE id = $1 AND email = $5 AND username = $6 AND version = $7",
             )
             .bind(account.id().as_str())
             .bind(account.password().value())
@@ -200,14 +219,24 @@ impl AccountRepository for PostgresAccountAdapter {
             .bind(code)
             .bind(account.email().value())
             .bind(account.username().value())
+            .bind(stored_version(account.version()))
             .execute(&self.pool)
             .await
             .map_err(fault)?
             .rows_affected();
-            if updated == 0 && self.exists(account.id()).await? {
-                return Err(Fault::new("save cambia una clave única de una cuenta"));
+            if updated > 0 {
+                return Ok(AccountSave::Saved);
             }
-            Ok(())
+            match self.stored_keys(account.id()).await? {
+                None => Err(Fault::new("save de una cuenta que no existe")),
+                Some((email, username))
+                    if email != *account.email().value()
+                        || username != *account.username().value() =>
+                {
+                    Err(Fault::new("save cambia una clave única de una cuenta"))
+                }
+                Some(_) => Ok(AccountSave::Stale),
+            }
         })
     }
 }

@@ -1,5 +1,6 @@
 use communities_application::ports::outbound::{
-    community_repository::CommunityRepository, dtos::community_payloads::CommunityInsertion,
+    community_repository::CommunityRepository,
+    dtos::community_payloads::{CommunityInsertion, CommunitySave},
 };
 use communities_domain::model::community::{Community, community_id::CommunityId};
 use kernel::{BoxFuture, Fault};
@@ -62,16 +63,32 @@ impl CommunityRepository for InMemoryCommunityAdapter {
         })
     }
 
-    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>> {
+    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<CommunitySave, Fault>> {
         Box::pin(async move {
-            // Solo actualiza; el slug es inmutable (contrato).
-            if let Some(stored) = self.store().get_mut(community.id()) {
-                if stored.slug() != community.slug() {
-                    return Err(Fault::new("in-memory repository: save cambia el slug"));
-                }
-                *stored = community.clone();
+            // Comparar la versión y guardar bajo el mismo bloqueo: atómico (D26).
+            let mut communities = self.store();
+            // Solo actualiza (contrato): un id desconocido es `Fault`.
+            let Some(stored) = communities.get_mut(community.id()) else {
+                return Err(Fault::new(
+                    "in-memory repository: save de un id desconocido",
+                ));
+            };
+            // El slug es inmutable (contrato).
+            if stored.slug() != community.slug() {
+                return Err(Fault::new("in-memory repository: save cambia el slug"));
             }
-            Ok(())
+            if stored.version() != community.version() {
+                return Ok(CommunitySave::Stale);
+            }
+            *stored = Community::restore(
+                community.id().clone(),
+                community.owner_id().clone(),
+                community.slug().clone(),
+                community.name().clone(),
+                community.is_public(),
+                community.version() + 1,
+            );
+            Ok(CommunitySave::Saved)
         })
     }
 }

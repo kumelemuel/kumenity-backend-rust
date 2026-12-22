@@ -5,13 +5,16 @@
 //! hay casos por variante ni escenarios de la fábrica para provocarlas. Las
 //! respuestas de `insert` (`AccountInsertion`) tienen un caso cada una, y la
 //! unicidad, uno de altas concurrentes (PER-3). Toda cuenta entra por
-//! `insert`; `save` solo actualiza.
+//! `insert`; `save` solo actualiza, y solo si la versión de la cuenta sigue
+//! siendo la guardada (D26): `Saved` o `Stale`, con un caso cada una y uno de
+//! guardados concurrentes.
 //!
 //! Los casos y los helpers son `async fn` (D12, R16b); la fábrica también es
 //! async, para que un adaptador con IO real cree su pool dentro de `run`.
 
 use super::super::super::ports::outbound::{
-    account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
+    account_repository::AccountRepository,
+    dtos::account_payloads::{AccountInsertion, AccountSave},
 };
 use iam_domain::model::account::{
     Account, account_id::AccountId, account_status::AccountStatus, code_validation::CodeValidation,
@@ -35,6 +38,7 @@ fn account_with(id: &str, username: &str, email: &str, status: AccountStatus) ->
         Email::new(email.into()).expect("invariante: email de prueba válido"),
         HashedPassword::new(HASH.into()).expect("invariante: hash de prueba válido"),
         status,
+        0,
     )
 }
 
@@ -67,11 +71,11 @@ async fn insert(adapter: &impl AccountRepository, account: &Account) -> AccountI
         .expect("contrato: insert no falla con el adaptador sano")
 }
 
-async fn save(adapter: &impl AccountRepository, account: &Account) {
+async fn save(adapter: &impl AccountRepository, account: &Account) -> AccountSave {
     adapter
         .save(account)
         .await
-        .expect("contrato: save no falla con el adaptador sano");
+        .expect("contrato: save no falla con el adaptador sano")
 }
 
 async fn by_email(adapter: &impl AccountRepository, value: &str) -> Option<Snapshot> {
@@ -81,6 +85,15 @@ async fn by_email(adapter: &impl AccountRepository, value: &str) -> Option<Snaps
         .expect("contrato: find_by_email no falla con el adaptador sano")
         .as_ref()
         .map(snapshot)
+}
+
+/// La versión con la que se carga la cuenta del email, si existe.
+async fn version_of(adapter: &impl AccountRepository, value: &str) -> Option<u64> {
+    adapter
+        .find_by_email(value)
+        .await
+        .expect("contrato: find_by_email no falla con el adaptador sano")
+        .map(|account| account.version())
 }
 
 async fn by_username(adapter: &impl AccountRepository, value: &str) -> Option<Snapshot> {
@@ -121,6 +134,19 @@ pub async fn finds_by_username_what_was_inserted<R: AccountRepository, F: Future
         by_username(&adapter, "ana").await,
         Some(snapshot(&inserted))
     );
+}
+
+/// Un alta nace con la versión 0, y se encuentra con esa versión (D26).
+pub async fn finds_an_inserted_account_at_version_zero<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    insert(&adapter, &account("ana", "ana@example.com")).await;
+
+    assert_eq!(version_of(&adapter, "ana@example.com").await, Some(0));
 }
 
 /// "No existe" no es un error: `find_by_email` devuelve `None` (ERR-1).
@@ -388,8 +414,7 @@ pub async fn save_replaces_the_account_with_the_same_id<
     .await;
     let active = account_with("acc-1", "ana", "ana@example.com", AccountStatus::Active);
 
-    save(&adapter, &active).await;
-
+    assert_eq!(save(&adapter, &active).await, AccountSave::Saved);
     assert_eq!(
         by_email(&adapter, "ana@example.com").await,
         Some(snapshot(&active))
@@ -452,20 +477,154 @@ pub async fn save_with_another_username_is_a_fault<R: AccountRepository, F: Futu
     assert_eq!(by_username(&adapter, "ana").await, Some(snapshot(&stored)));
 }
 
-/// `save` no es un alta: con un id desconocido no crea nada (el alta, con su
-/// unicidad, es `insert`).
-pub async fn save_does_not_create_an_unknown_account<
+/// `save` solo actualiza: con un id desconocido es un invariante roto del
+/// llamador (una cuenta entra por `insert`), así que es `Fault` y no crea
+/// nada (D26).
+pub async fn save_of_an_unknown_id_is_a_fault<R: AccountRepository, F: Future<Output = R>>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+
+    let outcome = adapter.save(&account("ana", "ana@example.com")).await;
+
+    assert!(
+        outcome.is_err(),
+        "contrato: save de un id desconocido es Fault: {outcome:?}"
+    );
+    assert_eq!(by_email(&adapter, "ana@example.com").await, None);
+    assert_eq!(by_username(&adapter, "ana").await, None);
+}
+
+/// La cuenta del email, como la carga el adaptador (con su versión).
+async fn load(adapter: &impl AccountRepository, value: &str) -> Account {
+    adapter
+        .find_by_email(value)
+        .await
+        .expect("contrato: find_by_email no falla con el adaptador sano")
+        .expect("invariante: la cuenta del caso está guardada")
+}
+
+/// `account` con otro estado y la misma versión: lo que guardaría un caso de
+/// uso después de cambiarla.
+fn changed(account: &Account, status: AccountStatus) -> Account {
+    Account::restore(
+        account.id().clone(),
+        account.username().clone(),
+        account.email().clone(),
+        account.password().clone(),
+        status,
+        account.version(),
+    )
+}
+
+/// Guardar con la versión vigente responde `Saved` y sube la versión
+/// guardada en 1; la cuenta recargada se guarda otra vez (D26).
+pub async fn save_with_the_current_version_is_saved_and_bumps_it<
     R: AccountRepository,
     F: Future<Output = R>,
 >(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
+    insert(&adapter, &account("ana", "ana@example.com")).await;
+    let loaded = load(&adapter, "ana@example.com").await;
+    let active = changed(&loaded, AccountStatus::Active);
 
-    save(&adapter, &account("ana", "ana@example.com")).await;
+    assert_eq!(save(&adapter, &active).await, AccountSave::Saved);
+    let reloaded = load(&adapter, "ana@example.com").await;
+    assert_eq!(snapshot(&reloaded), snapshot(&active));
+    assert_eq!(reloaded.version(), loaded.version() + 1);
 
-    assert_eq!(by_email(&adapter, "ana@example.com").await, None);
-    assert_eq!(by_username(&adapter, "ana").await, None);
+    assert_eq!(save(&adapter, &reloaded).await, AccountSave::Saved);
+    assert_eq!(
+        version_of(&adapter, "ana@example.com").await,
+        Some(loaded.version() + 2)
+    );
+}
+
+/// Dos copias cargadas de la misma versión: la primera que se guarda
+/// responde `Saved`, y la segunda, `Stale`, sin guardar nada (D26).
+pub async fn save_of_a_stale_copy_is_stale<R: AccountRepository, F: Future<Output = R>>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    insert(&adapter, &account("ana", "ana@example.com")).await;
+    let first = load(&adapter, "ana@example.com").await;
+    let second = load(&adapter, "ana@example.com").await;
+    let first = changed(&first, AccountStatus::Active);
+    let second = changed(
+        &second,
+        AccountStatus::Registered {
+            code_validation: CodeValidation::new(654_321)
+                .expect("invariante: código de prueba válido"),
+        },
+    );
+
+    assert_eq!(save(&adapter, &first).await, AccountSave::Saved);
+    assert_eq!(save(&adapter, &second).await, AccountSave::Stale);
+
+    let stored = load(&adapter, "ana@example.com").await;
+    assert_eq!(snapshot(&stored), snapshot(&first));
+    assert_eq!(stored.version(), first.version() + 1);
+}
+
+/// Cuántas tareas guardan a la vez en cada ronda del caso concurrente de
+/// `save`.
+pub const SAVERS: usize = 8;
+
+fn race_email(round: usize) -> String {
+    format!("save-race-{round}@example.com")
+}
+
+/// Prepara una ronda del caso concurrente de `save`: da de alta su cuenta y
+/// devuelve la copia cargada que todas las tareas van a guardar.
+pub async fn load_for_a_save_race<R: AccountRepository>(adapter: &R, round: usize) -> Account {
+    let email = race_email(round);
+    insert(
+        adapter,
+        &account_with_id(
+            &format!("acc-save-{round}"),
+            &format!("saver-{round}"),
+            &email,
+        ),
+    )
+    .await;
+    changed(&load(adapter, &email).await, AccountStatus::Active)
+}
+
+/// Una tarea del caso concurrente de `save`.
+pub async fn race_to_save<R: AccountRepository>(adapter: &R, account: &Account) -> AccountSave {
+    save(adapter, account).await
+}
+
+/// En una ronda, exactamente una tarea responde `Saved` y las demás,
+/// `Stale`; la versión guardada subió una sola vez.
+pub async fn one_save_wins<R: AccountRepository>(
+    adapter: &R,
+    round: usize,
+    loaded: &Account,
+    outcomes: &[AccountSave],
+) {
+    assert_eq!(outcomes.len(), SAVERS);
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|o| **o == AccountSave::Saved)
+            .count(),
+        1,
+        "contrato: un solo save gana en la ronda {round}: {outcomes:?}"
+    );
+    assert!(
+        outcomes
+            .iter()
+            .all(|o| matches!(o, AccountSave::Saved | AccountSave::Stale)),
+        "{outcomes:?}"
+    );
+    assert_eq!(
+        version_of(adapter, &race_email(round)).await,
+        Some(loaded.version() + 1),
+        "contrato: la versión de la ronda {round} subió una vez"
+    );
 }
 
 /// Cuántos hilos compiten por una misma clave en cada ronda del caso
@@ -600,6 +759,14 @@ macro_rules! account_repository_contract {
 
             #[test]
             $(#[$attribute])*
+            fn finds_an_inserted_account_at_version_zero() {
+                ($run)(contract::finds_an_inserted_account_at_version_zero(
+                    || async { $new_adapter },
+                ));
+            }
+
+            #[test]
+            $(#[$attribute])*
             fn unknown_email_is_none_not_an_error() {
                 ($run)(contract::unknown_email_is_none_not_an_error(|| async { $new_adapter }));
             }
@@ -718,10 +885,53 @@ macro_rules! account_repository_contract {
 
             #[test]
             $(#[$attribute])*
-            fn save_does_not_create_an_unknown_account() {
-                ($run)(contract::save_does_not_create_an_unknown_account(
+            fn save_of_an_unknown_id_is_a_fault() {
+                ($run)(contract::save_of_an_unknown_id_is_a_fault(|| async { $new_adapter }));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn save_with_the_current_version_is_saved_and_bumps_it() {
+                ($run)(contract::save_with_the_current_version_is_saved_and_bumps_it(
                     || async { $new_adapter },
                 ));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn save_of_a_stale_copy_is_stale() {
+                ($run)(contract::save_of_a_stale_copy_is_stale(|| async { $new_adapter }));
+            }
+
+            /// D26: en cada ronda, tareas que cargaron la misma versión
+            /// guardan a la vez, en hilos reales soltados por una barrera.
+            #[test]
+            $(#[$attribute])*
+            fn concurrent_saves_of_a_version_keep_one() {
+                let adapter = ($run)(async { $new_adapter });
+                for round in 0..contract::ROUNDS {
+                    let loaded = ($run)(contract::load_for_a_save_race(&adapter, round));
+                    let barrier = std::sync::Barrier::new(contract::SAVERS);
+                    let outcomes: Vec<_> = std::thread::scope(|scope| {
+                        let savers: Vec<_> = (0..contract::SAVERS)
+                            .map(|_| {
+                                let (adapter, barrier, loaded) = (&adapter, &barrier, &loaded);
+                                scope.spawn(move || {
+                                    barrier.wait();
+                                    ($run)(contract::race_to_save(adapter, loaded))
+                                })
+                            })
+                            .collect();
+                        savers
+                            .into_iter()
+                            .map(|s| {
+                                s.join()
+                                    .expect("contrato: una tarea no entra en pánico")
+                            })
+                            .collect()
+                    });
+                    ($run)(contract::one_save_wins(&adapter, round, &loaded, &outcomes));
+                }
             }
 
             /// PER-3: en cada ronda, altas concurrentes de la misma clave en

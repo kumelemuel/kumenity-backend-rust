@@ -163,6 +163,7 @@ mod tests {
             dummy.email().clone(),
             dummy.password().clone(),
             *dummy.status(),
+            0,
         )]));
 
         let result = identify_with(repo, "dUMMY");

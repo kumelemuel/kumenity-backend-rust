@@ -34,6 +34,7 @@ fn account(id: &str, username: &str, email: &str, code: u32) -> Account {
             code_validation: CodeValidation::new(code)
                 .expect("invariante: código de prueba válido"),
         },
+        0,
     )
 }
 

@@ -5,7 +5,7 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-22, con las decisiones D23 a D33 (#94, #95) y D33 rehecha.
+Última revisión: 2026-12-22, con el trabajo 1 (concurrencia optimista, #97) hecho.
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -29,6 +29,7 @@ después de la adopción van en «Decisiones cerradas», en este documento.
 | «Se hace» #8 | `HashedPassword` y `CodeValidation` tienen un `Debug` a mano que imprime `<oculto>`, así que el `Debug` derivado de `Account` ya no muestra el hash ni el código pendiente. | #93 |
 | «Se hace» #1, #9 | Contar caracteres en vez de bytes (HEX-7.16 a HEX-7.18). `Problem` guarda el `StatusCode` (ERR-1.9). | #83, #85 |
 | Limpieza | Se borró `contexts/iam/Cargo.lock`, que seguía versionado. | #93 |
+| Concurrencia optimista en `save` (D26, trabajo 1 de «Antes del primer despliegue») | `Account` y `Community` llevan la versión con la que se cargaron (alta en 0; `restore` recibe la guardada). `save` responde `AccountSave` y `CommunitySave::{Saved, Stale}`: actualiza solo si la versión sigue siendo la guardada y la sube en 1. Un id desconocido es `Fault` (`save` solo actualiza). En memoria y en los Fake, comparar y escribir bajo el mismo `Mutex`; en Postgres, un solo `UPDATE … WHERE id AND version` y, sin filas afectadas, una lectura que distingue el id desconocido y la clave cambiada (`Fault`) de otra versión (`Stale`). Migración con la columna `version` (`BIGINT`, 0 por defecto, `CHECK >= 0`) en `accounts` y `communities`. Las baterías de los dos contextos suman cuatro casos, entre ellos `concurrent_saves_of_a_version_keep_one` (8 hilos reales por ronda). `verify_account` recarga la cuenta y reaplica el caso de uso ante `Stale`, hasta 3 intentos; después, `Fault` (el 500 que ya existía: el contrato HTTP no cambia). Los Fake ganan `stale_saves(n)` y, en iam, `overtaken_on_save_by(cuenta)`. | #97 |
 
 CI hoy: los jobs `rust` (fmt, clippy y tests), `rust-containers` (baterías
 contra Postgres) y `docker` (imagen y `HEALTHCHECK`).
@@ -71,39 +72,27 @@ contra Postgres) y `docker` (imagen y `HEALTHCHECK`).
 
 ### 3. Antes del primer despliegue con usuarios (D20)
 
-Seis trabajos. Del 1 al 5, en este orden; el 6 no depende de los otros y va
-en cualquier momento antes del despliegue. Cada uno va en su propio PR (o en
+Seis trabajos. El 1 ya está hecho (#97, en «Hecho»). Del 2 al 5, en este
+orden; el 6 no depende de los otros y va en cualquier momento antes del
+despliegue. Cada uno va en su propio PR (o en
 varios, si pasa de M). Tamaños como en la adopción: XS (<50 líneas), S (<200), M (<500)
 y L (>500).
 
 | Orden | Trabajo | Decisiones | «Se hace» | Tamaño | Contrato HTTP |
 |---|---|---|---|---|---|
-| 1 | Concurrencia optimista en `save` | D26 | parte de #12 | M | No cambia |
+| 1 | ~~Concurrencia optimista en `save`~~ **Hecho (#97)** | D26 | parte de #12 | M | No cambia |
 | 2 | Entrega del código y reenvío | D23 | #13 | L (dos PRs de M) | **Agrega** el endpoint de reenvío |
 | 3 | Código con HMAC, vencimiento e intentos | D24, D25, D29 | #12 | M | **Modifica** `/auth/verify` (D29, deliberado) |
 | 4 | Límite de frecuencia | D27, D30, D31 | #11 | M | **Agrega** el 429 a cuatro endpoints existentes |
 | 5 | Publicación de la imagen en GHCR | D28 | — | S | No cambia |
 | 6 | Usernames con caracteres latinos explícitos y clave plegada solo con std | D33 | — | S | **Modifica** `register`, `identify` y `authenticate` (D33, deliberado; ver abajo) |
 
-#### 1. Concurrencia optimista en `save` (D26). Tamaño M
+#### 1. Concurrencia optimista en `save` (D26). Hecho en #97
 
-- Columna `version` en `accounts` y en `communities`, con su migración.
-  `save` hace `UPDATE … WHERE id = $1 AND version = $2` y responde un
-  resultado esperado, `Saved` o `Stale`, como `insert` responde
-  `AccountInsertion` y `CommunityInsertion`. El agregado lleva la versión con
-  la que se cargó.
-- En los dos contextos: los puertos, el doble, el adaptador en memoria y el de
-  Postgres. Cada batería de contrato suma un caso concurrente: dos `save`
-  sobre la misma versión, en hilos reales, dejan uno `Saved` y otro `Stale`.
-- Ante `Stale`, el handler recarga el agregado y reaplica el caso de uso, y
-  reintenta hasta 3 veces. Si sigue chocando, es un `Fault`. Hoy el único
-  handler que llama a `save` es `verify_account` (iam). En communities ningún
-  caso de uso actualiza todavía, así que ahí el trabajo llega hasta el puerto
-  y las baterías.
-- Va primero porque el contador de intentos (trabajo 3) y el reenvío
-  (trabajo 2) actualizan `Account` y la necesitan.
-- **Contrato HTTP: no cambia.** El `Fault` después de 3 choques es el 500 que
-  ya existe.
+Lo que quedó está en «Hecho». Los trabajos 2 y 3 ya pueden guardar `Account`
+con `save`: un caso de uso nuevo que lo haga maneja `Stale` como
+`verify_account` (recarga y reaplica, hasta 3 intentos) y suma sus tests con
+`FakeAccountAdapter::stale_saves`.
 
 #### 2. Entrega del código de verificación (D23, «se hace» #13). Tamaño L
 
@@ -358,7 +347,7 @@ D22.
   agregado y devuelve un resultado esperado, `Saved` o `Stale`. Ante `Stale`,
   el handler recarga y reaplica el caso de uso hasta 3 veces. Si sigue
   chocando, es un `Fault`. Cierra la decisión de ADR 0001 sobre qué hace
-  `save` cuando choca la `version`. Trabajo 1.
+  `save` cuando choca la `version`. Trabajo 1, hecho en #97.
 - **D27. La enumeración de cuentas se acepta por diseño («se hace» #11).** El
   login en dos pasos con `identify` revela si un identificador está
   registrado en la app, no a qué comunidades pertenece. Se mitiga con límite

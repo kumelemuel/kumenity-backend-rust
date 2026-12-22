@@ -1,5 +1,6 @@
 use iam_application::ports::outbound::{
-    account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
+    account_repository::AccountRepository,
+    dtos::account_payloads::{AccountInsertion, AccountSave},
 };
 use iam_domain::model::account::{Account, account_id::AccountId, username::Username};
 use kernel::{BoxFuture, Fault};
@@ -81,18 +82,34 @@ impl AccountRepository for InMemoryAccountAdapter {
         })
     }
 
-    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
+    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<AccountSave, Fault>> {
         Box::pin(async move {
-            // Solo actualiza; el email y el username son inmutables (contrato).
-            if let Some(stored) = self.store().get_mut(account.id()) {
-                if stored.email() != account.email() || stored.username() != account.username() {
-                    return Err(Fault::new(
-                        "in-memory repository: save cambia una clave única",
-                    ));
-                }
-                *stored = account.clone();
+            // Comparar la versión y guardar bajo el mismo bloqueo: atómico (D26).
+            let mut accounts = self.store();
+            // Solo actualiza (contrato): un id desconocido es `Fault`.
+            let Some(stored) = accounts.get_mut(account.id()) else {
+                return Err(Fault::new(
+                    "in-memory repository: save de un id desconocido",
+                ));
+            };
+            // El email y el username son inmutables (contrato).
+            if stored.email() != account.email() || stored.username() != account.username() {
+                return Err(Fault::new(
+                    "in-memory repository: save cambia una clave única",
+                ));
             }
-            Ok(())
+            if stored.version() != account.version() {
+                return Ok(AccountSave::Stale);
+            }
+            *stored = Account::restore(
+                account.id().clone(),
+                account.username().clone(),
+                account.email().clone(),
+                account.password().clone(),
+                *account.status(),
+                account.version() + 1,
+            );
+            Ok(AccountSave::Saved)
         })
     }
 }

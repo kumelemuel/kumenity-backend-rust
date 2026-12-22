@@ -8,7 +8,8 @@
 //! tests de este crate y, con la feature `testing`, para los de otros crates.
 
 use super::ports::outbound::{
-    community_repository::CommunityRepository, dtos::community_payloads::CommunityInsertion,
+    community_repository::CommunityRepository,
+    dtos::community_payloads::{CommunityInsertion, CommunitySave},
 };
 use communities_domain::model::community::Community;
 use kernel::{BoxFuture, Fault, IdGenerator};
@@ -51,6 +52,9 @@ pub enum CommunityOperation {
 /// siguen el contrato (buscan lo guardado, `save` guarda). Es la forma de la
 /// plantilla (craft-backend 1.0.0-rc.3).
 ///
+/// Para que `save` responda `Stale` (D26), `stale_saves(n)`: simula otro
+/// `save` que gana entre la lectura y la escritura.
+///
 /// Casi igual a `InMemoryCommunityAdapter` mientras no haya persistencia real.
 /// No se fusionan: este es un doble de application; aquel, un adaptador de
 /// infraestructura (TDD-2).
@@ -61,6 +65,8 @@ pub struct FakeCommunityAdapter {
     failing: Vec<CommunityOperation>,
     /// `stale_reads()`: `find_by_slug` no ve lo guardado.
     stale_reads: bool,
+    /// `stale_saves(n)`: cuántos `save` más van a perder contra otro.
+    rivals: Mutex<usize>,
 }
 
 impl FakeCommunityAdapter {
@@ -70,6 +76,7 @@ impl FakeCommunityAdapter {
             failing_all: false,
             failing: Vec::new(),
             stale_reads: false,
+            rivals: Mutex::new(0),
         }
     }
 
@@ -96,6 +103,14 @@ impl FakeCommunityAdapter {
         self
     }
 
+    /// Los próximos `times` `save` de una comunidad guardada responden
+    /// `Stale` sin guardar nada: antes de cada uno, otro `save` gana y sube
+    /// la versión guardada (D26). Los siguientes siguen el contrato.
+    pub fn stale_saves(self, times: usize) -> Self {
+        *self.rivals.lock().expect("invariante: mutex sin envenenar") += times;
+        self
+    }
+
     /// Lo guardado, en orden de alta.
     pub fn saved(&self) -> Vec<Community> {
         self.communities
@@ -116,6 +131,18 @@ impl FakeCommunityAdapter {
             .lock()
             .expect("invariante: mutex sin envenenar"))
     }
+}
+
+/// `community`, como si se hubiera guardado con `version`.
+fn at_version(community: &Community, version: u64) -> Community {
+    Community::restore(
+        community.id().clone(),
+        community.owner_id().clone(),
+        community.slug().clone(),
+        community.name().clone(),
+        community.is_public(),
+        version,
+    )
 }
 
 impl CommunityRepository for FakeCommunityAdapter {
@@ -151,17 +178,32 @@ impl CommunityRepository for FakeCommunityAdapter {
         })
     }
 
-    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>> {
+    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<CommunitySave, Fault>> {
         Box::pin(async move {
+            // Comparar la versión y guardar bajo el mismo bloqueo: atómico (D26).
             let mut communities = self.store(CommunityOperation::Save)?;
-            // Solo actualiza; el slug es inmutable (contrato).
-            if let Some(existing) = communities.iter_mut().find(|c| c.id() == community.id()) {
-                if existing.slug() != community.slug() {
-                    return Err(Fault::new("fake repository: save cambia el slug"));
+            // Solo actualiza (contrato): un id desconocido es `Fault`.
+            let Some(existing) = communities.iter_mut().find(|c| c.id() == community.id()) else {
+                return Err(Fault::new("fake repository: save de un id desconocido"));
+            };
+            // Un rival gana antes: sube la versión guardada, y este pierde.
+            {
+                let mut rivals = self.rivals.lock().expect("invariante: mutex sin envenenar");
+                if *rivals > 0 {
+                    *rivals -= 1;
+                    *existing = at_version(existing, existing.version() + 1);
+                    return Ok(CommunitySave::Stale);
                 }
-                *existing = community.clone();
             }
-            Ok(())
+            // El slug es inmutable (contrato).
+            if existing.slug() != community.slug() {
+                return Err(Fault::new("fake repository: save cambia el slug"));
+            }
+            if existing.version() != community.version() {
+                return Ok(CommunitySave::Stale);
+            }
+            *existing = at_version(community, community.version() + 1);
+            Ok(CommunitySave::Saved)
         })
     }
 }
@@ -200,6 +242,32 @@ mod tests {
         )
     }
 
+    /// D26: two rivals win, so two saves are `Stale` and bump the stored
+    /// version; then a save of the reloaded community follows the contract.
+    #[test]
+    fn stale_saves_answers_stale_that_many_times() {
+        let adapter = FakeCommunityAdapter::empty().stale_saves(2);
+        let stored = community("rust-chile");
+        block_on(adapter.insert(&stored)).expect("invariante: insert sigue el contrato");
+
+        assert!(matches!(
+            block_on(adapter.save(&stored)),
+            Ok(CommunitySave::Stale)
+        ));
+        assert!(matches!(
+            block_on(adapter.save(&stored)),
+            Ok(CommunitySave::Stale)
+        ));
+        let reloaded = block_on(adapter.find_by_slug("rust-chile"))
+            .expect("invariante: el Fake responde")
+            .expect("invariante: la comunidad está guardada");
+        assert_eq!(reloaded.version(), 2);
+        assert!(matches!(
+            block_on(adapter.save(&reloaded)),
+            Ok(CommunitySave::Saved)
+        ));
+    }
+
     #[test]
     fn failing_on_save_fails_only_save() {
         let adapter = FakeCommunityAdapter::empty().failing_on(CommunityOperation::Save);
@@ -225,8 +293,10 @@ mod tests {
     #[test]
     fn failing_on_find_by_slug_fails_only_find_by_slug() {
         let adapter = FakeCommunityAdapter::empty().failing_on(CommunityOperation::FindBySlug);
+        let stored = community("rust-chile");
+        block_on(adapter.insert(&stored)).expect("invariante: insert sigue el contrato");
 
-        assert!(block_on(adapter.save(&community("rust-chile"))).is_ok());
+        assert!(block_on(adapter.save(&stored)).is_ok());
         assert!(block_on(adapter.find_by_slug("rust-chile")).is_err());
     }
 }

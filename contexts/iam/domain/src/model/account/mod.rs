@@ -23,6 +23,9 @@ pub struct Account {
     email: Email,
     password: HashedPassword,
     status: AccountStatus,
+    /// Con qué versión se cargó (D26): `save` solo guarda si sigue siendo la
+    /// del almacén. Un alta nace con 0.
+    version: u64,
 }
 
 impl Entity for Account {}
@@ -36,6 +39,7 @@ impl Account {
         email: Email,
         password: HashedPassword,
         status: AccountStatus,
+        version: u64,
     ) -> Self {
         Self {
             id,
@@ -43,6 +47,7 @@ impl Account {
             email,
             password,
             status,
+            version,
         }
     }
 
@@ -63,19 +68,22 @@ impl Account {
             AccountStatus::Registered {
                 code_validation: code,
             },
+            0,
         )
     }
 
     /// An account as it was saved: the adapter rebuilds it from its value
-    /// objects, without the rules of a registration (HEX-7.5).
+    /// objects, without the rules of a registration (HEX-7.5), with the
+    /// version it was saved with (D26).
     pub fn restore(
         id: AccountId,
         username: Username,
         email: Email,
         password: HashedPassword,
         status: AccountStatus,
+        version: u64,
     ) -> Self {
-        Self::new(id, username, email, password, status)
+        Self::new(id, username, email, password, status, version)
     }
 
     pub fn id(&self) -> &AccountId {
@@ -96,6 +104,12 @@ impl Account {
 
     pub fn status(&self) -> &AccountStatus {
         &self.status
+    }
+
+    /// The version it was loaded with (D26). Saving it is the store's job:
+    /// the aggregate never bumps it.
+    pub fn version(&self) -> u64 {
+        self.version
     }
 
     /// Only an active account signs in (HEX-7.2).
@@ -135,6 +149,7 @@ mod tests {
             HashedPassword::new(format!("$argon2id$secreto{}", "x".repeat(50)))
                 .expect("invariante: hash de prueba válido"),
             AccountFactory::pending(654_321),
+            0,
         );
 
         let debug = format!("{account:?}");
@@ -264,8 +279,43 @@ mod tests {
             Email::new("john@example.com".to_string()).expect("invariante: email de prueba válido"),
             HashedPassword::new("x".repeat(60)).expect("invariante: hash de prueba válido"),
             AccountStatus::Active,
+            7,
         );
 
         assert_eq!(account.status(), &AccountStatus::Active);
+        assert_eq!(account.version(), 7);
+    }
+
+    /// D26: a registration starts at version 0.
+    #[test]
+    fn create_starts_at_version_zero() {
+        let draft = AccountFactory::draft(
+            "john_doe".to_string(),
+            "john@example.com".to_string(),
+            "password123",
+        )
+        .expect("invariante: borrador de prueba válido");
+
+        let account = Account::create(
+            AccountId::new("acc-1".to_string()),
+            draft,
+            HashedPassword::new("x".repeat(60)).expect("invariante: hash de prueba válido"),
+            CodeValidation::new(123_123).expect("invariante: código de prueba válido"),
+        );
+
+        assert_eq!(account.version(), 0);
+    }
+
+    /// D26: confirming does not bump the version; the store does on save.
+    #[test]
+    fn confirm_keeps_the_loaded_version() {
+        let account = AccountFactory::dummy_account_with_status(AccountFactory::pending(123_123))
+            .at_version(4);
+
+        let confirmed = account
+            .confirm(CodeValidation::new(123_123).expect("invariante: código de prueba válido"))
+            .expect("confirm with the delivered code");
+
+        assert_eq!(confirmed.version(), 4);
     }
 }

@@ -36,6 +36,15 @@ impl AccountFactory {
             Email::new(email.to_string()).expect("invariante: email de prueba válido"),
             HashedPassword::new(DUMMY_HASH.to_string()).expect("invariante: hash de prueba válido"),
             status,
+            0,
         )
+    }
+}
+
+impl Account {
+    /// The same account, as if loaded at `version` (D26): for doubles and
+    /// tests that play the store. Production rebuilds it with `restore`.
+    pub fn at_version(self, version: u64) -> Self {
+        Self { version, ..self }
     }
 }
