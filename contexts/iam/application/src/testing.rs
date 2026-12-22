@@ -21,7 +21,7 @@ use iam_domain::model::account::{
 };
 use kernel::{BoxFuture, Fault, IdGenerator};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     future::Future,
     pin::pin,
     sync::{
@@ -64,6 +64,10 @@ pub enum AccountOperation {
 /// `failing_on(op)`: las demás operaciones siguen el contrato (buscan por el
 /// valor pedido, `save` guarda).
 ///
+/// Para que `save` responda `Stale` (D26), `stale_saves(n)` y
+/// `overtaken_on_save_by(cuenta)`: simulan otro `save` que gana entre la
+/// lectura y la escritura.
+///
 /// Casi igual a `InMemoryAccountAdapter` mientras no haya persistencia real.
 /// No se fusionan: este es un doble de application; aquel, un adaptador de
 /// infraestructura (TDD-2).
@@ -72,6 +76,16 @@ pub struct FakeAccountAdapter {
     failing: Vec<AccountOperation>,
     /// `stale_reads()`: `find_by_*` no ven lo guardado.
     stale_reads: bool,
+    /// Los `save` que van a perder, en orden, con lo que escribe el rival.
+    rivals: Mutex<VecDeque<Rival>>,
+}
+
+/// Otro `save` que gana antes que el siguiente de este doble.
+enum Rival {
+    /// Guarda la misma cuenta: solo sube la versión.
+    SameAccount,
+    /// Guarda esta cuenta en lugar de la guardada.
+    Writes(Account),
 }
 
 impl FakeAccountAdapter {
@@ -85,6 +99,7 @@ impl FakeAccountAdapter {
             accounts: Mutex::new(accounts.into_iter().collect()),
             failing: Vec::new(),
             stale_reads: false,
+            rivals: Mutex::new(VecDeque::new()),
         }
     }
 
@@ -116,6 +131,28 @@ impl FakeAccountAdapter {
         self
     }
 
+    /// Los próximos `times` `save` de una cuenta guardada responden `Stale`
+    /// sin guardar nada: antes de cada uno, otro `save` gana y sube la
+    /// versión guardada (D26). Los siguientes siguen el contrato.
+    pub fn stale_saves(self, times: usize) -> Self {
+        self.rivals
+            .lock()
+            .expect("invariante: mutex sin envenenar")
+            .extend(std::iter::repeat_with(|| Rival::SameAccount).take(times));
+        self
+    }
+
+    /// El próximo `save` de la cuenta con el id de `rival` responde `Stale`:
+    /// antes, otro `save` gana y deja guardada `rival`, con la versión
+    /// guardada más 1 (D26). Encolado después de los de `stale_saves`.
+    pub fn overtaken_on_save_by(self, rival: Account) -> Self {
+        self.rivals
+            .lock()
+            .expect("invariante: mutex sin envenenar")
+            .push_back(Rival::Writes(rival));
+        self
+    }
+
     /// Lo guardado, en orden de alta.
     pub fn saved(&self) -> Vec<Account> {
         self.accounts
@@ -133,6 +170,18 @@ impl FakeAccountAdapter {
             .lock()
             .expect("invariante: mutex sin envenenar"))
     }
+}
+
+/// `account`, como si se hubiera guardado con `version`.
+fn at_version(account: &Account, version: u64) -> Account {
+    Account::restore(
+        account.id().clone(),
+        account.username().clone(),
+        account.email().clone(),
+        account.password().clone(),
+        *account.status(),
+        version,
+    )
 }
 
 impl AccountRepository for FakeAccountAdapter {
@@ -193,6 +242,19 @@ impl AccountRepository for FakeAccountAdapter {
             let mut accounts = self.store(AccountOperation::Save)?;
             // Solo actualiza; el email y el username son inmutables (contrato).
             if let Some(existing) = accounts.iter_mut().find(|a| a.id() == account.id()) {
+                let rival = self
+                    .rivals
+                    .lock()
+                    .expect("invariante: mutex sin envenenar")
+                    .pop_front();
+                if let Some(rival) = rival {
+                    let written = match rival {
+                        Rival::SameAccount => existing.clone(),
+                        Rival::Writes(other) => other,
+                    };
+                    *existing = at_version(&written, existing.version() + 1);
+                    return Ok(AccountSave::Stale);
+                }
                 if existing.email() != account.email() || existing.username() != account.username()
                 {
                     return Err(Fault::new("fake repository: save cambia una clave única"));
