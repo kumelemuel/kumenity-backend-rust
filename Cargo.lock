@@ -25,6 +25,7 @@ dependencies = [
  "iam-application",
  "iam-infrastructure",
  "iam-infrastructure-postgres",
+ "iam-infrastructure-smtp",
  "infrastructure-stderr",
  "infrastructure-uuid",
  "jsonwebtoken",

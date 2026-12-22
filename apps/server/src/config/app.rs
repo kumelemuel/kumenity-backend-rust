@@ -1,4 +1,5 @@
-use crate::config::{error::ConfigError, jwt::JwtConfig, store::Store};
+use crate::config::{error::ConfigError, jwt::JwtConfig, smtp, store::Store};
+use iam_infrastructure_smtp::SmtpSettings;
 
 #[derive(Debug)]
 pub struct AppConfig {
@@ -8,6 +9,9 @@ pub struct AppConfig {
     /// Dónde persiste `communities` (`COMMUNITIES_STORE`,
     /// `COMMUNITIES_DATABASE_URL`).
     pub communities_store: Store,
+    /// El servidor SMTP que entrega los códigos de verificación (`SMTP_*`,
+    /// D23). Su `Debug` no muestra la contraseña.
+    pub smtp: SmtpSettings,
     /// `LOG_VERIFICATION_CODES`: writes each verification code to stderr.
     /// Only for development (`docker-compose.yml`); off when absent.
     pub log_verification_codes: bool,
@@ -25,11 +29,13 @@ impl AppConfig {
         let iam_store = Store::from_vars(&var, "IAM_STORE", "IAM_DATABASE_URL")?;
         let communities_store =
             Store::from_vars(&var, "COMMUNITIES_STORE", "COMMUNITIES_DATABASE_URL")?;
+        let smtp = smtp::from_vars(&var)?;
         let log_verification_codes = flag(&var, "LOG_VERIFICATION_CODES")?;
         Ok(Self {
             jwt,
             iam_store,
             communities_store,
+            smtp,
             log_verification_codes,
         })
     }
@@ -53,6 +59,10 @@ mod tests {
         let mut pairs = vec![
             ("JWT_SECRET", "s3cr3t-that-must-never-be-logged-ok"),
             ("JWT_EXPIRATION_TIME", "60"),
+            ("SMTP_HOST", "mailpit"),
+            ("SMTP_PORT", "1025"),
+            ("SMTP_FROM", "no-reply@example.com"),
+            ("SMTP_TLS", "none"),
         ];
         pairs.extend_from_slice(extra);
         move |name| {
@@ -101,6 +111,18 @@ mod tests {
             config.communities_store,
             Store::Postgres { ref url } if url == "postgres://db/communities"
         ));
+    }
+
+    /// D23: sin la configuración SMTP, el servidor no arranca.
+    #[test]
+    fn requires_the_smtp_configuration() {
+        let result = AppConfig::from_vars(|name| {
+            (name != "SMTP_HOST")
+                .then(|| with_stores(&[])(name))
+                .flatten()
+        });
+
+        assert!(matches!(result, Err(ConfigError::Missing("SMTP_HOST"))));
     }
 
     #[test]

@@ -1,6 +1,7 @@
-# Desarrollo local: el servidor y su PostgreSQL, con una base y un usuario por
-# contexto (docker/postgres/init.sql; ADR 0001 y 0002). Las migraciones las
-# aplica el servidor al arrancar.
+# Desarrollo local: el servidor, su PostgreSQL, con una base y un usuario por
+# contexto (docker/postgres/init.sql; ADR 0001 y 0002), y Mailpit, que recibe
+# los códigos de verificación (D23). Las migraciones las aplica el servidor al
+# arrancar. Los correos se leen en http://localhost:8025 (MAILPIT_UI_PORT).
 #
 # Las variables salen del entorno o de `.env` (copia de `.env.example`),
 # que compose lee para la interpolación. JWT_SECRET no tiene valor por
@@ -21,11 +22,26 @@ services:
       timeout: 5s
       retries: 20
 
+  # SMTP de desarrollo: acepta todo, sin TLS ni autenticación, y no entrega a
+  # nadie. Su interfaz web muestra los mensajes.
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
   app:
     build: .
     image: kumenity-backend:dev
     depends_on:
       db:
+        condition: service_healthy
+      mailpit:
         condition: service_healthy
     ports:
       - "${APP_PORT:-3000}:3000"
@@ -36,6 +52,10 @@ services:
       IAM_DATABASE_URL: postgres://iam:iam@db:5432/iam
       COMMUNITIES_STORE: postgres
       COMMUNITIES_DATABASE_URL: postgres://communities:communities@db:5432/communities
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_FROM: Kumenity <no-reply@kumenity.local>
+      SMTP_TLS: none
       # Desarrollo: cada código de verificación de POST /auth/register sale
       # en `docker compose logs app`. Se apaga con LOG_VERIFICATION_CODES=false.
       LOG_VERIFICATION_CODES: ${LOG_VERIFICATION_CODES:-true}
