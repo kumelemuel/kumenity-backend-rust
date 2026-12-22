@@ -52,6 +52,9 @@ pub enum CommunityOperation {
 /// siguen el contrato (buscan lo guardado, `save` guarda). Es la forma de la
 /// plantilla (craft-backend 1.0.0-rc.3).
 ///
+/// Para que `save` responda `Stale` (D26), `stale_saves(n)`: simula otro
+/// `save` que gana entre la lectura y la escritura.
+///
 /// Casi igual a `InMemoryCommunityAdapter` mientras no haya persistencia real.
 /// No se fusionan: este es un doble de application; aquel, un adaptador de
 /// infraestructura (TDD-2).
@@ -62,6 +65,8 @@ pub struct FakeCommunityAdapter {
     failing: Vec<CommunityOperation>,
     /// `stale_reads()`: `find_by_slug` no ve lo guardado.
     stale_reads: bool,
+    /// `stale_saves(n)`: cuántos `save` más van a perder contra otro.
+    rivals: Mutex<usize>,
 }
 
 impl FakeCommunityAdapter {
@@ -71,6 +76,7 @@ impl FakeCommunityAdapter {
             failing_all: false,
             failing: Vec::new(),
             stale_reads: false,
+            rivals: Mutex::new(0),
         }
     }
 
@@ -94,6 +100,14 @@ impl FakeCommunityAdapter {
     /// `insert` sigue el contrato.
     pub fn stale_reads(mut self) -> Self {
         self.stale_reads = true;
+        self
+    }
+
+    /// Los próximos `times` `save` de una comunidad guardada responden
+    /// `Stale` sin guardar nada: antes de cada uno, otro `save` gana y sube
+    /// la versión guardada (D26). Los siguientes siguen el contrato.
+    pub fn stale_saves(self, times: usize) -> Self {
+        *self.rivals.lock().expect("invariante: mutex sin envenenar") += times;
         self
     }
 
@@ -172,6 +186,15 @@ impl CommunityRepository for FakeCommunityAdapter {
             let Some(existing) = communities.iter_mut().find(|c| c.id() == community.id()) else {
                 return Err(Fault::new("fake repository: save de un id desconocido"));
             };
+            // Un rival gana antes: sube la versión guardada, y este pierde.
+            {
+                let mut rivals = self.rivals.lock().expect("invariante: mutex sin envenenar");
+                if *rivals > 0 {
+                    *rivals -= 1;
+                    *existing = at_version(existing, existing.version() + 1);
+                    return Ok(CommunitySave::Stale);
+                }
+            }
             // El slug es inmutable (contrato).
             if existing.slug() != community.slug() {
                 return Err(Fault::new("fake repository: save cambia el slug"));
@@ -217,6 +240,32 @@ mod tests {
             CommunityName::new("Rust Chile".into()).expect("invariante: nombre de prueba válido"),
             true,
         )
+    }
+
+    /// D26: two rivals win, so two saves are `Stale` and bump the stored
+    /// version; then a save of the reloaded community follows the contract.
+    #[test]
+    fn stale_saves_answers_stale_that_many_times() {
+        let adapter = FakeCommunityAdapter::empty().stale_saves(2);
+        let stored = community("rust-chile");
+        block_on(adapter.insert(&stored)).expect("invariante: insert sigue el contrato");
+
+        assert!(matches!(
+            block_on(adapter.save(&stored)),
+            Ok(CommunitySave::Stale)
+        ));
+        assert!(matches!(
+            block_on(adapter.save(&stored)),
+            Ok(CommunitySave::Stale)
+        ));
+        let reloaded = block_on(adapter.find_by_slug("rust-chile"))
+            .expect("invariante: el Fake responde")
+            .expect("invariante: la comunidad está guardada");
+        assert_eq!(reloaded.version(), 2);
+        assert!(matches!(
+            block_on(adapter.save(&reloaded)),
+            Ok(CommunitySave::Saved)
+        ));
     }
 
     #[test]
