@@ -27,6 +27,13 @@ impl CodeValidation {
 mod tests {
     use super::*;
     #[test]
+    fn debug_does_not_print_the_code() {
+        let code = CodeValidation::new(654_321).expect("invariante: código de prueba válido");
+
+        assert!(!format!("{code:?}").contains("654321"));
+    }
+
+    #[test]
     fn accepts_six_digits_value() {
         assert!(CodeValidation::new(100_000).is_ok());
         assert!(CodeValidation::new(999_999).is_ok());

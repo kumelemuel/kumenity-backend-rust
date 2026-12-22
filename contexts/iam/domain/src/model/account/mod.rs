@@ -125,6 +125,24 @@ impl Account {
 #[cfg(test)]
 mod tests {
     use super::{account_factory::AccountFactory, *};
+
+    #[test]
+    fn debug_prints_neither_the_hash_nor_the_pending_code() {
+        let account = Account::restore(
+            AccountId::new("acc-1".to_string()),
+            Username::new("john_doe".to_string()).expect("invariante: username de prueba válido"),
+            Email::new("john@example.com".to_string()).expect("invariante: email de prueba válido"),
+            HashedPassword::new(format!("$argon2id$secreto{}", "x".repeat(50)))
+                .expect("invariante: hash de prueba válido"),
+            AccountFactory::pending(654_321),
+        );
+
+        let debug = format!("{account:?}");
+
+        assert!(debug.contains("john_doe"), "{debug}");
+        assert!(!debug.contains("secreto"), "{debug}");
+        assert!(!debug.contains("654321"), "{debug}");
+    }
     #[test]
     fn create_uses_the_given_id_and_code() {
         let draft = AccountFactory::draft(

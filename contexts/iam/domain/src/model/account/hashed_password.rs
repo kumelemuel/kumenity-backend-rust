@@ -35,6 +35,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn debug_does_not_print_the_hash() {
+        let hash = HashedPassword::new(format!("$argon2id$secreto{}", "x".repeat(50)))
+            .expect("invariante: hash de prueba válido");
+
+        assert!(!format!("{hash:?}").contains("secreto"));
+    }
+
+    #[test]
     fn creates_valid_hashed_password() {
         let hash = HashedPassword::new(String::from(
             "$argon2id$v=19$m=65536,t=2,p=1$hashhashhashhashhashhashhashhashhash",
