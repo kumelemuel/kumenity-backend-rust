@@ -5,10 +5,12 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-22, con #93 (sobre #92).
+Última revisión: 2026-12-22, con las decisiones D23 a D28 (después de #93).
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
-mergeados y el repo.
+mergeados y el repo. Las decisiones siguen la numeración del registro de la
+adopción (D1 a D22, en `docs/harness-adoption/archive.md`). Las que se toman
+después de la adopción van en «Decisiones cerradas», en este documento.
 
 ## Hecho
 
@@ -69,22 +71,106 @@ contra Postgres) y `docker` (imagen y `HEALTHCHECK`).
 
 ### 3. Antes del primer despliegue con usuarios (D20)
 
-En este orden, porque cada uno se apoya en el anterior:
+Cinco trabajos, en este orden. Cada uno va en su propio PR (o en varios, si
+pasa de M). Tamaños como en la adopción: XS (<50 líneas), S (<200), M (<500)
+y L (>500).
 
-1. **«Se hace» #13, entregar el código de verificación.** Un puerto de
-   notificación y su adaptador. Hoy el código solo sale por stderr (#91).
-   Tamaño M. Abre la decisión del proveedor (ver abajo).
-2. **«Se hace» #12, limitar los intentos del código.** Un contador en
-   `Account`, con concurrencia optimista en `save` (`version` en la fila, ADR
-   0001). En el mismo punto se decide si el código se guarda con hash. Tamaño
-   M.
-3. **«Se hace» #11, cerrar la enumeración** por `/auth/identify` y
-   `/auth/verify`. Pide una decisión de producto. Tamaño S.
-4. **Publicar la imagen y el destino del despliegue.** Hoy el CI construye la
-   imagen y no la publica. No hay registro ni entorno. Pide una decisión (ver
-   abajo).
-5. **Reevaluar los homoglifos en el username** (aceptado en la adopción, se
-   reevalúa con D20).
+| Orden | Trabajo | Decisiones | «Se hace» | Tamaño | Contrato HTTP |
+|---|---|---|---|---|---|
+| 1 | Concurrencia optimista en `save` | D26 | parte de #12 | M | No cambia |
+| 2 | Entrega del código y reenvío | D23 | #13 | L (dos PRs de M) | **Agrega** el endpoint de reenvío |
+| 3 | Código con HMAC, vencimiento e intentos | D24, D25 | #12 | M | No cambia si se conserva la respuesta de hoy (ver abajo) |
+| 4 | Límite de frecuencia | D27 | #11 | M | **Agrega** el 429 a tres endpoints existentes |
+| 5 | Publicación de la imagen en GHCR | D28 | — | S | No cambia |
+
+#### 1. Concurrencia optimista en `save` (D26). Tamaño M
+
+- Columna `version` en `accounts` y en `communities`, con su migración.
+  `save` hace `UPDATE … WHERE id = $1 AND version = $2` y responde un
+  resultado esperado, `Saved` o `Stale`, como `insert` responde
+  `AccountInsertion` y `CommunityInsertion`. El agregado lleva la versión con
+  la que se cargó.
+- En los dos contextos: los puertos, el doble, el adaptador en memoria y el de
+  Postgres. Cada batería de contrato suma un caso concurrente: dos `save`
+  sobre la misma versión, en hilos reales, dejan uno `Saved` y otro `Stale`.
+- Ante `Stale`, el handler recarga el agregado y reaplica el caso de uso, y
+  reintenta hasta 3 veces. Si sigue chocando, es un `Fault`. Hoy el único
+  handler que llama a `save` es `verify_account` (iam). En communities ningún
+  caso de uso actualiza todavía, así que ahí el trabajo llega hasta el puerto
+  y las baterías.
+- Va primero porque el contador de intentos (trabajo 3) y el reenvío
+  (trabajo 2) actualizan `Account` y la necesitan.
+- **Contrato HTTP: no cambia.** El `Fault` después de 3 choques es el 500 que
+  ya existe.
+
+#### 2. Entrega del código de verificación (D23, «se hace» #13). Tamaño L
+
+Conviene partirlo en dos PRs de tamaño M:
+
+- **2a. Puerto y adaptador.** Un puerto de salida en iam (por ejemplo
+  `VerificationCodeDelivery`) y un adaptador SMTP genérico con `lettre`. El
+  servidor SMTP se configura por variables de entorno. Mailpit se suma al
+  `docker-compose.yml` para desarrollo. El alta envía el código por el
+  puerto.
+- **2b. Reenviar el código.** Un caso de uso nuevo, con su endpoint, que
+  genera un código nuevo, lo guarda (con `save`, trabajo 1) y lo envía. Tiene
+  su propio límite de frecuencia. Al terminar se retira
+  `LOG_VERIFICATION_CODES` (#91): su decorador, la variable de
+  `.env.example` y la de compose. En desarrollo, el código se lee en Mailpit.
+- **Contrato HTTP: agrega, no modifica.** El endpoint de reenvío es nuevo,
+  con su 429 cuando se pasa del límite. Hay que fijar en 2b el `code` del 429
+  de reenvío, que el trabajo 4 reutiliza o distingue.
+- **A cuidar para que `register` no cambie:** si falla el envío, el alta
+  tiene que seguir respondiendo como hoy (la cuenta ya está guardada, y el
+  usuario puede pedir un reenvío). Si el alta respondiera 500 por un fallo
+  de SMTP, el trabajo modificaría un endpoint existente.
+
+#### 3. Código con HMAC, vencimiento e intentos (D24, D25, «se hace» #12). Tamaño M
+
+- El código se guarda como HMAC-SHA256 con una clave propia en una variable
+  de entorno, distinta de `JWT_SECRET` y obligatoria. Vence a los 30 minutos
+  (pide un reloj inyectado para probarlo).
+- Un contador de intentos fallidos en `Account`. El quinto intento fallido
+  invalida el código, y hay que pedir otro (trabajo 2). Guardar el contador
+  es lo que pide la concurrencia optimista del trabajo 1.
+- Migración: las columnas del código pasan a guardar el HMAC, el vencimiento
+  y el contador. Los códigos pendientes que ya estén guardados en claro se
+  invalidan (sin usuarios reales, alcanza con eso).
+- **Contrato HTTP: hay que decidirlo (señalado).** Hoy un código incorrecto
+  responde 400 `IAM_ACCOUNT_INVALID_VERIFICATION`. Si el código vencido o
+  agotado responde lo mismo, `/auth/verify` no cambia. Si responde un `code`
+  propio (para que el cliente ofrezca «pedir otro código»), **modifica un
+  endpoint existente**: un `code` nuevo en una respuesta que hoy tiene uno
+  solo. Queda en «Decisiones abiertas».
+
+#### 4. Límite de frecuencia (D27). Tamaño M
+
+- En `identify`, `register` y `authenticate`, por IP y por identificador. Al
+  superarlo, 429 Problem con su propio `code`.
+- La IP detrás de un proxy (qué cabecera se cree y desde qué saltos) queda
+  configurable. Se completa cuando se elija el destino del despliegue.
+- Es la mitigación de la enumeración aceptada en D27. Cierra «se hace» #11
+  como aceptado, con esa mitigación.
+- **Contrato HTTP: agrega, no modifica.** El 429 es una respuesta nueva en
+  tres endpoints existentes. Sus respuestas de hoy no cambian. Los clientes
+  tienen que conocerla.
+- **Señalado:** `/auth/verify` no está en la lista, aunque D27 lo nombra como
+  vía de enumeración («se hace» #11) y sus intentos por cuenta ya quedan
+  limitados por D25. Queda en «Decisiones abiertas» si también lleva límite
+  por IP.
+
+#### 5. Publicación de la imagen en GHCR (D28). Tamaño S
+
+- Un job de Actions publica la imagen en GitHub Container Registry con el
+  `GITHUB_TOKEN` del workflow (`packages: write`), después de que pase el job
+  `docker`. Las etiquetas (SHA, `latest`, versiones) se fijan en ese PR.
+- No cubre el destino del despliegue, que sigue abierto.
+- **Contrato HTTP: no cambia.**
+
+#### Después de los cinco
+
+- **Reevaluar los homoglifos en el username** (aceptado en la adopción, se
+  reevalúa con D20).
 
 ### 4. Limpieza, en cualquier momento
 
@@ -112,16 +198,52 @@ Se hacen cuando aparece un tag nuevo, con
 es v1.6.1 y ya está adoptado. `main` de ai-harness tiene commits posteriores
 (#73: la base de prueba como servicio), pero ningún tag los incluye todavía.
 
+## Decisiones cerradas
+
+Tomadas el 2026-12-22, después de la adopción. Siguen la numeración de D1 a
+D22.
+
+- **D23. Entrega del código de verificación («se hace» #13).** Un puerto en
+  iam (por ejemplo `VerificationCodeDelivery`) con un adaptador SMTP genérico
+  (`lettre`). Mailpit en el `docker-compose.yml` para desarrollo. El
+  proveedor de producción se elige por configuración cuando se defina el
+  destino del despliegue. Hay un caso de uso «reenviar código» con límite de
+  frecuencia. Trabajo 2.
+- **D24. El código se guarda con HMAC-SHA256.** Con una clave propia en una
+  variable de entorno, distinta de `JWT_SECRET`. Vence a los 30 minutos.
+  Cierra la decisión de ADR 0001 sobre si el código se guarda con hash.
+  Trabajo 3.
+- **D25. 5 intentos fallidos por código.** Al llegar al límite, el código se
+  invalida y hay que pedir otro. Trabajo 3.
+- **D26. Concurrencia optimista en `save`.** `save` usa la versión del
+  agregado y devuelve un resultado esperado, `Saved` o `Stale`. Ante `Stale`,
+  el handler recarga y reaplica el caso de uso hasta 3 veces. Si sigue
+  chocando, es un `Fault`. Cierra la decisión de ADR 0001 sobre qué hace
+  `save` cuando choca la `version`. Trabajo 1.
+- **D27. La enumeración de cuentas se acepta por diseño («se hace» #11).** El
+  login en dos pasos con `identify` revela si un identificador está
+  registrado en la app, no a qué comunidades pertenece. Se mitiga con límite
+  de frecuencia, sin cambios de contrato en `register`, `verify` ni
+  `identify` (sus respuestas de hoy se mantienen; el 429 se agrega). El
+  señuelo de `authenticate` (D6) se mantiene. **Disparadores de
+  reevaluación:** que estar registrado pase a ser un dato sensible, o que se
+  detecte abuso de `identify`. Trabajo 4.
+- **D28. La imagen se publica en GHCR.** Desde Actions, con el
+  `GITHUB_TOKEN` del workflow. Cierra la mitad «registro» de la decisión
+  sobre imágenes y despliegue; el destino sigue abierto. Trabajo 5.
+
 ## Decisiones abiertas
+
+Faltan por cerrar las siguientes. Las primeras cinco vienen de antes; las
+tres últimas salieron al ordenar los trabajos de D23 a D28.
 
 | Decisión | Dónde nace | Quién decide |
 |---|---|---|
-| Cómo se cierra la enumeración de cuentas («se hace» #11) | P1 | Producto (el usuario) |
-| Proveedor de correo para entregar el código («se hace» #13) | P1 | El usuario |
-| Si el código de verificación se guarda con hash | ADR 0001, Consecuencias | Con «se hace» #12 |
-| Qué hace `save` cuando choca la `version`: reintenta o responde conflicto | ADR 0001, Decisión | Con «se hace» #12 |
-| Registro de imágenes y destino del despliegue | Este roadmap | El usuario |
+| Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y cómo se obtiene la IP detrás de un proxy (trabajo 4) | Este roadmap | El usuario |
 | El contador de miembros: en el agregado, consultado o garantizado por la base | ADR 0002, T2 | Al diseñar `Membership` |
 | Dónde vive el contrato de los eventos entre contextos | ADR 0002, PER-2 | Con el primer flujo entre contextos |
 | Retomar el caso de estudio políglota | ADR 0002, DR8 | El usuario |
 | Normalizar los confusables del username (UTS #39) | Adopción, aceptado | Con D20 |
+| Qué responde `/auth/verify` con un código vencido o agotado: el 400 de hoy o un `code` propio (este último modifica un endpoint existente) | Trabajo 3 | El usuario, antes del trabajo 3 |
+| Si `/auth/verify` también lleva límite de frecuencia por IP | Trabajo 4, D27 | El usuario, antes del trabajo 4 |
+| Los umbrales de los límites (reenvío, `identify`, `register`, `authenticate`) y dónde se guardan los contadores (en memoria por instancia o compartidos) | Trabajos 2 y 4 | Con cada trabajo; lo compartido, con el destino del despliegue |
