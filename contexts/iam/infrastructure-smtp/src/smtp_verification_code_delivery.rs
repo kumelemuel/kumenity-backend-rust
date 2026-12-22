@@ -70,6 +70,8 @@ impl SmtpVerificationCodeDeliveryAdapter {
             .subject(SUBJECT)
             .header(ContentType::TEXT_PLAIN)
             .body(body(code))
+            // Defensivo: el builder solo falla sin remitente o sin
+            // destinatario, y los dos están puestos arriba.
             .map_err(|_| invalid("mensaje inválido"))
     }
 }

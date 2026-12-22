@@ -10,6 +10,12 @@ use kernel::Fault;
 use lettre::transport::smtp::Error;
 
 /// Un error del transporte SMTP, por su clase y su código de respuesta.
+///
+/// Cada error de lettre tiene una sola clase (su `Kind`), así que el orden
+/// de la escalera no cambia el resultado. lettre clasifica un handshake de
+/// TLS fallido como error de conexión, así que `error de TLS` queda para el
+/// armado del conector. Las clases que los tests no provocan, y por qué,
+/// están en `tests/smtp_dialogue.rs`.
 pub(crate) fn fault(error: &Error) -> Fault {
     let kind = if error.is_timeout() {
         "sin respuesta a tiempo"

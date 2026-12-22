@@ -82,3 +82,48 @@ fn a_rejected_recipient_is_a_fault_without_secrets() {
         assert_hides_secrets(&fault, "smtp: rechazo permanente del servidor (550)");
     });
 }
+
+/// Un `SMTP_FROM` que no es una dirección detiene el arranque, y el `Fault`
+/// no repite el valor recibido.
+#[test]
+fn a_sender_that_is_not_an_address_is_a_startup_fault_without_the_value() {
+    let settings = SmtpSettings {
+        host: "127.0.0.1".into(),
+        port: closed_port(),
+        from: "remitente-secreto sin arroba".into(),
+        credentials: None,
+        tls: SmtpTls::None,
+    };
+
+    let fault = SmtpVerificationCodeDeliveryAdapter::new(&settings)
+        .err()
+        .expect("el arranque falla");
+
+    let shown = format!("{} | {:?}", fault.detail(), fault.detail());
+    assert!(!shown.contains("remitente-secreto"), "{shown}");
+    assert_eq!(
+        fault.detail().to_string(),
+        "smtp: remitente inválido (SMTP_FROM)"
+    );
+}
+
+/// `Email` acepta un local con espacios y `Mailbox` no: la entrega falla
+/// antes de conectar, y el `Fault` (que va al `FaultReporter`, D32) no lleva
+/// la dirección ni el código.
+#[test]
+fn a_recipient_the_mailer_refuses_is_a_fault_without_the_address() {
+    on_runtime(async {
+        let settings = SmtpSettings {
+            host: "127.0.0.1".into(),
+            port: closed_port(),
+            from: "no-reply@example.com".into(),
+            credentials: None,
+            tls: SmtpTls::None,
+        };
+
+        let fault = fault_of(&settings, "dos palabras@example.com").await;
+
+        assert!(!fault.detail().to_string().contains("palabras"));
+        assert_hides_secrets(&fault, "smtp: destinatario inválido");
+    });
+}
