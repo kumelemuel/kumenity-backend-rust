@@ -1,3 +1,4 @@
+use crate::sql_fault::{fault, migration_fault};
 use iam_application::ports::outbound::{
     account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
 };
@@ -30,8 +31,8 @@ impl PostgresAccountAdapter {
     /// Abre el pool y aplica las migraciones pendientes (embebidas en el
     /// binario). Un error aquí es de arranque: lo informa `main`.
     pub async fn connect(url: &str) -> Result<Self, Fault> {
-        let pool = PgPoolOptions::new().connect(url).await?;
-        sqlx::migrate!().run(&pool).await?;
+        let pool = PgPoolOptions::new().connect(url).await.map_err(fault)?;
+        sqlx::migrate!().run(&pool).await.map_err(migration_fault)?;
         Ok(Self { pool })
     }
 
@@ -41,19 +42,19 @@ impl PostgresAccountAdapter {
         ))
         .bind(value)
         .fetch_optional(&self.pool)
-        .await?;
+        .await
+        .map_err(fault)?;
         row.map(AccountRow::into_account).transpose()
     }
 
     /// Las claves nunca cambian y no hay bajas: si la fila existe, sigue
     /// existiendo con las mismas claves entre el `UPDATE` y esta lectura.
     async fn exists(&self, id: &AccountId) -> Result<bool, Fault> {
-        Ok(
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1)")
-                .bind(id.as_str())
-                .fetch_one(&self.pool)
-                .await?,
-        )
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1)")
+            .bind(id.as_str())
+            .fetch_one(&self.pool)
+            .await
+            .map_err(fault)
     }
 }
 
@@ -178,7 +179,7 @@ impl AccountRepository for PostgresAccountAdapter {
                     Ok(AccountInsertion::UsernameTaken)
                 }
                 // La clave primaria (un id repetido) o cualquier otra falla.
-                Err(error) => Err(error.into()),
+                Err(error) => Err(fault(error)),
             }
         })
     }
@@ -200,7 +201,8 @@ impl AccountRepository for PostgresAccountAdapter {
             .bind(account.email().value())
             .bind(account.username().value())
             .execute(&self.pool)
-            .await?
+            .await
+            .map_err(fault)?
             .rows_affected();
             if updated == 0 && self.exists(account.id()).await? {
                 return Err(Fault::new("save cambia una clave única de una cuenta"));
