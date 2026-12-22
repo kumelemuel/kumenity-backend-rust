@@ -246,11 +246,16 @@ impl AccountRepository for FakeAccountAdapter {
                 return Err(Fault::new("fake repository: save de un id desconocido"));
             };
             {
-                let rival = self
-                    .rivals
-                    .lock()
-                    .expect("invariante: mutex sin envenenar")
-                    .pop_front();
+                // El rival de la cabeza, si es de esta cuenta: `SameAccount`
+                // lo es de cualquiera; `Writes`, solo de la de su id.
+                let mut rivals = self.rivals.lock().expect("invariante: mutex sin envenenar");
+                let applies = match rivals.front() {
+                    Some(Rival::SameAccount) => true,
+                    Some(Rival::Writes(other)) => other.id() == existing.id(),
+                    None => false,
+                };
+                let rival = if applies { rivals.pop_front() } else { None };
+                drop(rivals);
                 if let Some(rival) = rival {
                     let written = match rival {
                         Rival::SameAccount => existing.clone(),
@@ -577,6 +582,30 @@ mod tests {
         crate::account_repository_contract! {
             new_adapter: FakeAccountAdapter::empty(),
             run: block_on,
+        }
+
+        use iam_domain::model::account::account_factory::AccountFactory;
+
+        /// D26: the rival only overtakes the save of its own account; a save
+        /// of another one follows the contract and leaves the rival queued.
+        #[test]
+        fn overtaken_on_save_by_only_affects_the_rival_account() {
+            let ana = AccountFactory::dummy_account();
+            let other = AccountFactory::dummy_account_with_status(
+                iam_domain::model::account::account_status::AccountStatus::Active,
+            );
+            let adapter = FakeAccountAdapter::containing([ana.clone(), other.clone()])
+                .overtaken_on_save_by(other.clone());
+
+            assert_eq!(block_on(adapter.save(&ana)).ok(), Some(AccountSave::Saved));
+            assert_eq!(
+                block_on(adapter.save(&other)).ok(),
+                Some(AccountSave::Stale)
+            );
+            let saved = adapter.saved();
+            assert_eq!(saved[0].id(), ana.id());
+            assert_eq!(saved[1].id(), other.id());
+            assert_eq!(saved[1].version(), 1);
         }
     }
 
