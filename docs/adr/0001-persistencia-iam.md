@@ -129,7 +129,10 @@ plantilla. Detalles que este ADR fija:
 - `save` lleva **concurrencia optimista** (`version` en la fila,
   `UPDATE … WHERE id = $1 AND version = $2`) desde que el agregado tenga el
   contador de intentos (punto 12). Lo que pasa cuando choca (reintento o
-  conflicto) se decide con ese punto.
+  conflicto) se decide con ese punto. *(2026-12-22)* Decidido en D26 y hecho
+  en #97, antes del contador: `save` responde `Saved` o `Stale`, y ante
+  `Stale` el handler recarga y reaplica el caso de uso hasta 3 veces.
+  Después, `Fault`.
 - Las sesiones o los tokens de refresco, cuando existan, son agregados de
   `iam` en la misma base (ver Tensiones).
 - **Una base propia en una instancia compartida.** `iam` comparte la instancia
