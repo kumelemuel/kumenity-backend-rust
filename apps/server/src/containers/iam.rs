@@ -8,6 +8,7 @@ use iam_application::{
     ports::outbound::{
         access_token_service::AccessTokenService, account_repository::AccountRepository,
         password_hashing_service::PasswordHashingService,
+        verification_code_delivery_gateway::VerificationCodeDeliveryGateway,
         verification_code_service::VerificationCodeService,
     },
     queries::{
@@ -24,6 +25,7 @@ use iam_infrastructure::{
     services::jwt_access_token::JwtAccessTokenAdapter,
 };
 use iam_infrastructure_postgres::PostgresAccountAdapter;
+use iam_infrastructure_smtp::{SmtpSettings, SmtpVerificationCodeDeliveryAdapter};
 use infrastructure_uuid::UuidIdGeneratorAdapter;
 use kernel::{Fault, FaultReporter, IdGenerator};
 use std::{
@@ -32,22 +34,29 @@ use std::{
 };
 
 /// The outbound adapters of `iam`. The composition root builds them
-/// (`production`, with the account repository of `IAM_STORE`); a test can
-/// hand in doubles instead.
+/// (`production`, with the account repository of `IAM_STORE` and the SMTP
+/// delivery of `SMTP_*`); a test can hand in doubles instead.
 pub struct IamAdapters {
     pub accounts: Arc<dyn AccountRepository>,
     pub password_hasher: Arc<dyn PasswordHashingService>,
     pub ids: Arc<dyn IdGenerator>,
     pub verification_codes: Arc<dyn VerificationCodeService>,
+    pub code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
     pub access_tokens: Arc<dyn AccessTokenService>,
 }
 
 impl IamAdapters {
-    /// The production adapters around `accounts`, which the caller picks
-    /// (`accounts(&store)`): no store is chosen here by default.
-    pub fn production(jwt: &JwtConfig, accounts: Arc<dyn AccountRepository>) -> Self {
+    /// The production adapters around `accounts` and `code_delivery`, which
+    /// the caller picks (`accounts(&store)`, `code_delivery(&smtp)`): no
+    /// store nor mail server is chosen here by default.
+    pub fn production(
+        jwt: &JwtConfig,
+        accounts: Arc<dyn AccountRepository>,
+        code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
+    ) -> Self {
         Self {
             accounts,
+            code_delivery,
             password_hasher: Arc::new(Argon2PasswordHashingAdapter::new()),
             ids: Arc::new(UuidIdGeneratorAdapter),
             verification_codes: Arc::new(RandVerificationCodeAdapter),
@@ -79,6 +88,15 @@ pub async fn accounts(store: &Store) -> Result<Arc<dyn AccountRepository>, Fault
     })
 }
 
+/// The SMTP delivery of the verification code (`SMTP_*`, D23). Building it
+/// does not connect; a sender that is not an address is a startup failure:
+/// `main` reports it.
+pub fn code_delivery(
+    smtp: &SmtpSettings,
+) -> Result<Arc<dyn VerificationCodeDeliveryGateway>, Fault> {
+    Ok(Arc::new(SmtpVerificationCodeDeliveryAdapter::new(smtp)?))
+}
+
 #[cfg(test)]
 impl IamAdapters {
     /// Doubles of `iam_application::testing`: healthy, without real I/O.
@@ -86,6 +104,7 @@ impl IamAdapters {
         use iam_application::testing::{
             FakeAccessTokenAdapter, FakeAccountAdapter, FixedIdGeneratorAdapter,
             FixedPasswordHashingAdapter, FixedVerificationCodeAdapter,
+            SpyVerificationCodeDeliveryAdapter,
         };
 
         Self {
@@ -95,6 +114,7 @@ impl IamAdapters {
                 "6f1c1a9e-3a3e-4d7b-9d0c-2f5b0f6a7c11",
             )),
             verification_codes: Arc::new(FixedVerificationCodeAdapter::new(123_456)),
+            code_delivery: Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
             access_tokens: Arc::new(FakeAccessTokenAdapter::new()),
         }
     }
@@ -110,6 +130,7 @@ pub async fn api(adapters: IamAdapters, faults: Arc<dyn FaultReporter>) -> Resul
         password_hasher,
         ids,
         verification_codes,
+        code_delivery,
         access_tokens,
     } = adapters;
 
@@ -123,6 +144,8 @@ pub async fn api(adapters: IamAdapters, faults: Arc<dyn FaultReporter>) -> Resul
             password_hasher.clone(),
             ids,
             verification_codes,
+            code_delivery,
+            faults.clone(),
         )),
         authenticate_account: Arc::new(AuthenticateAccountHandler::new(
             accounts.clone(),

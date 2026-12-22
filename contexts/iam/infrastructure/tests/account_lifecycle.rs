@@ -84,6 +84,8 @@ fn iam() -> Iam {
             hasher.clone(),
             Arc::new(FixedIdGeneratorAdapter),
             Arc::new(RandVerificationCodeAdapter),
+            Arc::new(iam_application::testing::SpyVerificationCodeDeliveryAdapter::new()),
+            Arc::new(iam_application::testing::SpyFaultReporterAdapter::new()),
         ),
         verify: VerifyAccountHandler::new(repository.clone()),
         authenticate: AuthenticateAccountHandler::new(
