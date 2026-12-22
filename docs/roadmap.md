@@ -5,7 +5,7 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-22, sobre `main` en `9e8bf3c` (#91).
+Última revisión: 2026-12-22, con #93 (sobre #92).
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo.
@@ -23,7 +23,10 @@ mergeados y el repo.
 | PostgreSQL en compose y en el CI | El servicio `db` (`postgres:16-alpine`) usa `docker/postgres/init.sql`, que crea una base y un usuario por contexto y hace `REVOKE CONNECT … FROM PUBLIC`. En compose, `app` va fijo a `postgres`. El job `rust-containers` del CI levanta Postgres como servicio. | #90 |
 | Baterías contra la base real | Las baterías de contrato y los tests de datos corruptos de cada `*-infrastructure-postgres` llevan `#[ignore]` y usan `TEST_DATABASE_URL`. `rust-containers` las corre con `--ignored` y falla si no corrió ninguna. | #90 |
 | Código de verificación en los logs (solo para desarrollo) | `LOG_VERIFICATION_CODES=true` envuelve `VerificationCodeService` en un decorador que escribe cada código en stderr. Compose lo deja prendido. No reemplaza la entrega del código («se hace» #13). | #91 |
+| Errores de Postgres sin datos de filas | En los dos `*-infrastructure-postgres`, todo error de sqlx pasa por `sql_fault::fault`: el `Fault` de un error de la base lleva solo el SQLSTATE, la restricción y la tabla, sin el `DETAIL` (la fila) ni el mensaje. Las migraciones también. Lo fija `tests/fault_detail.rs` contra la base real: una violación de la clave primaria y una de `CHECK` (en `insert` y en `save`) no dejan el valor ni en el `Display` ni en el `Debug`. | #93 |
+| «Se hace» #8 | `HashedPassword` y `CodeValidation` tienen un `Debug` a mano que imprime `<oculto>`, así que el `Debug` derivado de `Account` ya no muestra el hash ni el código pendiente. | #93 |
 | «Se hace» #1, #9 | Contar caracteres en vez de bytes (HEX-7.16 a HEX-7.18). `Problem` guarda el `StatusCode` (ERR-1.9). | #83, #85 |
+| Limpieza | Se borró `contexts/iam/Cargo.lock`, que seguía versionado. | #93 |
 
 CI hoy: los jobs `rust` (fmt, clippy y tests), `rust-containers` (baterías
 contra Postgres) y `docker` (imagen y `HEALTHCHECK`).
@@ -41,16 +44,16 @@ contra Postgres) y `docker` (imagen y `HEALTHCHECK`).
   protección se haya perdido. Lo revisa el usuario en la configuración del
   repo.
 
-### 2. Seguridad del detalle técnico (sin bloquear nada, pero antes que lo demás)
+### 2. Seguridad del detalle técnico (defensa en profundidad)
 
-- **El `Debug` de `Fault` no imprime la causa.** Hoy
-  `kernel/src/fault.rs` imprime el `Debug` de la fuente, y en un error de sqlx
-  eso incluye el `DETAIL` de Postgres con la fila entera (el hash y el código
-  de verificación). Viene del hallazgo 6 de la revisión de arquitectura de
-  #90. Va en un PR propio del kernel.
-- **«Se hace» #8.** `HashedPassword` y el código pendiente tienen un `Debug` a
-  mano que no los imprime. Hoy `Account` deriva `Debug` con los dos adentro.
-  Tamaño XS.
+- **El `Debug` de `Fault` no imprime la causa.** Desde #93, los adaptadores
+  Postgres ya no guardan el `sqlx::Error` en el `Fault`, así que el `DETAIL`
+  de Postgres ya no llega. Pero `kernel/src/fault.rs` sigue imprimiendo el
+  `Debug` de la fuente, y el `From` de `Fault` acepta cualquier error. Un `?`
+  nuevo sobre un `sqlx::Error`, sin pasar por `sql_fault::fault`, vuelve a
+  meter la fila, y ningún test lo ve si no fuerza esa violación. Viene del
+  hallazgo 6 de la revisión de arquitectura de #90. Va en un PR propio del
+  kernel. Tamaño S.
 
 ### 3. Antes del primer despliegue con usuarios (D20)
 
@@ -81,7 +84,6 @@ En este orden, porque cada uno se apoya en el anterior:
 | 5 | Renombrar la hoja `InvalidVerification` a `WrongVerificationCode`. | XS |
 | 6 | Renombrar el paquete `app` a `server`. | XS |
 | 7 | Las features de `tokio` en `iam-infrastructure`, `communities-api` y `apps/server` (hoy `full`). | S |
-| — | Borrar `contexts/iam/Cargo.lock`. Sigue versionado aunque `harness-adoption.md` lo da por borrado desde R28a. | XS |
 
 ### 5. Siguiente funcionalidad del dominio
 
