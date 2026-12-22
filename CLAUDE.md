@@ -2,6 +2,10 @@
 
 Backend Rust con arquitectura hexagonal, adoptada con el harness craft-backend (ai-harness). La adopción terminó el 2026-12-02 (P4). El resumen final, el trabajo pendiente («se hace») y lo aceptado están en `docs/harness-adoption.md`; la historia, en `docs/harness-adoption/archive.md`.
 
+## Roadmap
+
+`docs/roadmap.md` tiene el estado del proyecto: lo hecho con su PR, lo pendiente en orden y las decisiones abiertas. **Cada PR de funcionalidad o de infraestructura actualiza `docs/roadmap.md` en el mismo PR**: mueve lo que cierra a «Hecho», con su número de PR, y ajusta lo pendiente y las decisiones abiertas.
+
 ## Reglas vigentes de `tools/architecture`
 
 - **La línea base tiene que quedar vacía.** `tools/architecture/baseline.txt` no tiene entradas, y ningún PR de código agrega una: una violación nueva se corrige en el mismo PR que la introduce.
