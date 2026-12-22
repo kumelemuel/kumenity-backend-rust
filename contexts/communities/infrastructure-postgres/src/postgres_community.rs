@@ -1,3 +1,4 @@
+use crate::sql_fault::{fault, migration_fault};
 use communities_application::ports::outbound::{
     community_repository::CommunityRepository, dtos::community_payloads::CommunityInsertion,
 };
@@ -24,20 +25,19 @@ impl PostgresCommunityAdapter {
     /// Abre el pool y aplica las migraciones pendientes (embebidas en el
     /// binario). Un error aquí es de arranque: lo informa `main`.
     pub async fn connect(url: &str) -> Result<Self, Fault> {
-        let pool = PgPoolOptions::new().connect(url).await?;
-        sqlx::migrate!().run(&pool).await?;
+        let pool = PgPoolOptions::new().connect(url).await.map_err(fault)?;
+        sqlx::migrate!().run(&pool).await.map_err(migration_fault)?;
         Ok(Self { pool })
     }
 
     /// El slug nunca cambia y no hay bajas: si la fila existe, sigue
     /// existiendo con el mismo slug entre el `UPDATE` y esta lectura.
     async fn exists(&self, id: &CommunityId) -> Result<bool, Fault> {
-        Ok(
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM communities WHERE id = $1)")
-                .bind(id.as_str())
-                .fetch_one(&self.pool)
-                .await?,
-        )
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM communities WHERE id = $1)")
+            .bind(id.as_str())
+            .fetch_one(&self.pool)
+            .await
+            .map_err(fault)
     }
 }
 
@@ -95,7 +95,8 @@ impl CommunityRepository for PostgresCommunityAdapter {
             )
             .bind(slug)
             .fetch_optional(&self.pool)
-            .await?;
+            .await
+            .map_err(fault)?;
             row.map(CommunityRow::into_community).transpose()
         })
     }
@@ -123,7 +124,7 @@ impl CommunityRepository for PostgresCommunityAdapter {
                     Ok(CommunityInsertion::SlugTaken)
                 }
                 // La clave primaria (un id repetido) o cualquier otra falla.
-                Err(error) => Err(error.into()),
+                Err(error) => Err(fault(error)),
             }
         })
     }
@@ -143,7 +144,8 @@ impl CommunityRepository for PostgresCommunityAdapter {
             .bind(community.is_public())
             .bind(community.slug().as_str())
             .execute(&self.pool)
-            .await?
+            .await
+            .map_err(fault)?
             .rows_affected();
             if updated == 0 && self.exists(community.id()).await? {
                 return Err(Fault::new("save cambia el slug de una comunidad"));
