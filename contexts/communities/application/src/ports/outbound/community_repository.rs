@@ -1,4 +1,4 @@
-use super::dtos::community_payloads::CommunityInsertion;
+use super::dtos::community_payloads::{CommunityInsertion, CommunitySave};
 use communities_domain::model::community::Community;
 use kernel::{BoxFuture, Fault};
 
@@ -23,5 +23,5 @@ pub trait CommunityRepository: Send + Sync {
     /// Actualiza la comunidad con el mismo id; con uno desconocido no crea
     /// nada. El slug es inmutable (cambiarlo saltaría la unicidad de
     /// `insert`): un `save` con otro slug es `Fault` y no cambia nada.
-    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>>;
+    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<CommunitySave, Fault>>;
 }

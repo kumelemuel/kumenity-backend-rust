@@ -11,7 +11,8 @@
 //! que un adaptador con IO real cree su pool dentro de `run`.
 
 use super::super::super::ports::outbound::{
-    community_repository::CommunityRepository, dtos::community_payloads::CommunityInsertion,
+    community_repository::CommunityRepository,
+    dtos::community_payloads::{CommunityInsertion, CommunitySave},
 };
 use communities_domain::model::community::{
     Community, community_id::CommunityId, community_name::CommunityName,
@@ -58,11 +59,11 @@ async fn insert(adapter: &impl CommunityRepository, community: &Community) -> Co
         .expect("contrato: insert no falla con el adaptador sano")
 }
 
-async fn save(adapter: &impl CommunityRepository, community: &Community) {
+async fn save(adapter: &impl CommunityRepository, community: &Community) -> CommunitySave {
     adapter
         .save(community)
         .await
-        .expect("contrato: save no falla con el adaptador sano");
+        .expect("contrato: save no falla con el adaptador sano")
 }
 
 async fn find(adapter: &impl CommunityRepository, value: &str) -> Option<Snapshot> {
@@ -208,8 +209,7 @@ pub async fn save_replaces_the_community_with_the_same_id<
     insert(&adapter, &named("c-1", "rust-chile", "Rust Chile")).await;
     let renamed = named("c-1", "rust-chile", "Rust en Chile");
 
-    save(&adapter, &renamed).await;
-
+    assert_eq!(save(&adapter, &renamed).await, CommunitySave::Saved);
     assert_eq!(find(&adapter, "rust-chile").await, Some(snapshot(&renamed)));
 }
 

@@ -1,6 +1,7 @@
 use crate::sql_fault::{fault, migration_fault};
 use communities_application::ports::outbound::{
-    community_repository::CommunityRepository, dtos::community_payloads::CommunityInsertion,
+    community_repository::CommunityRepository,
+    dtos::community_payloads::{CommunityInsertion, CommunitySave},
 };
 use communities_domain::model::community::{
     Community, community_id::CommunityId, community_name::CommunityName,
@@ -144,7 +145,7 @@ impl CommunityRepository for PostgresCommunityAdapter {
     /// Actualiza la comunidad con el mismo id y el mismo slug; con un id
     /// desconocido no cambia ninguna fila. Con otro slug tampoco, y es
     /// `Fault`: el slug es inmutable (contrato).
-    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>> {
+    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<CommunitySave, Fault>> {
         Box::pin(async move {
             let updated = sqlx::query(
                 "UPDATE communities SET owner_id = $2, name = $3, is_public = $4 \
@@ -162,7 +163,7 @@ impl CommunityRepository for PostgresCommunityAdapter {
             if updated == 0 && self.exists(community.id()).await? {
                 return Err(Fault::new("save cambia el slug de una comunidad"));
             }
-            Ok(())
+            Ok(CommunitySave::Saved)
         })
     }
 }

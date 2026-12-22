@@ -1,5 +1,6 @@
 use communities_application::ports::outbound::{
-    community_repository::CommunityRepository, dtos::community_payloads::CommunityInsertion,
+    community_repository::CommunityRepository,
+    dtos::community_payloads::{CommunityInsertion, CommunitySave},
 };
 use communities_domain::model::community::{Community, community_id::CommunityId};
 use kernel::{BoxFuture, Fault};
@@ -62,7 +63,7 @@ impl CommunityRepository for InMemoryCommunityAdapter {
         })
     }
 
-    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>> {
+    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<CommunitySave, Fault>> {
         Box::pin(async move {
             // Solo actualiza; el slug es inmutable (contrato).
             if let Some(stored) = self.store().get_mut(community.id()) {
@@ -71,7 +72,7 @@ impl CommunityRepository for InMemoryCommunityAdapter {
                 }
                 *stored = community.clone();
             }
-            Ok(())
+            Ok(CommunitySave::Saved)
         })
     }
 }

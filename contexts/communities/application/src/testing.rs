@@ -8,7 +8,8 @@
 //! tests de este crate y, con la feature `testing`, para los de otros crates.
 
 use super::ports::outbound::{
-    community_repository::CommunityRepository, dtos::community_payloads::CommunityInsertion,
+    community_repository::CommunityRepository,
+    dtos::community_payloads::{CommunityInsertion, CommunitySave},
 };
 use communities_domain::model::community::Community;
 use kernel::{BoxFuture, Fault, IdGenerator};
@@ -151,7 +152,7 @@ impl CommunityRepository for FakeCommunityAdapter {
         })
     }
 
-    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<(), Fault>> {
+    fn save<'a>(&'a self, community: &'a Community) -> BoxFuture<'a, Result<CommunitySave, Fault>> {
         Box::pin(async move {
             let mut communities = self.store(CommunityOperation::Save)?;
             // Solo actualiza; el slug es inmutable (contrato).
@@ -161,7 +162,7 @@ impl CommunityRepository for FakeCommunityAdapter {
                 }
                 *existing = community.clone();
             }
-            Ok(())
+            Ok(CommunitySave::Saved)
         })
     }
 }
