@@ -18,6 +18,7 @@ iam-api.workspace = true
 iam-application.workspace = true
 iam-infrastructure.workspace = true
 iam-infrastructure-postgres.workspace = true
+iam-infrastructure-smtp.workspace = true
 infrastructure-stderr.workspace = true
 infrastructure-uuid.workspace = true
 kernel.workspace = true

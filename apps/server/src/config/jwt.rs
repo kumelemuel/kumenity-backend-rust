@@ -155,10 +155,21 @@ mod tests {
                 jwt: jwt(),
                 iam_store: crate::config::store::Store::Memory,
                 communities_store: crate::config::store::Store::Memory,
+                smtp: iam_infrastructure_smtp::SmtpSettings {
+                    host: "mailpit".into(),
+                    port: 1025,
+                    from: "no-reply@example.com".into(),
+                    credentials: Some(iam_infrastructure_smtp::SmtpCredentials {
+                        username: "mailer".into(),
+                        password: "s3cret-smtp-password".into(),
+                    }),
+                    tls: iam_infrastructure_smtp::SmtpTls::None,
+                },
                 log_verification_codes: false,
             }
         );
 
         assert!(!shown.contains(SECRET), "{shown}");
+        assert!(!shown.contains("s3cret-smtp-password"), "{shown}");
     }
 }

@@ -6,6 +6,7 @@ use super::{
             outbound::{
                 account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
                 password_hashing_service::PasswordHashingService,
+                verification_code_delivery_gateway::VerificationCodeDeliveryGateway,
                 verification_code_service::VerificationCodeService,
             },
         },
@@ -19,12 +20,13 @@ use iam_domain::{
     },
     model::account::{Account, account_factory::AccountFactory, account_id::AccountId},
 };
-use kernel::{BoxFuture, Failure, IdGenerator};
+use kernel::{BoxFuture, Failure, FaultReporter, IdGenerator};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): asks the factory for a draft, checks for conflicts
 /// with its normalized values, hashes, takes the id and the verification
-/// code from their ports, creates the account, saves it and maps it.
+/// code from their ports, creates the account, saves it, delivers the code
+/// and maps it.
 ///
 /// The order is fixed by `apps/server/tests/`: the factory's rules (password,
 /// username, email), then the email conflict, then the username conflict.
@@ -33,6 +35,11 @@ pub struct RegisterAccountHandler {
     password_hasher: Arc<dyn PasswordHashingService>,
     id_generator: Arc<dyn IdGenerator>,
     verification_codes: Arc<dyn VerificationCodeService>,
+    code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
+    /// D32: the only `Fault` this use case reports instead of returning
+    /// (see `execute`). A deviation accepted from ERR-4, which leaves the
+    /// `FaultReporter` to the global handler.
+    faults: Arc<dyn FaultReporter>,
 }
 
 impl RegisterAccountHandler {
@@ -41,12 +48,16 @@ impl RegisterAccountHandler {
         password_hasher: Arc<dyn PasswordHashingService>,
         id_generator: Arc<dyn IdGenerator>,
         verification_codes: Arc<dyn VerificationCodeService>,
+        code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
+        faults: Arc<dyn FaultReporter>,
     ) -> Self {
         Self {
             account_repository,
             password_hasher,
             id_generator,
             verification_codes,
+            code_delivery,
+            faults,
         }
     }
 }
@@ -118,6 +129,16 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
                 return Err(Failure::expected(Conflict { resource }));
             }
 
+            // D23: the code travels out of band, only to an inserted account.
+            // D32: the account is already saved, so a failed delivery does not
+            // change the answer. Its `Fault` is reported here, not returned
+            // (it would be a 500 for a registration that happened), and the
+            // user asks for a resend. The `Fault` of the gateway never carries
+            // the code (port contract).
+            if let Err(fault) = self.code_delivery.deliver(account.email(), &code).await {
+                self.faults.report(&fault);
+            }
+
             Ok(RegisterAccountResponse {
                 id: account.id().as_str().to_owned(),
                 username: account.username().value().to_owned(),
@@ -133,7 +154,7 @@ mod tests {
         super::super::super::testing::{
             AccountOperation, FakeAccountAdapter, FixedIdGeneratorAdapter,
             FixedPasswordHashingAdapter, FixedVerificationCodeAdapter, PasswordHashingOperation,
-            block_on,
+            SpyFaultReporterAdapter, SpyVerificationCodeDeliveryAdapter, block_on,
         },
         *,
     };
@@ -176,15 +197,97 @@ mod tests {
     }
 
     fn register_with(repo: Arc<FakeAccountAdapter>, input: RegisterAccountCommand) -> Outcome {
+        register_delivering(
+            repo,
+            Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
+            Arc::new(SpyFaultReporterAdapter::new()),
+            input,
+        )
+    }
+
+    fn register_delivering(
+        repo: Arc<FakeAccountAdapter>,
+        delivery: Arc<SpyVerificationCodeDeliveryAdapter>,
+        faults: Arc<SpyFaultReporterAdapter>,
+        input: RegisterAccountCommand,
+    ) -> Outcome {
         block_on(
             RegisterAccountHandler::new(
                 repo,
                 Arc::new(FixedPasswordHashingAdapter::new()),
                 Arc::new(FixedIdGeneratorAdapter(ID)),
                 Arc::new(FixedVerificationCodeAdapter::new(CODE)),
+                delivery,
+                faults,
             )
             .execute(input),
         )
+    }
+
+    /// D23: the registration hands exactly one code to the delivery, the
+    /// generated one, to the email as registered (normalized), and reports
+    /// nothing.
+    #[test]
+    fn delivers_the_generated_code_once_to_the_registered_email() {
+        let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
+        let faults = Arc::new(SpyFaultReporterAdapter::new());
+
+        let result = register_delivering(
+            Arc::new(FakeAccountAdapter::empty()),
+            delivery.clone(),
+            faults.clone(),
+            with("john_doe", "  John@Example.COM ", "password123456789"),
+        );
+
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(
+            delivery.deliveries(),
+            [("john@example.com".to_string(), CODE)]
+        );
+        assert_eq!(faults.reported(), Vec::<String>::new());
+    }
+
+    /// D32: the account is already saved, so a failed delivery does not
+    /// change the answer; its `Fault` goes to the `FaultReporter`, and the
+    /// user asks for a resend (work 2b).
+    #[test]
+    fn responds_ok_and_reports_the_fault_when_the_delivery_fails() {
+        let repo = Arc::new(FakeAccountAdapter::empty());
+        let faults = Arc::new(SpyFaultReporterAdapter::new());
+
+        let result = register_delivering(
+            repo.clone(),
+            Arc::new(SpyVerificationCodeDeliveryAdapter::failing()),
+            faults.clone(),
+            valid_input(),
+        );
+
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(repo.saved().len(), 1);
+        assert_eq!(
+            faults.reported(),
+            ["spy verification code delivery outage".to_string()]
+        );
+    }
+
+    /// Only an inserted account gets a code: a conflict answered by
+    /// `insert` delivers nothing.
+    #[test]
+    fn does_not_deliver_when_insert_answers_a_conflict() {
+        let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
+        let repo = Arc::new(
+            FakeAccountAdapter::containing([registered("other", "john@example.com")]).stale_reads(),
+        );
+
+        let result = register_delivering(
+            repo,
+            delivery.clone(),
+            Arc::new(SpyFaultReporterAdapter::new()),
+            valid_input(),
+        );
+
+        assert!(result.is_err(), "{result:?}");
+        assert_eq!(delivery.deliveries(), Vec::<(String, u32)>::new());
     }
 
     #[test]
@@ -233,6 +336,8 @@ mod tests {
             Arc::new(FixedPasswordHashingAdapter::new()),
             Arc::new(FixedIdGeneratorAdapter(ID)),
             Arc::new(FixedVerificationCodeAdapter::failing()),
+            Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
+            Arc::new(SpyFaultReporterAdapter::new()),
         );
 
         let result = block_on(use_case.execute(valid_input()));
@@ -555,6 +660,8 @@ mod tests {
             hasher,
             Arc::new(FixedIdGeneratorAdapter(ID)),
             Arc::new(FixedVerificationCodeAdapter::new(CODE)),
+            Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
+            Arc::new(SpyFaultReporterAdapter::new()),
         );
 
         let result = block_on(use_case.execute(valid_input()));
@@ -573,6 +680,8 @@ mod tests {
             hasher,
             Arc::new(FixedIdGeneratorAdapter(ID)),
             Arc::new(FixedVerificationCodeAdapter::new(CODE)),
+            Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
+            Arc::new(SpyFaultReporterAdapter::new()),
         );
 
         let result = block_on(use_case.execute(with("john_doe", "john@example.com", "1234567")));

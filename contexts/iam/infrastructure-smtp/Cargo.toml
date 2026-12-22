@@ -1,0 +1,21 @@
+[package]
+name = "iam-infrastructure-smtp"
+version.workspace = true
+edition.workspace = true
+
+# Entrega del código de verificación por SMTP (D23): el único crate de `iam`
+# que compila el cliente SMTP (un crate por tecnología, como PER-4).
+[dependencies]
+kernel.workspace = true
+iam-domain.workspace = true
+iam-application.workspace = true
+lettre.workspace = true
+
+[dev-dependencies]
+iam-application = { workspace = true, features = ["testing"] }
+reqwest.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros", "io-util"] }
+
+[lints]
+workspace = true

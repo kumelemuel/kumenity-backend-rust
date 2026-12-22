@@ -10,8 +10,9 @@
 #
 # Configuración solo por variables de entorno (JWT_SECRET,
 # JWT_EXPIRATION_TIME, IAM_STORE, COMMUNITIES_STORE y, con `postgres`, sus
-# *_DATABASE_URL; LOG_VERIFICATION_CODES solo en desarrollo): ningún secreto
-# entra en la imagen. Las migraciones van embebidas en el binario
+# *_DATABASE_URL; SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_TLS y, si el servidor
+# las pide, SMTP_USERNAME y SMTP_PASSWORD; LOG_VERIFICATION_CODES solo en
+# desarrollo): ningún secreto entra en la imagen. Las migraciones van embebidas en el binario
 # (`sqlx::migrate!`).
 
 ARG DEBIAN=trixie

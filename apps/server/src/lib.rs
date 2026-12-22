@@ -18,10 +18,12 @@ pub const PORT: u16 = 3000;
 /// before serving (the decoy hash of D6).
 ///
 /// Also fails if a store does not connect or migrate (`IAM_STORE`,
-/// `COMMUNITIES_STORE`).
+/// `COMMUNITIES_STORE`), or if the SMTP sender is not an address
+/// (`SMTP_FROM`).
 pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
     let accounts = containers::iam::accounts(&config.iam_store).await?;
-    let mut iam = IamAdapters::production(&config.jwt, accounts);
+    let code_delivery = containers::iam::code_delivery(&config.smtp)?;
+    let mut iam = IamAdapters::production(&config.jwt, accounts, code_delivery);
     if config.log_verification_codes {
         eprintln!(
             "LOG_VERIFICATION_CODES=true: verification codes go to stderr (development only)"
@@ -34,7 +36,8 @@ pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
 }
 
 /// The path of `build_app` with the outbound adapters of `iam` given: the
-/// HTTP tests hand in a fixed verification code here.
+/// HTTP tests hand in a fixed verification code and a spy of the delivery
+/// here.
 ///
 /// Fails like `build_app`.
 pub async fn build_app_with(iam: IamAdapters) -> Result<Router, Fault> {
