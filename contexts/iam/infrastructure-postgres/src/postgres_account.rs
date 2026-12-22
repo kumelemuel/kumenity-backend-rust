@@ -49,12 +49,13 @@ impl PostgresAccountAdapter {
         row.map(AccountRow::into_account).transpose()
     }
 
-    /// Las claves nunca cambian y no hay bajas: si la fila existe, sigue
-    /// existiendo con las mismas claves entre el `UPDATE` y esta lectura.
-    async fn exists(&self, id: &AccountId) -> Result<bool, Fault> {
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1)")
+    /// El email y el username guardados de la cuenta, si existe. Las claves
+    /// nunca cambian y no hay bajas: lo que se lee aquí es lo que vio el
+    /// `UPDATE` anterior.
+    async fn stored_keys(&self, id: &AccountId) -> Result<Option<(String, String)>, Fault> {
+        sqlx::query_as("SELECT email, username FROM accounts WHERE id = $1")
             .bind(id.as_str())
-            .fetch_one(&self.pool)
+            .fetch_optional(&self.pool)
             .await
             .map_err(fault)
     }
@@ -198,15 +199,19 @@ impl AccountRepository for PostgresAccountAdapter {
         })
     }
 
-    /// Actualiza la cuenta con el mismo id, email y username; con un id
-    /// desconocido no cambia ninguna fila. Con otro email o username
-    /// tampoco, y es `Fault`: son inmutables (contrato).
+    /// Actualiza la cuenta con el mismo id, email, username y versión, y sube
+    /// la versión en 1, en un solo `UPDATE`: dos `save` de la misma versión
+    /// no pueden ganar los dos (D26). Si no cambió ninguna fila, la fila dice
+    /// por qué: sin fila, un id desconocido (`Fault`); con otro email o
+    /// username, una clave inmutable cambiada (`Fault`); si no, otra versión
+    /// (`Stale`), porque la versión solo sube.
     fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<AccountSave, Fault>> {
         Box::pin(async move {
             let (status, code) = status_columns(account.status());
             let updated = sqlx::query(
-                "UPDATE accounts SET password_hash = $2, status = $3, verification_code = $4 \
-                 WHERE id = $1 AND email = $5 AND username = $6",
+                "UPDATE accounts SET password_hash = $2, status = $3, verification_code = $4, \
+                 version = version + 1 \
+                 WHERE id = $1 AND email = $5 AND username = $6 AND version = $7",
             )
             .bind(account.id().as_str())
             .bind(account.password().value())
@@ -214,14 +219,24 @@ impl AccountRepository for PostgresAccountAdapter {
             .bind(code)
             .bind(account.email().value())
             .bind(account.username().value())
+            .bind(stored_version(account.version()))
             .execute(&self.pool)
             .await
             .map_err(fault)?
             .rows_affected();
-            if updated == 0 && self.exists(account.id()).await? {
-                return Err(Fault::new("save cambia una clave única de una cuenta"));
+            if updated > 0 {
+                return Ok(AccountSave::Saved);
             }
-            Ok(AccountSave::Saved)
+            match self.stored_keys(account.id()).await? {
+                None => Err(Fault::new("save de una cuenta que no existe")),
+                Some((email, username))
+                    if email != *account.email().value()
+                        || username != *account.username().value() =>
+                {
+                    Err(Fault::new("save cambia una clave única de una cuenta"))
+                }
+                Some(_) => Ok(AccountSave::Stale),
+            }
         })
     }
 }

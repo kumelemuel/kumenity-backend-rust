@@ -239,9 +239,13 @@ impl AccountRepository for FakeAccountAdapter {
 
     fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<AccountSave, Fault>> {
         Box::pin(async move {
+            // Comparar la versión y guardar bajo el mismo bloqueo: atómico (D26).
             let mut accounts = self.store(AccountOperation::Save)?;
-            // Solo actualiza; el email y el username son inmutables (contrato).
-            if let Some(existing) = accounts.iter_mut().find(|a| a.id() == account.id()) {
+            // Solo actualiza (contrato): un id desconocido es `Fault`.
+            let Some(existing) = accounts.iter_mut().find(|a| a.id() == account.id()) else {
+                return Err(Fault::new("fake repository: save de un id desconocido"));
+            };
+            {
                 let rival = self
                     .rivals
                     .lock()
@@ -255,12 +259,15 @@ impl AccountRepository for FakeAccountAdapter {
                     *existing = at_version(&written, existing.version() + 1);
                     return Ok(AccountSave::Stale);
                 }
-                if existing.email() != account.email() || existing.username() != account.username()
-                {
-                    return Err(Fault::new("fake repository: save cambia una clave única"));
-                }
-                *existing = account.clone();
             }
+            // El email y el username son inmutables (contrato).
+            if existing.email() != account.email() || existing.username() != account.username() {
+                return Err(Fault::new("fake repository: save cambia una clave única"));
+            }
+            if existing.version() != account.version() {
+                return Ok(AccountSave::Stale);
+            }
+            *existing = at_version(account, account.version() + 1);
             Ok(AccountSave::Saved)
         })
     }
