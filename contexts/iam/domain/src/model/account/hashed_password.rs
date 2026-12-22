@@ -1,7 +1,8 @@
 use super::super::super::errors::hashed_password::HashedPasswordError;
 use kernel::ValueObject;
+use std::fmt;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct HashedPassword(String);
 
 impl ValueObject for HashedPassword {}
@@ -27,6 +28,14 @@ impl HashedPassword {
 impl HashedPassword {
     fn looks_like_a_hash(value: &str) -> bool {
         value.len() >= 50
+    }
+}
+
+/// Sin el hash: un `Debug` de `Account` termina en un log o en el mensaje de
+/// un `assert` (ERR-4).
+impl fmt::Debug for HashedPassword {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("HashedPassword(<oculto>)")
     }
 }
 

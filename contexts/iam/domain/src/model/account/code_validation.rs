@@ -1,7 +1,8 @@
 use super::super::super::errors::CodeValidationError;
 use kernel::ValueObject;
+use std::fmt;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CodeValidation(u32);
 
 const MIN: u32 = 100_000;
@@ -20,6 +21,14 @@ impl CodeValidation {
 
     pub fn value(&self) -> &u32 {
         &self.0
+    }
+}
+
+/// Sin el código: un `Debug` de `Account` termina en un log o en el mensaje de
+/// un `assert` (ERR-4).
+impl fmt::Debug for CodeValidation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("CodeValidation(<oculto>)")
     }
 }
 
