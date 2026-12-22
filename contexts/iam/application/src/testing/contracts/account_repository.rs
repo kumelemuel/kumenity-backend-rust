@@ -11,7 +11,8 @@
 //! async, para que un adaptador con IO real cree su pool dentro de `run`.
 
 use super::super::super::ports::outbound::{
-    account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
+    account_repository::AccountRepository,
+    dtos::account_payloads::{AccountInsertion, AccountSave},
 };
 use iam_domain::model::account::{
     Account, account_id::AccountId, account_status::AccountStatus, code_validation::CodeValidation,
@@ -68,11 +69,11 @@ async fn insert(adapter: &impl AccountRepository, account: &Account) -> AccountI
         .expect("contrato: insert no falla con el adaptador sano")
 }
 
-async fn save(adapter: &impl AccountRepository, account: &Account) {
+async fn save(adapter: &impl AccountRepository, account: &Account) -> AccountSave {
     adapter
         .save(account)
         .await
-        .expect("contrato: save no falla con el adaptador sano");
+        .expect("contrato: save no falla con el adaptador sano")
 }
 
 async fn by_email(adapter: &impl AccountRepository, value: &str) -> Option<Snapshot> {
@@ -411,8 +412,7 @@ pub async fn save_replaces_the_account_with_the_same_id<
     .await;
     let active = account_with("acc-1", "ana", "ana@example.com", AccountStatus::Active);
 
-    save(&adapter, &active).await;
-
+    assert_eq!(save(&adapter, &active).await, AccountSave::Saved);
     assert_eq!(
         by_email(&adapter, "ana@example.com").await,
         Some(snapshot(&active))

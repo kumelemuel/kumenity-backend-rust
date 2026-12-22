@@ -6,7 +6,9 @@ use super::{
         },
         ports::{
             inbound::verify_account_use_case::VerifyAccountUseCase,
-            outbound::account_repository::AccountRepository,
+            outbound::{
+                account_repository::AccountRepository, dtos::account_payloads::AccountSave,
+            },
         },
     },
     VerifyAccountCommand, VerifyAccountError, VerifyAccountField, VerifyAccountResource,
@@ -75,9 +77,10 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
                     AccountConfirmationError::AlreadyVerified => Failure::expected(AlreadyVerified),
                 })?;
 
-            self.account_repository.save(&account).await?;
-
-            Ok(VerifyAccountResponse)
+            match self.account_repository.save(&account).await? {
+                AccountSave::Saved => Ok(VerifyAccountResponse),
+                AccountSave::Stale => unreachable!("pendiente: reintentar ante Stale con su test"),
+            }
         })
     }
 }

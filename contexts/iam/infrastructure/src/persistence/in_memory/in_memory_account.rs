@@ -1,5 +1,6 @@
 use iam_application::ports::outbound::{
-    account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
+    account_repository::AccountRepository,
+    dtos::account_payloads::{AccountInsertion, AccountSave},
 };
 use iam_domain::model::account::{Account, account_id::AccountId, username::Username};
 use kernel::{BoxFuture, Fault};
@@ -81,7 +82,7 @@ impl AccountRepository for InMemoryAccountAdapter {
         })
     }
 
-    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
+    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<AccountSave, Fault>> {
         Box::pin(async move {
             // Solo actualiza; el email y el username son inmutables (contrato).
             if let Some(stored) = self.store().get_mut(account.id()) {
@@ -92,7 +93,7 @@ impl AccountRepository for InMemoryAccountAdapter {
                 }
                 *stored = account.clone();
             }
-            Ok(())
+            Ok(AccountSave::Saved)
         })
     }
 }

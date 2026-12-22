@@ -12,3 +12,16 @@ pub enum AccountInsertion {
     /// se guardó nada.
     UsernameTaken,
 }
+
+/// Respuesta del almacén a un `save` (D26). Que otro `save` haya ganado es
+/// éxito del puerto, como un email ocupado en el alta: el almacén respondió
+/// sobre su estado (ERR-3). Qué hacer con eso lo decide el caso de uso.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountSave {
+    /// La versión del agregado era la guardada: se actualizó y la versión
+    /// guardada subió en 1.
+    Saved,
+    /// La cuenta ya tiene otra versión guardada (otro `save` la cambió desde
+    /// que se cargó): no se guardó nada.
+    Stale,
+}

@@ -1,6 +1,7 @@
 use crate::sql_fault::{fault, migration_fault};
 use iam_application::ports::outbound::{
-    account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
+    account_repository::AccountRepository,
+    dtos::account_payloads::{AccountInsertion, AccountSave},
 };
 use iam_domain::model::account::{
     Account, account_id::AccountId, account_status::AccountStatus, code_validation::CodeValidation,
@@ -200,7 +201,7 @@ impl AccountRepository for PostgresAccountAdapter {
     /// Actualiza la cuenta con el mismo id, email y username; con un id
     /// desconocido no cambia ninguna fila. Con otro email o username
     /// tampoco, y es `Fault`: son inmutables (contrato).
-    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
+    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<AccountSave, Fault>> {
         Box::pin(async move {
             let (status, code) = status_columns(account.status());
             let updated = sqlx::query(
@@ -220,7 +221,7 @@ impl AccountRepository for PostgresAccountAdapter {
             if updated == 0 && self.exists(account.id()).await? {
                 return Err(Fault::new("save cambia una clave única de una cuenta"));
             }
-            Ok(())
+            Ok(AccountSave::Saved)
         })
     }
 }

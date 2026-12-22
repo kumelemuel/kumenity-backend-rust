@@ -9,7 +9,10 @@
 use super::ports::outbound::{
     access_token_service::AccessTokenService,
     account_repository::AccountRepository,
-    dtos::{access_token_payloads::AccessTokenVerdict, account_payloads::AccountInsertion},
+    dtos::{
+        access_token_payloads::AccessTokenVerdict,
+        account_payloads::{AccountInsertion, AccountSave},
+    },
     password_hashing_service::PasswordHashingService,
     verification_code_service::VerificationCodeService,
 };
@@ -185,7 +188,7 @@ impl AccountRepository for FakeAccountAdapter {
         })
     }
 
-    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<(), Fault>> {
+    fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<AccountSave, Fault>> {
         Box::pin(async move {
             let mut accounts = self.store(AccountOperation::Save)?;
             // Solo actualiza; el email y el username son inmutables (contrato).
@@ -196,7 +199,7 @@ impl AccountRepository for FakeAccountAdapter {
                 }
                 *existing = account.clone();
             }
-            Ok(())
+            Ok(AccountSave::Saved)
         })
     }
 }
