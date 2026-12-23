@@ -1,7 +1,7 @@
 use crate::config::error::ConfigError;
 use edge_http::{ClientIpSource, RateLimit};
 use iam_api::resend_verification_code::ResendVerificationCodeLimits;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroUsize};
 
 /// Los límites de frecuencia (D31) y de dónde sale la IP del cliente.
 ///
@@ -19,16 +19,24 @@ use std::num::NonZeroU32;
 /// `X-Forwarded-For` delante del servidor. 0 por defecto: la IP es la de la
 /// conexión y la cabecera se ignora, hasta que se elija el destino del
 /// despliegue.
+///
+/// `RATE_LIMIT_MAX_ENTRIES`: cuántas claves guarda el limitador en memoria
+/// (100000 por defecto). Al llegar al tope, una clave nueva falla cerrado: el
+/// 500 de `unexpected`, como un limitador que no responde. 0 es inválido.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RateLimitConfig {
     pub resend: ResendVerificationCodeLimits,
     pub client_ip: ClientIpSource,
+    pub max_entries: NonZeroUsize,
 }
 
 /// The values of D31.
 const RESEND_PER_IP_PER_HOUR: NonZeroU32 = NonZeroU32::new(10).expect("invariante: 10 > 0");
 const RESEND_PER_ACCOUNT_PER_MINUTE: NonZeroU32 = NonZeroU32::MIN;
 const RESEND_PER_ACCOUNT_PER_HOUR: NonZeroU32 = NonZeroU32::new(5).expect("invariante: 5 > 0");
+
+/// Keys of the in-memory limiter: at about 100 bytes each, some 10 MB.
+const MAX_ENTRIES: NonZeroUsize = NonZeroUsize::new(100_000).expect("invariante: 100000 > 0");
 
 impl Default for RateLimitConfig {
     /// Los valores de D31, con la IP de la conexión.
@@ -40,6 +48,7 @@ impl Default for RateLimitConfig {
                 per_account_per_hour: RateLimit::per_hour(RESEND_PER_ACCOUNT_PER_HOUR),
             },
             client_ip: ClientIpSource::connection(),
+            max_entries: MAX_ENTRIES,
         }
     }
 }
@@ -78,6 +87,13 @@ impl RateLimitConfig {
                 )?),
             },
             client_ip: ClientIpSource::forwarded_for(hops),
+            max_entries: match present("RATE_LIMIT_MAX_ENTRIES") {
+                None => MAX_ENTRIES,
+                Some(value) => value
+                    .trim()
+                    .parse::<NonZeroUsize>()
+                    .map_err(|_| ConfigError::Invalid("RATE_LIMIT_MAX_ENTRIES"))?,
+            },
         })
     }
 }
@@ -113,6 +129,7 @@ mod tests {
             RateLimit::per_hour(max(5))
         );
         assert_eq!(config.client_ip, ClientIpSource::connection());
+        assert_eq!(config.max_entries.get(), 100_000);
     }
 
     #[test]
@@ -179,5 +196,25 @@ mod tests {
             read(&[("RATE_LIMIT_TRUSTED_PROXY_HOPS", "one")]),
             Err(ConfigError::Invalid("RATE_LIMIT_TRUSTED_PROXY_HOPS"))
         ));
+    }
+
+    #[test]
+    fn reads_the_max_entries() {
+        let config = read(&[("RATE_LIMIT_MAX_ENTRIES", "500")]).expect("válida");
+
+        assert_eq!(config.max_entries.get(), 500);
+    }
+
+    #[test]
+    fn max_entries_of_zero_or_not_a_number_is_invalid() {
+        for value in ["0", "many", "-1"] {
+            assert!(
+                matches!(
+                    read(&[("RATE_LIMIT_MAX_ENTRIES", value)]),
+                    Err(ConfigError::Invalid("RATE_LIMIT_MAX_ENTRIES"))
+                ),
+                "{value}"
+            );
+        }
     }
 }

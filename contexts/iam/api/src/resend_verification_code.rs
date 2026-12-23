@@ -143,7 +143,7 @@ mod tests {
     use std::{
         future::ready,
         net::{IpAddr, Ipv4Addr, SocketAddr},
-        num::NonZeroU32,
+        num::{NonZeroU32, NonZeroUsize},
         sync::Mutex,
         time::{Duration, SystemTime},
     };
@@ -234,9 +234,10 @@ mod tests {
             state: ResendVerificationCodeState {
                 use_case: use_case.clone(),
                 faults: faults.clone(),
-                rate_limiter: Arc::new(InMemoryRateLimiterAdapter::new(Arc::new(
-                    FixedClockAdapter,
-                ))),
+                rate_limiter: Arc::new(InMemoryRateLimiterAdapter::new(
+                    Arc::new(FixedClockAdapter),
+                    NonZeroUsize::new(1000).expect("invariante: 1000 > 0"),
+                )),
                 limits,
                 client_ip,
             },
@@ -420,6 +421,27 @@ mod tests {
             vec!["fake rate limiter outage".to_string()]
         );
         assert!(endpoint.use_case.emails().is_empty());
+    }
+
+    /// D31: at the cap of the in-memory limiter, a request with new keys gets
+    /// the answer of a limiter that fails (above): the 500, reported,
+    /// without reaching the use case. A resend uses three keys (IP, account
+    /// per minute, account per hour), so a cap of 3 fits one request.
+    #[test]
+    fn at_the_cap_of_the_limiter_returns_the_answer_of_a_failing_limiter() {
+        let mut endpoint = endpoint(resent, d31());
+        endpoint.state.rate_limiter = Arc::new(InMemoryRateLimiterAdapter::new(
+            Arc::new(FixedClockAdapter),
+            NonZeroUsize::new(3).expect("invariante: 3 > 0"),
+        ));
+        let first = endpoint.post("a@example.com");
+
+        let response = endpoint.post_from(peer(2), HeaderMap::new(), "b@example.com");
+
+        assert_eq!(first.status(), StatusCode::ACCEPTED);
+        assert_unexpected_problem(response);
+        assert_eq!(endpoint.faults.reported().len(), 1);
+        assert_eq!(endpoint.use_case.emails(), vec!["a@example.com"]);
     }
 
     /// Without the connection address the IP is unknown: a wiring error,

@@ -113,7 +113,7 @@ impl IamAdapters {
 
 /// Wires the use cases of `iam` on `adapters` and hands them to its api,
 /// with the rate limits of `rate_limits` (D31) on counters in memory, one
-/// set per instance.
+/// set per instance, capped at `rate_limits.max_entries` keys.
 ///
 /// Fails if the decoy hash cannot be generated: without it, sign-in would
 /// reveal which usernames exist (D6), so the server does not start.
@@ -159,9 +159,10 @@ pub async fn api(
         identify_account: Arc::new(IdentifyAccountHandler::new(accounts)),
         verify_access_token: Arc::new(VerifyAccessTokenHandler::new(access_tokens)),
         faults,
-        rate_limiter: Arc::new(InMemoryRateLimiterAdapter::new(Arc::new(
-            SystemClockAdapter,
-        ))),
+        rate_limiter: Arc::new(InMemoryRateLimiterAdapter::new(
+            Arc::new(SystemClockAdapter),
+            rate_limits.max_entries,
+        )),
         resend_limits: rate_limits.resend,
         client_ip: rate_limits.client_ip,
     })
