@@ -13,7 +13,7 @@ use self::{
     code_validation::CodeValidation, email::Email, hashed_password::HashedPassword,
     username::Username,
 };
-use super::super::errors::{AccountConfirmationError, CannotAuthenticate};
+use super::super::errors::{AccountCodeRenewalError, AccountConfirmationError, CannotAuthenticate};
 use kernel::{AggregateRoot, Entity};
 
 #[derive(Debug, Clone)]
@@ -132,6 +132,22 @@ impl Account {
             }),
             AccountStatus::Registered { .. } => Err(AccountConfirmationError::WrongCode),
             AccountStatus::Active => Err(AccountConfirmationError::AlreadyVerified),
+        }
+    }
+
+    /// Replaces the pending code with `code` and returns the account; `self`
+    /// stays as it was (HEX-7.3). The previous code no longer confirms
+    /// (D23). An account no longer pending is `AlreadyVerified` (D21). The
+    /// code comes from the `VerificationCodeService`, as in `create`.
+    pub fn renew_code(&self, code: CodeValidation) -> Result<Self, AccountCodeRenewalError> {
+        match self.status {
+            AccountStatus::Registered { .. } => Ok(Self {
+                status: AccountStatus::Registered {
+                    code_validation: code,
+                },
+                ..self.clone()
+            }),
+            AccountStatus::Active => Err(AccountCodeRenewalError::AlreadyVerified),
         }
     }
 }
@@ -304,6 +320,58 @@ mod tests {
         );
 
         assert_eq!(account.version(), 0);
+    }
+
+    fn code(value: u32) -> CodeValidation {
+        CodeValidation::new(value).expect("invariante: código de prueba válido")
+    }
+
+    /// D23: the renewed code confirms, and the previous one no longer does.
+    #[test]
+    fn renewing_the_code_invalidates_the_previous_one() {
+        let account = AccountFactory::dummy_account_with_status(AccountFactory::pending(123_123));
+
+        let renewed = account
+            .renew_code(code(654_321))
+            .expect("a pending account renews its code");
+
+        assert_eq!(
+            renewed.confirm(code(123_123)).err(),
+            Some(AccountConfirmationError::WrongCode)
+        );
+        assert_eq!(
+            *renewed
+                .confirm(code(654_321))
+                .expect("the renewed code confirms")
+                .status(),
+            AccountStatus::Active
+        );
+    }
+
+    #[test]
+    fn renew_code_leaves_the_original_untouched_and_keeps_the_version() {
+        let account = AccountFactory::dummy_account_with_status(AccountFactory::pending(123_123))
+            .at_version(3);
+
+        let renewed = account
+            .renew_code(code(654_321))
+            .expect("a pending account renews its code");
+
+        assert_eq!(*account.status(), AccountFactory::pending(123_123));
+        assert_eq!(*renewed.status(), AccountFactory::pending(654_321));
+        assert_eq!(renewed.id(), account.id());
+        assert_eq!(renewed.version(), 3);
+    }
+
+    /// D21: an active account has no code to renew.
+    #[test]
+    fn an_active_account_cannot_renew_its_code() {
+        let account = AccountFactory::dummy_account_with_status(AccountStatus::Active);
+
+        assert_eq!(
+            account.renew_code(code(654_321)).err(),
+            Some(AccountCodeRenewalError::AlreadyVerified)
+        );
     }
 
     /// D26: confirming does not bump the version; the store does on save.

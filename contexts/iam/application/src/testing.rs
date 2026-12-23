@@ -565,6 +565,55 @@ impl VerificationCodeService for FixedVerificationCodeAdapter {
     }
 }
 
+/// Doble de `VerificationCodeService` con estado: responde los códigos de
+/// `sequence` en orden y vuelve a empezar al terminar, o falla. Sirve cuando
+/// un flujo pide más de un código (el alta y un reenvío) y tienen que ser
+/// distintos. Una sola operación, así que no tiene `failing_on`.
+pub struct FakeVerificationCodeAdapter {
+    codes: Vec<CodeValidation>,
+    next: Mutex<usize>,
+    failing: bool,
+}
+
+impl FakeVerificationCodeAdapter {
+    pub fn sequence(codes: impl IntoIterator<Item = u32>) -> Self {
+        let codes: Vec<CodeValidation> = codes
+            .into_iter()
+            .map(|code| {
+                CodeValidation::new(code).expect("invariante: código de prueba de seis dígitos")
+            })
+            .collect();
+        assert!(!codes.is_empty(), "invariante: la secuencia tiene códigos");
+        Self {
+            codes,
+            next: Mutex::new(0),
+            failing: false,
+        }
+    }
+
+    /// Simula una falla técnica no declarada (árbol B).
+    pub fn failing() -> Self {
+        Self {
+            failing: true,
+            ..Self::sequence([123_123])
+        }
+    }
+}
+
+impl VerificationCodeService for FakeVerificationCodeAdapter {
+    fn generate(&self) -> BoxFuture<'_, Result<CodeValidation, Fault>> {
+        Box::pin(async move {
+            if self.failing {
+                return Err(Fault::new("fake verification code outage"));
+            }
+            let mut next = self.next.lock().expect("invariante: mutex sin envenenar");
+            let code = self.codes[*next % self.codes.len()];
+            *next += 1;
+            Ok(code)
+        })
+    }
+}
+
 /// Doble de `VerificationCodeDeliveryGateway`: registra cada entrega
 /// (email y código), o falla. Una sola operación, así que no tiene
 /// `failing_on`: `failing()` la hace fallar (como
@@ -721,6 +770,31 @@ mod tests {
         crate::verification_code_service_contract! {
             new_service: FixedVerificationCodeAdapter::new(123_123),
             run: block_on,
+        }
+    }
+
+    mod fake_verification_code {
+        use super::*;
+
+        crate::verification_code_service_contract! {
+            new_service: FakeVerificationCodeAdapter::sequence([123_123, 654_321]),
+            run: block_on,
+        }
+
+        #[test]
+        fn answers_the_sequence_in_order_and_starts_over() {
+            let codes = FakeVerificationCodeAdapter::sequence([111_111, 222_222]);
+
+            let drawn: Vec<u32> = (0..3)
+                .map(|_| *block_on(codes.generate()).expect("sano").value())
+                .collect();
+
+            assert_eq!(drawn, vec![111_111, 222_222, 111_111]);
+        }
+
+        #[test]
+        fn failing_answers_a_fault() {
+            assert!(block_on(FakeVerificationCodeAdapter::failing().generate()).is_err());
         }
     }
 
