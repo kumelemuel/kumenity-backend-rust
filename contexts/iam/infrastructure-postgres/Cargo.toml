@@ -9,7 +9,10 @@ edition.workspace = true
 kernel.workspace = true
 iam-domain.workspace = true
 iam-application.workspace = true
-sqlx.workspace = true
+# `time`: `code_issued_at` es `TIMESTAMPTZ`, y sqlx lo lee y escribe como
+# `OffsetDateTime`, en microsegundos exactos.
+sqlx = { workspace = true, features = ["time"] }
+time.workspace = true
 
 [dev-dependencies]
 iam-application = { workspace = true, features = ["testing"] }

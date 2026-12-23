@@ -15,13 +15,14 @@ use super::ports::outbound::{
     },
     password_hashing_service::PasswordHashingService,
     verification_code_delivery_gateway::VerificationCodeDeliveryGateway,
+    verification_code_hashing_service::VerificationCodeHashingService,
     verification_code_service::VerificationCodeService,
 };
 use iam_domain::model::account::{
-    Account, code_validation::CodeValidation, email::Email, hashed_password::HashedPassword,
-    username::Username,
+    Account, code_digest::CodeDigest, code_validation::CodeValidation, email::Email,
+    hashed_password::HashedPassword, username::Username,
 };
-use kernel::{BoxFuture, Fault, FaultReporter, IdGenerator};
+use kernel::{BoxFuture, Clock, Fault, FaultReporter, IdGenerator};
 use std::{
     collections::{HashMap, VecDeque},
     future::Future,
@@ -31,6 +32,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
     task::{Context, Poll, Waker},
+    time::{Duration, SystemTime},
 };
 
 pub mod contracts;
@@ -614,6 +616,70 @@ impl VerificationCodeService for FakeVerificationCodeAdapter {
     }
 }
 
+/// Doble de `VerificationCodeHashingService`, determinista y coherente
+/// (TDD-2.4): el digest de un código son sus cuatro bytes en big-endian y
+/// ceros, el mismo que `AccountFactory::digest_of` de `iam_domain` (un test lo
+/// comprueba), así que una cuenta de prueba pendiente de un código se
+/// confirma con ese código. Una sola operación, así que no tiene
+/// `failing_on`.
+///
+/// No es criptográfico: el digest contiene el código. Solo para tests.
+#[derive(Default)]
+pub struct FixedVerificationCodeHashingAdapter {
+    failing: bool,
+}
+
+impl FixedVerificationCodeHashingAdapter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Simula una falla técnica no declarada (árbol B).
+    pub fn failing() -> Self {
+        Self { failing: true }
+    }
+
+    /// El digest que responde para `code`, sin pasar por el puerto.
+    pub fn digest_of(code: u32) -> CodeDigest {
+        let mut bytes = [0; CodeDigest::LEN];
+        bytes[..4].copy_from_slice(&code.to_be_bytes());
+        CodeDigest::new(bytes)
+    }
+}
+
+impl VerificationCodeHashingService for FixedVerificationCodeHashingAdapter {
+    fn hash<'a>(&'a self, code: &'a CodeValidation) -> BoxFuture<'a, Result<CodeDigest, Fault>> {
+        Box::pin(async move {
+            if self.failing {
+                return Err(Fault::new("fixed verification code hashing outage"));
+            }
+            Ok(Self::digest_of(*code.value()))
+        })
+    }
+}
+
+/// Doble del `Clock` del kernel: un reloj que solo avanza cuando el test lo
+/// dice (TDD-2: `Fake`, con estado). Compartido con `Arc`, el test lo avanza
+/// mientras la app lo usa (los tests HTTP del vencimiento, D24).
+pub struct FakeClockAdapter(Mutex<SystemTime>);
+
+impl FakeClockAdapter {
+    /// Parado en `now`.
+    pub fn at(now: SystemTime) -> Self {
+        Self(Mutex::new(now))
+    }
+
+    pub fn advance(&self, by: Duration) {
+        *self.0.lock().expect("invariante: mutex sin envenenar") += by;
+    }
+}
+
+impl Clock for FakeClockAdapter {
+    fn now(&self) -> SystemTime {
+        *self.0.lock().expect("invariante: mutex sin envenenar")
+    }
+}
+
 /// Doble de `VerificationCodeDeliveryGateway`: registra cada entrega
 /// (email y código), o falla. Una sola operación, así que no tiene
 /// `failing_on`: `failing()` la hace fallar (como
@@ -795,6 +861,51 @@ mod tests {
         #[test]
         fn failing_answers_a_fault() {
             assert!(block_on(FakeVerificationCodeAdapter::failing().generate()).is_err());
+        }
+    }
+
+    mod fixed_verification_code_hashing {
+        use super::*;
+        use iam_domain::model::account::account_factory::AccountFactory;
+
+        crate::verification_code_hashing_service_contract! {
+            new_service: FixedVerificationCodeHashingAdapter::new(),
+            run: block_on,
+        }
+
+        /// The accounts of `AccountFactory::pending(code)` are confirmed with
+        /// `code`: both doubles compute the same digest.
+        #[test]
+        fn answers_the_digest_of_the_domain_test_accounts() {
+            for code in [100_000, 123_123, 999_999] {
+                let digest = block_on(FixedVerificationCodeHashingAdapter::new().hash(
+                    &CodeValidation::new(code).expect("invariante: código de prueba válido"),
+                ))
+                .expect("el doble sano no falla");
+
+                assert_eq!(digest, AccountFactory::digest_of(code), "{code}");
+            }
+        }
+
+        #[test]
+        fn failing_answers_a_fault() {
+            let code = CodeValidation::new(123_123).expect("invariante: código de prueba válido");
+
+            assert!(block_on(FixedVerificationCodeHashingAdapter::failing().hash(&code)).is_err());
+        }
+    }
+
+    mod fake_clock {
+        use super::*;
+
+        #[test]
+        fn stays_until_advanced() {
+            let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+            let clock = FakeClockAdapter::at(start);
+
+            assert_eq!(clock.now(), start);
+            clock.advance(Duration::from_secs(30));
+            assert_eq!(clock.now(), start + Duration::from_secs(30));
         }
     }
 

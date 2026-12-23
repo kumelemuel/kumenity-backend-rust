@@ -1,4 +1,7 @@
-use crate::config::{jwt::JwtConfig, rate_limit::RateLimitConfig, store::Store};
+use crate::config::{
+    jwt::JwtConfig, rate_limit::RateLimitConfig, store::Store,
+    verification_code::VerificationCodeKey,
+};
 use edge_http::InMemoryRateLimiterAdapter;
 use iam_api::IamApi;
 use iam_application::{
@@ -11,16 +14,19 @@ use iam_application::{
         access_token_service::AccessTokenService, account_repository::AccountRepository,
         password_hashing_service::PasswordHashingService,
         verification_code_delivery_gateway::VerificationCodeDeliveryGateway,
+        verification_code_hashing_service::VerificationCodeHashingService,
         verification_code_service::VerificationCodeService,
     },
     queries::{
         identify_account::IdentifyAccountHandler, verify_access_token::VerifyAccessTokenHandler,
     },
+    workflows::issue_verification_code::IssueVerificationCodeWorkflow,
 };
 use iam_infrastructure::{
     persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
     security::{
         argon2_password_hashing::Argon2PasswordHashingAdapter,
+        hmac_verification_code_hashing::HmacVerificationCodeHashingAdapter,
         rand_verification_code::RandVerificationCodeAdapter,
     },
     services::jwt_access_token::JwtAccessTokenAdapter,
@@ -29,22 +35,27 @@ use iam_infrastructure_postgres::PostgresAccountAdapter;
 use iam_infrastructure_smtp::{SmtpSettings, SmtpVerificationCodeDeliveryAdapter};
 use infrastructure_system::SystemClockAdapter;
 use infrastructure_uuid::UuidIdGeneratorAdapter;
-use kernel::{Fault, FaultReporter, IdGenerator};
+use kernel::{Clock, Fault, FaultReporter, IdGenerator};
 use std::{
     hash::{BuildHasher, Hasher, RandomState},
     sync::Arc,
 };
 
 /// The outbound adapters of `iam`. The composition root builds them
-/// (`production`, with the account repository of `IAM_STORE` and the SMTP
-/// delivery of `SMTP_*`); a test can hand in doubles instead.
+/// (`production`, with the account repository of `IAM_STORE`, the SMTP
+/// delivery of `SMTP_*` and the HMAC key of `VERIFICATION_CODE_KEY`); a test
+/// can hand in doubles instead, such as a clock it moves.
 pub struct IamAdapters {
     pub accounts: Arc<dyn AccountRepository>,
     pub password_hasher: Arc<dyn PasswordHashingService>,
     pub ids: Arc<dyn IdGenerator>,
     pub verification_codes: Arc<dyn VerificationCodeService>,
+    pub code_hasher: Arc<dyn VerificationCodeHashingService>,
     pub code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
     pub access_tokens: Arc<dyn AccessTokenService>,
+    /// When a code was issued and whether it expired (D24), and the windows
+    /// of the rate limits (D31).
+    pub clock: Arc<dyn Clock>,
 }
 
 impl IamAdapters {
@@ -53,15 +64,21 @@ impl IamAdapters {
     /// store nor mail server is chosen here by default.
     pub fn production(
         jwt: &JwtConfig,
+        code_key: &VerificationCodeKey,
         accounts: Arc<dyn AccountRepository>,
         code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
     ) -> Self {
+        // `VerificationCodeKey` only admits the 32 bytes the adapter asks.
+        let code_hasher = HmacVerificationCodeHashingAdapter::new(code_key.as_bytes())
+            .expect("invariante: VerificationCodeKey tiene 32 bytes o más");
         Self {
             accounts,
             code_delivery,
             password_hasher: Arc::new(Argon2PasswordHashingAdapter::new()),
             ids: Arc::new(UuidIdGeneratorAdapter),
             verification_codes: Arc::new(RandVerificationCodeAdapter),
+            code_hasher: Arc::new(code_hasher),
+            clock: Arc::new(SystemClockAdapter),
             access_tokens: Arc::new(JwtAccessTokenAdapter::new(
                 jwt.secret.clone(),
                 jwt.expiration_time,
@@ -93,9 +110,9 @@ impl IamAdapters {
     /// Doubles of `iam_application::testing`: healthy, without real I/O.
     pub(crate) fn doubles() -> Self {
         use iam_application::testing::{
-            FakeAccessTokenAdapter, FakeAccountAdapter, FixedIdGeneratorAdapter,
+            FakeAccessTokenAdapter, FakeAccountAdapter, FakeClockAdapter, FixedIdGeneratorAdapter,
             FixedPasswordHashingAdapter, FixedVerificationCodeAdapter,
-            SpyVerificationCodeDeliveryAdapter,
+            FixedVerificationCodeHashingAdapter, SpyVerificationCodeDeliveryAdapter,
         };
 
         Self {
@@ -105,15 +122,18 @@ impl IamAdapters {
                 "6f1c1a9e-3a3e-4d7b-9d0c-2f5b0f6a7c11",
             )),
             verification_codes: Arc::new(FixedVerificationCodeAdapter::new(123_456)),
+            code_hasher: Arc::new(FixedVerificationCodeHashingAdapter::new()),
             code_delivery: Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
             access_tokens: Arc::new(FakeAccessTokenAdapter::new()),
+            clock: Arc::new(FakeClockAdapter::at(std::time::SystemTime::now())),
         }
     }
 }
 
 /// Wires the use cases of `iam` on `adapters` and hands them to its api,
 /// with the rate limits of `rate_limits` (D31) on counters in memory, one
-/// set per instance, capped at `rate_limits.max_entries` keys.
+/// set per instance, capped at `rate_limits.max_entries` keys, on the
+/// adapters' clock.
 ///
 /// Fails if the decoy hash cannot be generated: without it, sign-in would
 /// reveal which usernames exist (D6), so the server does not start.
@@ -127,9 +147,18 @@ pub async fn api(
         password_hasher,
         ids,
         verification_codes,
+        code_hasher,
         code_delivery,
         access_tokens,
+        clock,
     } = adapters;
+
+    // Register and resend issue codes the same way (D24, D25).
+    let code_issuance = Arc::new(IssueVerificationCodeWorkflow::new(
+        verification_codes,
+        code_hasher.clone(),
+        clock.clone(),
+    ));
 
     // Hashed once, with the same adapter and parameters as real
     // passwords, so verifying against it costs the same (D6).
@@ -140,7 +169,7 @@ pub async fn api(
             accounts.clone(),
             password_hasher.clone(),
             ids,
-            verification_codes.clone(),
+            code_issuance.clone(),
             code_delivery.clone(),
             faults.clone(),
         )),
@@ -150,17 +179,21 @@ pub async fn api(
             access_tokens.clone(),
             decoy_hash,
         )),
-        verify_account: Arc::new(VerifyAccountHandler::new(accounts.clone())),
+        verify_account: Arc::new(VerifyAccountHandler::new(
+            accounts.clone(),
+            code_hasher,
+            clock.clone(),
+        )),
         resend_verification_code: Arc::new(ResendVerificationCodeHandler::new(
             accounts.clone(),
-            verification_codes,
+            code_issuance,
             code_delivery,
         )),
         identify_account: Arc::new(IdentifyAccountHandler::new(accounts)),
         verify_access_token: Arc::new(VerifyAccessTokenHandler::new(access_tokens)),
         faults,
         rate_limiter: Arc::new(InMemoryRateLimiterAdapter::new(
-            Arc::new(SystemClockAdapter),
+            clock,
             rate_limits.max_entries,
         )),
         resend_limits: rate_limits.resend,

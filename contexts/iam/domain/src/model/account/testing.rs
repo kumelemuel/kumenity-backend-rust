@@ -4,15 +4,16 @@
 
 use super::{
     Account, account_factory::AccountFactory, account_id::AccountId, account_status::AccountStatus,
-    code_validation::CodeValidation, email::Email, hashed_password::HashedPassword,
-    username::Username,
+    code_digest::CodeDigest, email::Email, hashed_password::HashedPassword,
+    pending_code::PendingCode, username::Username,
 };
+use std::time::{Duration, SystemTime};
 
 const DUMMY_HASH: &str =
     "$2b$12$12345678901234567890123456789012345673434534534534346346346346346890123456789012";
 
 impl AccountFactory {
-    /// Pending verification with the code 123123.
+    /// Pending verification with the code 123123, issued at `issued_at()`.
     pub fn dummy_account() -> Account {
         Self::account("john_doe", "john@example.com", Self::pending(123_123))
     }
@@ -21,11 +22,32 @@ impl AccountFactory {
         Self::account("dummy", "dummy@example.com", status)
     }
 
-    /// `Registered`, waiting for `code`.
+    /// When the codes of `pending` were issued: a fixed instant, so that a
+    /// test sets its clock relative to it.
+    pub fn issued_at() -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000)
+    }
+
+    /// The digest of the tests for `code`: its four bytes, big-endian, and
+    /// zeros. It is the one `FixedVerificationCodeHashingAdapter` answers
+    /// (`iam_application::testing`), and a test there checks they match.
+    pub fn digest_of(code: u32) -> CodeDigest {
+        let mut bytes = [0; CodeDigest::LEN];
+        bytes[..4].copy_from_slice(&code.to_be_bytes());
+        CodeDigest::new(bytes)
+    }
+
+    /// `Registered`, waiting for `code`, issued at `issued_at()` and with no
+    /// failed attempts.
     pub fn pending(code: u32) -> AccountStatus {
+        Self::pending_with(code, Self::issued_at(), 0)
+    }
+
+    /// `Registered`, waiting for `code`, issued at `issued_at` and with
+    /// `failed_attempts`.
+    pub fn pending_with(code: u32, issued_at: SystemTime, failed_attempts: u8) -> AccountStatus {
         AccountStatus::Registered {
-            code_validation: CodeValidation::new(code)
-                .expect("invariante: código de prueba válido"),
+            pending: PendingCode::restore(Self::digest_of(code), issued_at, failed_attempts),
         }
     }
 
@@ -46,5 +68,11 @@ impl Account {
     /// tests that play the store. Production rebuilds it with `restore`.
     pub fn at_version(self, version: u64) -> Self {
         Self { version, ..self }
+    }
+
+    /// The same account with `status`: for tests that play another use
+    /// case's save (D26). Production changes it through its behaviour.
+    pub fn with_status(self, status: AccountStatus) -> Self {
+        Self { status, ..self }
     }
 }

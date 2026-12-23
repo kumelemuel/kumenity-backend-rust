@@ -28,6 +28,10 @@ pub const IAM_INVALID_CODE_VALIDATION: &str = "IAM_INVALID_CODE_VALIDATION";
 pub const IAM_INVALID_CODE_VALIDATION_MESSAGE: &str = "The verification code is invalid.";
 pub const IAM_ACCOUNT_INVALID_VERIFICATION: &str = "IAM_ACCOUNT_INVALID_VERIFICATION";
 pub const IAM_ACCOUNT_INVALID_VERIFICATION_MESSAGE: &str = "Verification process is invalid.";
+/// D29: an expired code (D24) or one out of attempts (D25).
+pub const IAM_VERIFICATION_CODE_EXPIRED: &str = "IAM_VERIFICATION_CODE_EXPIRED";
+pub const IAM_VERIFICATION_CODE_EXPIRED_MESSAGE: &str =
+    "The verification code has expired. Please request a new one.";
 pub const IAM_ACCOUNT_ALREADY_VERIFIED: &str = "IAM_ACCOUNT_ALREADY_VERIFIED";
 pub const IAM_ACCOUNT_ALREADY_VERIFIED_MESSAGE: &str = "This account is already verified.";
 

@@ -4,8 +4,9 @@
 # arrancar. Los correos se leen en http://localhost:8025 (MAILPIT_UI_PORT).
 #
 # Las variables salen del entorno o de `.env` (copia de `.env.example`),
-# que compose lee para la interpolación. JWT_SECRET no tiene valor por
-# defecto: sin él (o con menos de 32 bytes) el servidor no arranca. Los
+# que compose lee para la interpolación. JWT_SECRET y VERIFICATION_CODE_KEY
+# no tienen valor por defecto: sin ellos (o con menos de 32 bytes) el servidor
+# no arranca. Los
 # almacenes van fijos a PostgreSQL: `.env` los deja en memoria solo para
 # `cargo run`.
 services:
@@ -48,6 +49,7 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET:-}
       JWT_EXPIRATION_TIME: ${JWT_EXPIRATION_TIME:-3600}
+      VERIFICATION_CODE_KEY: ${VERIFICATION_CODE_KEY:-}
       IAM_STORE: postgres
       IAM_DATABASE_URL: postgres://iam:iam@db:5432/iam
       COMMUNITIES_STORE: postgres

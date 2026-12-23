@@ -1,5 +1,6 @@
 pub mod already_verified;
 pub mod cannot_authenticate;
+pub mod code_expired;
 pub mod conflict;
 pub mod invalid_verification;
 pub mod login_failed;

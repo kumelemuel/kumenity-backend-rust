@@ -1,38 +1,47 @@
 //! El `Fault` de una violación que el adaptador no traduce lleva el SQLSTATE, la
 //! restricción y la tabla, y ningún valor de la fila (ERR-4). Postgres pone la
 //! fila en el `DETAIL` («Key (id)=(…)», «Failing row contains (…)»), y el
-//! `Debug` de `sqlx::Error` lo imprime: ahí irían el hash y el código de
-//! verificación. Necesita la base de `TEST_DATABASE_URL`, como la batería.
+//! `Debug` de `sqlx::Error` lo imprime: ahí irían el hash y el digest del
+//! código de verificación. Necesita la base de `TEST_DATABASE_URL`, como la batería.
 
 mod common;
 
 use common::{fresh_database, on_runtime};
 use iam_application::ports::outbound::account_repository::AccountRepository;
 use iam_domain::model::account::{
-    Account, account_id::AccountId, account_status::AccountStatus, code_validation::CodeValidation,
-    email::Email, hashed_password::HashedPassword, username::Username,
+    Account, account_id::AccountId, account_status::AccountStatus, code_digest::CodeDigest,
+    email::Email, hashed_password::HashedPassword, pending_code::PendingCode, username::Username,
 };
 use iam_infrastructure_postgres::PostgresAccountAdapter;
 use kernel::Fault;
 use sqlx::{Connection, PgConnection};
-use std::error::Error;
+use std::{error::Error, time::SystemTime};
 
 const ID: &str = "id-fila-secreta";
 const USERNAME: &str = "usuario_secreto";
 const EMAIL: &str = "secreto@example.com";
 const HASH: &str = "$argon2id$v=19$m=65536,t=2,p=1$hash-secreto-hash-secreto-hash-secreto";
-/// Un código que la restricción de prueba rechaza.
-const REJECTED_CODE: u32 = 654_321;
+/// El byte de los digests de prueba.
+const DIGEST_BYTE: u8 = 0x5a;
+/// El byte del digest que la restricción de prueba rechaza.
+const REJECTED_BYTE: u8 = 0xc3;
 
-fn account(id: &str, username: &str, email: &str, code: u32) -> Account {
+/// El digest de 32 bytes iguales a `byte`, en el hexadecimal de Postgres.
+fn digest_hex(byte: u8) -> String {
+    format!("{byte:02x}").repeat(CodeDigest::LEN)
+}
+
+fn account(id: &str, username: &str, email: &str, digest_byte: u8) -> Account {
     Account::restore(
         AccountId::new(id.to_string()),
         Username::new(username.to_string()).expect("invariante: username de prueba válido"),
         Email::new(email.to_string()).expect("invariante: email de prueba válido"),
         HashedPassword::new(HASH.to_string()).expect("invariante: hash de prueba válido"),
         AccountStatus::Registered {
-            code_validation: CodeValidation::new(code)
-                .expect("invariante: código de prueba válido"),
+            pending: PendingCode::issue(
+                CodeDigest::new([digest_byte; CodeDigest::LEN]),
+                SystemTime::now(),
+            ),
         },
         0,
     )
@@ -55,7 +64,8 @@ async fn adapter_and_connection() -> (PostgresAccountAdapter, PgConnection) {
 async fn reject_the_code(connection: &mut PgConnection) {
     sqlx::query(&format!(
         "ALTER TABLE accounts ADD CONSTRAINT test_rejects_code \
-         CHECK (verification_code <> {REJECTED_CODE})"
+         CHECK (code_digest <> decode('{}', 'hex'))",
+        digest_hex(REJECTED_BYTE)
     ))
     .execute(connection)
     .await
@@ -94,14 +104,14 @@ fn an_untranslated_unique_violation_is_a_fault_without_the_row() {
     on_runtime(async {
         let (adapter, _connection) = adapter_and_connection().await;
         adapter
-            .insert(&account(ID, "ana", "ana@example.com", 123_123))
+            .insert(&account(ID, "ana", "ana@example.com", DIGEST_BYTE))
             .await
             .expect("invariante: la primera alta entra");
 
         // El mismo id con otras claves únicas: viola la clave primaria, que
         // no es una respuesta del puerto.
         let fault = adapter
-            .insert(&account(ID, USERNAME, EMAIL, 123_123))
+            .insert(&account(ID, USERNAME, EMAIL, DIGEST_BYTE))
             .await
             .expect_err("un id repetido es Fault");
 
@@ -122,13 +132,13 @@ fn a_check_violation_on_insert_is_a_fault_without_the_row() {
         reject_the_code(&mut connection).await;
 
         let fault = adapter
-            .insert(&account(ID, USERNAME, EMAIL, REJECTED_CODE))
+            .insert(&account(ID, USERNAME, EMAIL, REJECTED_BYTE))
             .await
             .expect_err("una fila que viola un CHECK es Fault");
 
         assert_hides(
             &fault,
-            &[ID, USERNAME, EMAIL, HASH, &REJECTED_CODE.to_string()],
+            &[ID, USERNAME, EMAIL, HASH, &digest_hex(REJECTED_BYTE)[..16]],
             "23514",
             "test_rejects_code",
         );
@@ -141,19 +151,19 @@ fn a_check_violation_on_save_is_a_fault_without_the_row() {
     on_runtime(async {
         let (adapter, mut connection) = adapter_and_connection().await;
         adapter
-            .insert(&account(ID, USERNAME, EMAIL, 123_123))
+            .insert(&account(ID, USERNAME, EMAIL, DIGEST_BYTE))
             .await
             .expect("invariante: el alta entra");
         reject_the_code(&mut connection).await;
 
         let fault = adapter
-            .save(&account(ID, USERNAME, EMAIL, REJECTED_CODE))
+            .save(&account(ID, USERNAME, EMAIL, REJECTED_BYTE))
             .await
             .expect_err("una fila que viola un CHECK es Fault");
 
         assert_hides(
             &fault,
-            &[ID, USERNAME, EMAIL, HASH, &REJECTED_CODE.to_string()],
+            &[ID, USERNAME, EMAIL, HASH, &digest_hex(REJECTED_BYTE)[..16]],
             "23514",
             "test_rejects_code",
         );

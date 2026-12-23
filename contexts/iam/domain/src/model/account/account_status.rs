@@ -1,8 +1,11 @@
-use super::code_validation::CodeValidation;
+use super::pending_code::PendingCode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountStatus {
-    Registered { code_validation: CodeValidation },
+    /// Waiting for the code of `pending` (D24, D25).
+    Registered {
+        pending: PendingCode,
+    },
     Active,
 }
 
@@ -21,12 +24,16 @@ impl AccountStatus {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::code_digest::CodeDigest, *};
+    use std::time::SystemTime;
 
     #[test]
     fn only_active_user_can_authenticate() {
-        let code_validation = CodeValidation::new(123_123).expect("invariante: código válido");
+        let pending = PendingCode::issue(
+            CodeDigest::new([1; CodeDigest::LEN]),
+            SystemTime::UNIX_EPOCH,
+        );
         assert!(AccountStatus::Active.can_authenticate());
-        assert!(!AccountStatus::Registered { code_validation }.can_authenticate());
+        assert!(!AccountStatus::Registered { pending }.can_authenticate());
     }
 }

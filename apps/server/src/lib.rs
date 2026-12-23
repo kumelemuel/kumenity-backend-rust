@@ -29,15 +29,20 @@ pub const PORT: u16 = 3000;
 pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
     let accounts = containers::iam::accounts(&config.iam_store).await?;
     let code_delivery = containers::iam::code_delivery(&config.smtp)?;
-    let iam = IamAdapters::production(&config.jwt, accounts, code_delivery);
+    let iam = IamAdapters::production(
+        &config.jwt,
+        &config.verification_code_key,
+        accounts,
+        code_delivery,
+    );
     let communities = containers::communities::repository(&config.communities_store).await?;
     let container = AppContainer::build(iam, communities, config.rate_limits).await?;
     Ok(Server::build(container))
 }
 
 /// The path of `build_app` with the outbound adapters of `iam` given: the
-/// HTTP tests hand in a fixed verification code and a spy of the delivery
-/// here. The rate limits are the defaults (D31), with the IP of the
+/// HTTP tests hand in a fixed verification code, a spy of the delivery and
+/// a clock they move here. The rate limits are the defaults (D31), with the IP of the
 /// connection.
 ///
 /// Fails like `build_app`.

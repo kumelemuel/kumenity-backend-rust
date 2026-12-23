@@ -1,13 +1,14 @@
 use super::{
     super::super::{
         errors::{
-            already_verified::AlreadyVerified, invalid_verification::InvalidVerification,
-            not_found::NotFound, validation::Validation,
+            already_verified::AlreadyVerified, code_expired::CodeExpired,
+            invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
         },
         ports::{
             inbound::verify_account_use_case::VerifyAccountUseCase,
             outbound::{
                 account_repository::AccountRepository, dtos::account_payloads::AccountSave,
+                verification_code_hashing_service::VerificationCodeHashingService,
             },
         },
     },
@@ -16,27 +17,48 @@ use super::{
 };
 use iam_domain::{
     errors::{AccountConfirmationError, CodeValidationError, EmailError},
-    model::account::{code_validation::CodeValidation, email::Email},
+    model::account::{code_validation::CodeValidation, confirmation::Confirmation, email::Email},
 };
-use kernel::{BoxFuture, Failure, Fault};
+use kernel::{BoxFuture, Clock, Failure, Fault};
 use std::sync::Arc;
 
 /// Attempts at loading, confirming and saving before giving up (D26).
 const SAVE_ATTEMPTS: usize = 3;
 
-/// Orchestrates (HEX-7): loads the account, builds the code, asks the
-/// aggregate to confirm the registration and saves it. If another save won
-/// in between, starts over from the load (D26).
+/// Orchestrates (HEX-7): loads the account, hashes the submitted code, asks
+/// the aggregate to confirm the registration at the clock's `now` and saves
+/// what it decided, then answers. If another save won in between, starts
+/// over from the load (D26).
+///
+/// A wrong code is saved too, before answering: the failed attempt is part
+/// of the account (D25), and a lost one would give a sixth try.
+///
+/// Deviation from ERR-2, which keeps the leaves for aborts that leave no
+/// state: here `InvalidVerification` and `CodeExpired` come after a save.
+/// The counter is a guard against brute force, not the outcome of the use
+/// case: the client still has to fix its code, and D21/D29 fix the 400.
+/// Moving it to `VerifyAccountResponse` would make `api` turn a success into
+/// a 400. Recorded in `docs/roadmap.md` (D25).
 ///
 /// The order is today's: the account first, then the code. An unknown or
 /// malformed email is `NotFound` even with a code out of range.
 pub struct VerifyAccountHandler {
     account_repository: Arc<dyn AccountRepository>,
+    code_hasher: Arc<dyn VerificationCodeHashingService>,
+    clock: Arc<dyn Clock>,
 }
 
 impl VerifyAccountHandler {
-    pub fn new(account_repository: Arc<dyn AccountRepository>) -> Self {
-        Self { account_repository }
+    pub fn new(
+        account_repository: Arc<dyn AccountRepository>,
+        code_hasher: Arc<dyn VerificationCodeHashingService>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self {
+            account_repository,
+            code_hasher,
+            clock,
+        }
     }
 }
 
@@ -77,21 +99,35 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
                         field: VerifyAccountField::Code,
                     }),
                 })?;
+                let submitted = self.code_hasher.hash(&code).await?;
 
-                let account = account
-                    .confirm(code)
-                    // Each domain refusal to its own leaf (D21).
-                    .map_err(|error| match error {
-                        AccountConfirmationError::WrongCode => {
-                            Failure::expected(InvalidVerification)
-                        }
-                        AccountConfirmationError::AlreadyVerified => {
-                            Failure::expected(AlreadyVerified)
-                        }
-                    })?;
+                // Each refusal that changes nothing to its own leaf (D21, D29).
+                let confirmation =
+                    account
+                        .confirm(&submitted, self.clock.now())
+                        .map_err(|error| match error {
+                            AccountConfirmationError::CodeExpired => Failure::expected(CodeExpired),
+                            AccountConfirmationError::AlreadyVerified => {
+                                Failure::expected(AlreadyVerified)
+                            }
+                        })?;
+
+                // What the aggregate decided is saved before answering, also
+                // a failed attempt (D25).
+                let (account, answer) = match confirmation {
+                    Confirmation::Confirmed(account) => (account, Ok(VerifyAccountResponse)),
+                    Confirmation::WrongCode(account) => {
+                        (account, Err(Failure::expected(InvalidVerification)))
+                    }
+                    // D29: the attempt that spends the code answers as an
+                    // expired one.
+                    Confirmation::Exhausted(account) => {
+                        (account, Err(Failure::expected(CodeExpired)))
+                    }
+                };
 
                 match self.account_repository.save(&account).await? {
-                    AccountSave::Saved => return Ok(VerifyAccountResponse),
+                    AccountSave::Saved => return answer,
                     AccountSave::Stale => continue,
                 }
             }
@@ -106,16 +142,29 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::super::super::testing::{AccountOperation, FakeAccountAdapter, block_on},
+        super::super::super::testing::{
+            AccountOperation, FakeAccountAdapter, FakeClockAdapter,
+            FixedVerificationCodeHashingAdapter, block_on,
+        },
         *,
     };
-    use iam_domain::model::account::account_factory::AccountFactory;
+    use iam_domain::model::account::{
+        Account,
+        account_factory::AccountFactory,
+        account_status::AccountStatus,
+        confirmation::Confirmation,
+        pending_code::{CODE_LIFETIME, MAX_FAILED_ATTEMPTS},
+    };
+    use std::time::Duration;
 
     type Outcome = Result<VerifyAccountResponse, Failure<VerifyAccountError>>;
 
     /// `dummy_account` is pending verification with the code 123123.
+    const CODE: u32 = 123_123;
+    const WRONG: u32 = 123_111;
+
     fn valid_command() -> VerifyAccountCommand {
-        with("john@example.com", 123123)
+        with("john@example.com", CODE)
     }
 
     fn with(email: &str, code: u32) -> VerifyAccountCommand {
@@ -125,14 +174,93 @@ mod tests {
         }
     }
 
+    /// A minute after the code of `dummy_account` was issued.
+    fn in_time() -> Arc<FakeClockAdapter> {
+        clock_after(Duration::from_secs(60))
+    }
+
+    fn clock_after(elapsed: Duration) -> Arc<FakeClockAdapter> {
+        Arc::new(FakeClockAdapter::at(AccountFactory::issued_at() + elapsed))
+    }
+
     fn verify_with(repo: Arc<FakeAccountAdapter>, command: VerifyAccountCommand) -> Outcome {
-        block_on(VerifyAccountHandler::new(repo).execute(command))
+        verify_at(repo, in_time(), command)
+    }
+
+    fn verify_at(
+        repo: Arc<FakeAccountAdapter>,
+        clock: Arc<FakeClockAdapter>,
+        command: VerifyAccountCommand,
+    ) -> Outcome {
+        verify_hashing_with(
+            repo,
+            Arc::new(FixedVerificationCodeHashingAdapter::new()),
+            clock,
+            command,
+        )
+    }
+
+    fn verify_hashing_with(
+        repo: Arc<FakeAccountAdapter>,
+        hasher: Arc<FixedVerificationCodeHashingAdapter>,
+        clock: Arc<FakeClockAdapter>,
+        command: VerifyAccountCommand,
+    ) -> Outcome {
+        block_on(VerifyAccountHandler::new(repo, hasher, clock).execute(command))
     }
 
     fn pending() -> Arc<FakeAccountAdapter> {
         Arc::new(FakeAccountAdapter::containing([
             AccountFactory::dummy_account(),
         ]))
+    }
+
+    /// `dummy_account` with `failed_attempts` already failed.
+    fn pending_with(failed_attempts: u8) -> Arc<FakeAccountAdapter> {
+        Arc::new(FakeAccountAdapter::containing([
+            AccountFactory::dummy_account().with_status(AccountFactory::pending_with(
+                CODE,
+                AccountFactory::issued_at(),
+                failed_attempts,
+            )),
+        ]))
+    }
+
+    fn stored(repo: &FakeAccountAdapter) -> Account {
+        block_on(repo.find_by_email("john@example.com"))
+            .expect("invariante: el Fake responde")
+            .expect("invariante: la cuenta está guardada")
+    }
+
+    fn stored_failed_attempts(repo: &FakeAccountAdapter) -> u8 {
+        match stored(repo).status() {
+            AccountStatus::Registered { pending } => pending.failed_attempts(),
+            AccountStatus::Active => panic!("invariante: la cuenta sigue pendiente"),
+        }
+    }
+
+    fn assert_invalid_verification(result: &Outcome) {
+        assert!(
+            matches!(
+                result,
+                Err(Failure::Expected(VerifyAccountError::InvalidVerification(
+                    InvalidVerification
+                )))
+            ),
+            "{result:?}"
+        );
+    }
+
+    fn assert_code_expired(result: &Outcome) {
+        assert!(
+            matches!(
+                result,
+                Err(Failure::Expected(VerifyAccountError::CodeExpired(
+                    CodeExpired
+                )))
+            ),
+            "{result:?}"
+        );
     }
 
     #[test]
@@ -142,17 +270,14 @@ mod tests {
         let result = verify_with(repo.clone(), valid_command());
 
         assert!(result.is_ok(), "{result:?}");
-        let saved = block_on(repo.find_by_email("john@example.com"))
-            .expect("invariante: el Fake responde")
-            .expect("invariante: la cuenta está guardada");
-        assert_eq!(saved.status().as_str(), "active");
+        assert_eq!(stored(&repo).status().as_str(), "active");
     }
 
     #[test]
     fn fails_with_not_found_when_email_is_unknown() {
         let result = verify_with(
             Arc::new(FakeAccountAdapter::empty()),
-            with("not-exists@example.com", 123123),
+            with("not-exists@example.com", CODE),
         );
 
         assert!(
@@ -170,7 +295,7 @@ mod tests {
     #[test]
     fn verifies_with_an_email_that_differs_only_in_case_or_surrounding_spaces() {
         for email in ["John@Example.COM", "  john@example.com  "] {
-            let result = verify_with(pending(), with(email, 123123));
+            let result = verify_with(pending(), with(email, CODE));
 
             assert!(result.is_ok(), "{email:?}: {result:?}");
         }
@@ -179,7 +304,7 @@ mod tests {
     /// A malformed email is answered like an unknown one: no new 400.
     #[test]
     fn fails_with_not_found_when_email_is_malformed() {
-        let result = verify_with(pending(), with("not an email", 123123));
+        let result = verify_with(pending(), with("not an email", CODE));
 
         assert!(
             matches!(
@@ -209,10 +334,13 @@ mod tests {
         );
     }
 
+    /// A code out of range is not an attempt: nothing is counted.
     #[test]
     fn fails_when_code_is_out_of_range() {
         for code in [0, 99_999, 1_000_000] {
-            let result = verify_with(pending(), with("john@example.com", code));
+            let repo = pending();
+
+            let result = verify_with(repo.clone(), with("john@example.com", code));
 
             assert!(
                 matches!(
@@ -225,22 +353,73 @@ mod tests {
                 ),
                 "{code}: {result:?}"
             );
+            assert_eq!(stored_failed_attempts(&repo), 0, "{code}");
         }
     }
 
+    /// D25: the failed attempt is saved before answering.
     #[test]
-    fn fails_with_invalid_verification_when_code_does_not_match() {
-        let result = verify_with(pending(), with("john@example.com", 123111));
+    fn a_wrong_code_is_invalid_verification_and_saves_the_attempt() {
+        let repo = pending();
 
-        assert!(
-            matches!(
-                result,
-                Err(Failure::Expected(VerifyAccountError::InvalidVerification(
-                    InvalidVerification
-                )))
-            ),
-            "{result:?}"
+        let result = verify_with(repo.clone(), with("john@example.com", WRONG));
+
+        assert_invalid_verification(&result);
+        assert_eq!(stored_failed_attempts(&repo), 1);
+    }
+
+    /// D25, D29: attempts 1 to 4 are `InvalidVerification`; the fifth, the
+    /// one that spends the code, is `CodeExpired`. Each one is saved.
+    #[test]
+    fn the_fifth_wrong_code_in_a_row_is_code_expired() {
+        let repo = pending();
+
+        for attempt in 1..MAX_FAILED_ATTEMPTS {
+            let result = verify_with(repo.clone(), with("john@example.com", WRONG));
+
+            assert_invalid_verification(&result);
+            assert_eq!(stored_failed_attempts(&repo), attempt);
+        }
+        let fifth = verify_with(repo.clone(), with("john@example.com", WRONG));
+
+        assert_code_expired(&fifth);
+        assert_eq!(stored_failed_attempts(&repo), MAX_FAILED_ATTEMPTS);
+    }
+
+    /// D29: once spent, even the right code is `CodeExpired`, and the
+    /// account stays pending.
+    #[test]
+    fn the_right_code_after_the_attempts_ran_out_is_code_expired() {
+        let repo = pending_with(MAX_FAILED_ATTEMPTS);
+
+        let result = verify_with(repo.clone(), valid_command());
+
+        assert_code_expired(&result);
+        assert_eq!(stored(&repo).status().as_str(), "registered");
+    }
+
+    /// D24: at exactly 30 minutes the code still confirms.
+    #[test]
+    fn the_right_code_at_exactly_thirty_minutes_verifies() {
+        let result = verify_at(pending(), clock_after(CODE_LIFETIME), valid_command());
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    /// D24, D29: past 30 minutes, the right code is `CodeExpired`; nothing
+    /// is counted nor saved.
+    #[test]
+    fn the_right_code_past_thirty_minutes_is_code_expired() {
+        let repo = pending();
+
+        let result = verify_at(
+            repo.clone(),
+            clock_after(CODE_LIFETIME + Duration::from_secs(1)),
+            valid_command(),
         );
+
+        assert_code_expired(&result);
+        assert_eq!(stored(&repo).version(), 0, "nothing is saved");
     }
 
     /// D21: verifying an account already verified is `AlreadyVerified`,
@@ -250,25 +429,19 @@ mod tests {
         let repo = pending();
         verify_with(repo.clone(), valid_command()).expect("first verification");
 
-        let result = verify_with(repo, valid_command());
+        for code in [CODE, WRONG] {
+            let result = verify_with(repo.clone(), with("john@example.com", code));
 
-        assert!(
-            matches!(
-                result,
-                Err(Failure::Expected(VerifyAccountError::AlreadyVerified(
-                    AlreadyVerified
-                )))
-            ),
-            "{result:?}"
-        );
-    }
-
-    fn stored_status(repo: &FakeAccountAdapter) -> &'static str {
-        block_on(repo.find_by_email("john@example.com"))
-            .expect("invariante: el Fake responde")
-            .expect("invariante: la cuenta está guardada")
-            .status()
-            .as_str()
+            assert!(
+                matches!(
+                    result,
+                    Err(Failure::Expected(VerifyAccountError::AlreadyVerified(
+                        AlreadyVerified
+                    )))
+                ),
+                "{code}: {result:?}"
+            );
+        }
     }
 
     /// D26: another save won twice; the third attempt saves.
@@ -281,7 +454,46 @@ mod tests {
         let result = verify_with(repo.clone(), valid_command());
 
         assert!(result.is_ok(), "{result:?}");
-        assert_eq!(stored_status(&repo), "active");
+        assert_eq!(stored(&repo).status().as_str(), "active");
+    }
+
+    /// D25, D26: a failed attempt whose save is `Stale` is counted again on
+    /// the reloaded account and saved: it is not lost, nor counted twice.
+    #[test]
+    fn a_wrong_code_is_saved_after_a_stale_save() {
+        let repo = Arc::new(
+            FakeAccountAdapter::containing([AccountFactory::dummy_account()]).stale_saves(1),
+        );
+
+        let result = verify_with(repo.clone(), with("john@example.com", WRONG));
+
+        assert_invalid_verification(&result);
+        assert_eq!(stored_failed_attempts(&repo), 1);
+    }
+
+    /// D25, D26: another failed attempt was saved in between; the retry
+    /// counts on top of it, so this one is the fifth and spends the code.
+    #[test]
+    fn a_wrong_code_counts_on_top_of_the_attempt_that_overtook_it() {
+        let pending = AccountFactory::dummy_account().with_status(AccountFactory::pending_with(
+            CODE,
+            AccountFactory::issued_at(),
+            MAX_FAILED_ATTEMPTS - 2,
+        ));
+        let Ok(Confirmation::WrongCode(failed_by_another)) = pending.confirm(
+            &AccountFactory::digest_of(WRONG),
+            AccountFactory::issued_at(),
+        ) else {
+            panic!("invariante: otro código es WrongCode");
+        };
+        let repo = Arc::new(
+            FakeAccountAdapter::containing([pending]).overtaken_on_save_by(failed_by_another),
+        );
+
+        let result = verify_with(repo.clone(), with("john@example.com", WRONG));
+
+        assert_code_expired(&result);
+        assert_eq!(stored_failed_attempts(&repo), MAX_FAILED_ATTEMPTS);
     }
 
     /// D26: three attempts at most; still colliding is a `Fault`.
@@ -294,7 +506,7 @@ mod tests {
         let result = verify_with(repo.clone(), valid_command());
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
-        assert_eq!(stored_status(&repo), "registered");
+        assert_eq!(stored(&repo).status().as_str(), "registered");
     }
 
     /// D26: the retry reloads the account and confirms it again. Another
@@ -303,9 +515,7 @@ mod tests {
     #[test]
     fn retries_on_the_reloaded_account_not_on_the_stale_copy() {
         let pending = AccountFactory::dummy_account();
-        let verified_by_another = pending
-            .confirm(CodeValidation::new(123_123).expect("invariante: código de prueba válido"))
-            .expect("invariante: el código de dummy_account confirma");
+        let verified_by_another = pending.clone().with_status(AccountStatus::Active);
         let repo = Arc::new(
             FakeAccountAdapter::containing([pending]).overtaken_on_save_by(verified_by_another),
         );
@@ -330,15 +540,36 @@ mod tests {
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
     }
 
+    /// Without the digest there is no attempt: nothing is counted.
     #[test]
-    fn fails_with_unexpected_when_save_fails() {
-        let repo = Arc::new(
-            FakeAccountAdapter::containing([AccountFactory::dummy_account()])
-                .failing_on(AccountOperation::Save),
+    fn fails_with_unexpected_when_hashing_fails() {
+        let repo = pending();
+
+        let result = verify_hashing_with(
+            repo.clone(),
+            Arc::new(FixedVerificationCodeHashingAdapter::failing()),
+            in_time(),
+            with("john@example.com", WRONG),
         );
 
-        let result = verify_with(repo, valid_command());
-
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
+        assert_eq!(stored_failed_attempts(&repo), 0);
+    }
+
+    #[test]
+    fn fails_with_unexpected_when_save_fails() {
+        for code in [CODE, WRONG] {
+            let repo = Arc::new(
+                FakeAccountAdapter::containing([AccountFactory::dummy_account()])
+                    .failing_on(AccountOperation::Save),
+            );
+
+            let result = verify_with(repo, with("john@example.com", code));
+
+            assert!(
+                matches!(result, Err(Failure::Unexpected(_))),
+                "{code}: {result:?}"
+            );
+        }
     }
 }

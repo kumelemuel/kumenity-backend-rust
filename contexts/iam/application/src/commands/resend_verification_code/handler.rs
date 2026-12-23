@@ -6,9 +6,9 @@ use super::{
             outbound::{
                 account_repository::AccountRepository, dtos::account_payloads::AccountSave,
                 verification_code_delivery_gateway::VerificationCodeDeliveryGateway,
-                verification_code_service::VerificationCodeService,
             },
         },
+        workflows::issue_verification_code::IssueVerificationCodeWorkflow,
     },
     ResendVerificationCodeCommand, ResendVerificationCodeError, ResendVerificationCodeResource,
     ResendVerificationCodeResponse,
@@ -24,27 +24,29 @@ use std::sync::Arc;
 /// `VerifyAccountHandler`.
 const SAVE_ATTEMPTS: usize = 3;
 
-/// Orchestrates (HEX-7): loads the account, takes a new code from its port,
-/// asks the aggregate to renew its code, saves it and delivers the code. If
+/// Orchestrates (HEX-7): loads the account, issues a new code with
+/// `IssueVerificationCodeWorkflow`, asks the aggregate to renew its code
+/// with the new digest (D24: a new expiry, and every attempt again, D25),
+/// saves it and delivers the code. If
 /// another save won in between, starts over from the load (D26).
 ///
 /// The rate limits (D31) are not here: the HTTP adapter applies them before
 /// calling the use case.
 pub struct ResendVerificationCodeHandler {
     account_repository: Arc<dyn AccountRepository>,
-    verification_codes: Arc<dyn VerificationCodeService>,
+    code_issuance: Arc<IssueVerificationCodeWorkflow>,
     code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
 }
 
 impl ResendVerificationCodeHandler {
     pub fn new(
         account_repository: Arc<dyn AccountRepository>,
-        verification_codes: Arc<dyn VerificationCodeService>,
+        code_issuance: Arc<IssueVerificationCodeWorkflow>,
         code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
     ) -> Self {
         Self {
             account_repository,
-            verification_codes,
+            code_issuance,
             code_delivery,
         }
     }
@@ -82,12 +84,16 @@ impl ResendVerificationCodeUseCase for ResendVerificationCodeHandler {
                     }));
                 };
 
-                let code = self.verification_codes.generate().await?;
+                let issued = self.code_issuance.run().await?;
 
                 // Domain error → flat leaf of the contract, by variant (ERR-2).
-                let account = account.renew_code(code).map_err(|error| match error {
-                    AccountCodeRenewalError::AlreadyVerified => Failure::expected(AlreadyVerified),
-                })?;
+                let account = account
+                    .renew_code(issued.digest, issued.issued_at)
+                    .map_err(|error| match error {
+                        AccountCodeRenewalError::AlreadyVerified => {
+                            Failure::expected(AlreadyVerified)
+                        }
+                    })?;
 
                 match self.account_repository.save(&account).await? {
                     // D23: only a saved code is delivered. Delivering is the
@@ -96,7 +102,9 @@ impl ResendVerificationCodeUseCase for ResendVerificationCodeHandler {
                     // (D32). The `Fault` never carries the code (port
                     // contract).
                     AccountSave::Saved => {
-                        self.code_delivery.deliver(account.email(), &code).await?;
+                        self.code_delivery
+                            .deliver(account.email(), &issued.code)
+                            .await?;
                         return Ok(ResendVerificationCodeResponse);
                     }
                     AccountSave::Stale => continue,
@@ -114,21 +122,36 @@ impl ResendVerificationCodeUseCase for ResendVerificationCodeHandler {
 mod tests {
     use super::{
         super::super::super::testing::{
-            AccountOperation, FakeAccountAdapter, FixedVerificationCodeAdapter,
-            SpyVerificationCodeDeliveryAdapter, block_on,
+            AccountOperation, FakeAccountAdapter, FakeClockAdapter, FixedVerificationCodeAdapter,
+            FixedVerificationCodeHashingAdapter, SpyVerificationCodeDeliveryAdapter, block_on,
         },
         *,
     };
     use iam_domain::model::account::{
-        account_factory::AccountFactory, account_status::AccountStatus,
-        code_validation::CodeValidation,
+        account_factory::AccountFactory,
+        account_status::AccountStatus,
+        confirmation::Confirmation,
+        pending_code::{CODE_LIFETIME, MAX_FAILED_ATTEMPTS},
     };
+    use std::time::{Duration, SystemTime};
 
     type Outcome = Result<ResendVerificationCodeResponse, Failure<ResendVerificationCodeError>>;
 
     /// `dummy_account` (john@example.com) is pending with 123123; the
     /// resend draws 654321.
     const NEW_CODE: u32 = 654_321;
+
+    /// The clock's `now` during each resend: long after the code of
+    /// `dummy_account` was issued, so that one has expired.
+    fn now() -> SystemTime {
+        AccountFactory::issued_at() + CODE_LIFETIME + Duration::from_secs(3_600)
+    }
+
+    /// What the store keeps after resending: the digest of `NEW_CODE`,
+    /// issued `now()`, with every attempt.
+    fn renewed() -> AccountStatus {
+        AccountFactory::pending_with(NEW_CODE, now(), 0)
+    }
 
     fn with(email: &str) -> ResendVerificationCodeCommand {
         ResendVerificationCodeCommand {
@@ -161,7 +184,12 @@ mod tests {
         delivery: Arc<SpyVerificationCodeDeliveryAdapter>,
         command: ResendVerificationCodeCommand,
     ) -> Outcome {
-        block_on(ResendVerificationCodeHandler::new(repo, codes, delivery).execute(command))
+        let issuance = Arc::new(IssueVerificationCodeWorkflow::new(
+            codes,
+            Arc::new(FixedVerificationCodeHashingAdapter::new()),
+            Arc::new(FakeClockAdapter::at(now())),
+        ));
+        block_on(ResendVerificationCodeHandler::new(repo, issuance, delivery).execute(command))
     }
 
     fn resend(repo: Arc<FakeAccountAdapter>, command: ResendVerificationCodeCommand) -> Outcome {
@@ -203,11 +231,34 @@ mod tests {
         let result = resend_with(repo.clone(), delivery.clone(), with("john@example.com"));
 
         assert!(result.is_ok(), "{result:?}");
-        assert_eq!(stored_status(&repo), AccountFactory::pending(NEW_CODE));
+        assert_eq!(stored_status(&repo), renewed());
         assert_eq!(
             delivery.deliveries(),
             vec![("john@example.com".to_string(), NEW_CODE)]
         );
+    }
+
+    /// D24, D25: the new code brings its five attempts and its 30 minutes,
+    /// even if the previous one ran out of both.
+    #[test]
+    fn resets_the_failed_attempts_and_the_expiry() {
+        let spent = AccountFactory::dummy_account().with_status(AccountFactory::pending_with(
+            123_123,
+            AccountFactory::issued_at(),
+            MAX_FAILED_ATTEMPTS,
+        ));
+        let repo = Arc::new(FakeAccountAdapter::containing([spent]));
+
+        resend(repo.clone(), with("john@example.com")).expect("resend");
+
+        assert_eq!(stored_status(&repo), renewed());
+        let saved = block_on(repo.find_by_email("john@example.com"))
+            .expect("invariante: el Fake responde")
+            .expect("invariante: la cuenta está guardada");
+        assert!(matches!(
+            saved.confirm(&AccountFactory::digest_of(NEW_CODE), now() + CODE_LIFETIME),
+            Ok(Confirmation::Confirmed(_))
+        ));
     }
 
     /// D23: once resent, the previous code no longer verifies.
@@ -220,8 +271,10 @@ mod tests {
         let saved = block_on(repo.find_by_email("john@example.com"))
             .expect("invariante: el Fake responde")
             .expect("invariante: la cuenta está guardada");
-        let old = CodeValidation::new(123_123).expect("invariante: código de prueba válido");
-        assert!(saved.confirm(old).is_err());
+        assert!(matches!(
+            saved.confirm(&AccountFactory::digest_of(123_123), now()),
+            Ok(Confirmation::WrongCode(_))
+        ));
     }
 
     /// The email is looked up normalized, as the registration stores it.
@@ -268,9 +321,7 @@ mod tests {
     /// D21: an active account has no code to resend.
     #[test]
     fn fails_with_already_verified_when_account_is_already_verified() {
-        let verified = AccountFactory::dummy_account()
-            .confirm(CodeValidation::new(123_123).expect("invariante: código de prueba válido"))
-            .expect("invariante: el código de dummy_account confirma");
+        let verified = AccountFactory::dummy_account().with_status(AccountStatus::Active);
         let repo = Arc::new(FakeAccountAdapter::containing([verified]));
         let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
 
@@ -301,7 +352,7 @@ mod tests {
         let result = resend_with(repo.clone(), delivery.clone(), with("john@example.com"));
 
         assert!(result.is_ok(), "{result:?}");
-        assert_eq!(stored_status(&repo), AccountFactory::pending(NEW_CODE));
+        assert_eq!(stored_status(&repo), renewed());
         assert_eq!(delivery.deliveries().len(), 1);
     }
 
@@ -327,9 +378,7 @@ mod tests {
     #[test]
     fn retries_on_the_reloaded_account_not_on_the_stale_copy() {
         let pending = AccountFactory::dummy_account();
-        let verified_by_another = pending
-            .confirm(CodeValidation::new(123_123).expect("invariante: código de prueba válido"))
-            .expect("invariante: el código de dummy_account confirma");
+        let verified_by_another = pending.clone().with_status(AccountStatus::Active);
         let repo = Arc::new(
             FakeAccountAdapter::containing([pending]).overtaken_on_save_by(verified_by_another),
         );
@@ -362,7 +411,7 @@ mod tests {
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
         assert_eq!(delivery.deliveries().len(), 1);
-        assert_eq!(stored_status(&repo), AccountFactory::pending(NEW_CODE));
+        assert_eq!(stored_status(&repo), renewed());
     }
 
     #[test]

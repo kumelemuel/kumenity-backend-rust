@@ -4,14 +4,16 @@ use iam_application::ports::outbound::{
     dtos::account_payloads::{AccountInsertion, AccountSave},
 };
 use iam_domain::model::account::{
-    Account, account_id::AccountId, account_status::AccountStatus, code_validation::CodeValidation,
-    email::Email, hashed_password::HashedPassword, username::Username,
+    Account, account_id::AccountId, account_status::AccountStatus, code_digest::CodeDigest,
+    email::Email, hashed_password::HashedPassword, pending_code::PendingCode, username::Username,
 };
 use kernel::{BoxFuture, Fault};
 use sqlx::{
     FromRow, Row,
     postgres::{PgPool, PgPoolOptions, PgRow},
 };
+use std::time::{Duration, UNIX_EPOCH};
+use time::OffsetDateTime;
 
 /// Nombres de los índices únicos (migración `create_accounts`): su violación
 /// es `EmailTaken` o `UsernameTaken`; cualquier otra, `Fault` (PER-3).
@@ -21,8 +23,12 @@ const USERNAME_KEY: &str = "accounts_username_key_key";
 const REGISTERED: &str = "registered";
 const ACTIVE: &str = "active";
 
-const COLUMNS: &str =
-    "id, username, username_key, email, password_hash, status, verification_code, version";
+/// `code_issued_at` se lee en microsegundos desde 1970, no como
+/// `OffsetDateTime`: el decode de sqlx entra en pánico con un instante que
+/// `time` no representa. `infinity` falla en el `CAST` (un `Fault`).
+const COLUMNS: &str = "id, username, username_key, email, password_hash, status, code_digest, \
+                       (EXTRACT(EPOCH FROM code_issued_at) * 1000000)::BIGINT \
+                       AS code_issued_at_micros, code_failed_attempts, version";
 
 /// Adaptador de `AccountRepository` sobre PostgreSQL.
 pub struct PostgresAccountAdapter {
@@ -69,7 +75,9 @@ struct AccountRow {
     email: String,
     password_hash: String,
     status: String,
-    verification_code: Option<i32>,
+    code_digest: Option<Vec<u8>>,
+    code_issued_at_micros: Option<i64>,
+    code_failed_attempts: Option<i16>,
     version: i64,
 }
 
@@ -82,7 +90,9 @@ impl FromRow<'_, PgRow> for AccountRow {
             email: row.try_get("email")?,
             password_hash: row.try_get("password_hash")?,
             status: row.try_get("status")?,
-            verification_code: row.try_get("verification_code")?,
+            code_digest: row.try_get("code_digest")?,
+            code_issued_at_micros: row.try_get("code_issued_at_micros")?,
+            code_failed_attempts: row.try_get("code_failed_attempts")?,
             version: row.try_get("version")?,
         })
     }
@@ -105,14 +115,18 @@ impl AccountRow {
             .map_err(|_| Fault::new("dato corrupto: email persistido inválido"))?;
         let password = HashedPassword::new(self.password_hash)
             .map_err(|_| Fault::new("dato corrupto: hash persistido inválido"))?;
-        let status = match (self.status.as_str(), self.verification_code) {
-            (REGISTERED, Some(code)) => AccountStatus::Registered {
-                code_validation: u32::try_from(code)
-                    .ok()
-                    .and_then(|code| CodeValidation::new(code).ok())
-                    .ok_or_else(|| Fault::new("dato corrupto: código persistido inválido"))?,
-            },
-            (ACTIVE, None) => AccountStatus::Active,
+        let status = match (
+            self.status.as_str(),
+            self.code_digest,
+            self.code_issued_at_micros,
+            self.code_failed_attempts,
+        ) {
+            (REGISTERED, Some(digest), Some(issued_at), Some(failed_attempts)) => {
+                AccountStatus::Registered {
+                    pending: pending_code(digest, issued_at, failed_attempts)?,
+                }
+            }
+            (ACTIVE, None, None, None) => AccountStatus::Active,
             _ => return Err(Fault::new("dato corrupto: estado persistido inválido")),
         };
         let version = u64::try_from(self.version)
@@ -128,15 +142,50 @@ impl AccountRow {
     }
 }
 
-/// El estado en sus dos columnas: `status` y el código pendiente, si hay.
-fn status_columns(status: &AccountStatus) -> (&'static str, Option<i32>) {
+/// El código pendiente desde sus tres columnas. Un digest de otro largo o
+/// unos intentos negativos son un dato corrupto, sin el valor en el mensaje
+/// (ERR-4): el digest no sale del adaptador.
+fn pending_code(
+    digest: Vec<u8>,
+    issued_at_micros: i64,
+    failed_attempts: i16,
+) -> Result<PendingCode, Fault> {
+    let digest: [u8; CodeDigest::LEN] = digest
+        .try_into()
+        .map_err(|_| Fault::new("dato corrupto: digest del código persistido de otro largo"))?;
+    let failed_attempts = u8::try_from(failed_attempts)
+        .map_err(|_| Fault::new("dato corrupto: intentos fallidos persistidos inválidos"))?;
+    let since_epoch = Duration::from_micros(issued_at_micros.unsigned_abs());
+    let issued_at = if issued_at_micros >= 0 {
+        UNIX_EPOCH.checked_add(since_epoch)
+    } else {
+        UNIX_EPOCH.checked_sub(since_epoch)
+    }
+    .ok_or_else(|| Fault::new("dato corrupto: emisión del código persistida fuera de rango"))?;
+    Ok(PendingCode::restore(
+        CodeDigest::new(digest),
+        issued_at,
+        failed_attempts,
+    ))
+}
+
+/// El código pendiente en sus columnas: digest, emisión e intentos.
+struct PendingColumns {
+    digest: Vec<u8>,
+    issued_at: OffsetDateTime,
+    failed_attempts: i16,
+}
+
+/// El estado en sus columnas: `status` y el código pendiente, si hay.
+fn status_columns(status: &AccountStatus) -> (&'static str, Option<PendingColumns>) {
     match status {
-        AccountStatus::Registered { code_validation } => (
+        AccountStatus::Registered { pending } => (
             REGISTERED,
-            Some(
-                i32::try_from(*code_validation.value())
-                    .expect("invariante: un código de 6 dígitos cabe en i32"),
-            ),
+            Some(PendingColumns {
+                digest: pending.digest().as_bytes().to_vec(),
+                issued_at: OffsetDateTime::from(pending.issued_at()),
+                failed_attempts: i16::from(pending.failed_attempts()),
+            }),
         ),
         AccountStatus::Active => (ACTIVE, None),
     }
@@ -167,12 +216,13 @@ impl AccountRepository for PostgresAccountAdapter {
         account: &'a Account,
     ) -> BoxFuture<'a, Result<AccountInsertion, Fault>> {
         Box::pin(async move {
-            let (status, code) = status_columns(account.status());
+            let (status, pending) = status_columns(account.status());
+            let pending = pending.as_ref();
             let outcome = sqlx::query(
                 "INSERT INTO accounts \
-                 (id, username, username_key, email, password_hash, status, verification_code, \
-                 version) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                 (id, username, username_key, email, password_hash, status, code_digest, \
+                 code_issued_at, code_failed_attempts, version) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             )
             .bind(account.id().as_str())
             .bind(account.username().value())
@@ -180,7 +230,9 @@ impl AccountRepository for PostgresAccountAdapter {
             .bind(account.email().value())
             .bind(account.password().value())
             .bind(status)
-            .bind(code)
+            .bind(pending.map(|p| p.digest.as_slice()))
+            .bind(pending.map(|p| p.issued_at))
+            .bind(pending.map(|p| p.failed_attempts))
             .bind(stored_version(account.version()))
             .execute(&self.pool)
             .await;
@@ -207,16 +259,19 @@ impl AccountRepository for PostgresAccountAdapter {
     /// (`Stale`), porque la versión solo sube.
     fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<AccountSave, Fault>> {
         Box::pin(async move {
-            let (status, code) = status_columns(account.status());
+            let (status, pending) = status_columns(account.status());
+            let pending = pending.as_ref();
             let updated = sqlx::query(
-                "UPDATE accounts SET password_hash = $2, status = $3, verification_code = $4, \
-                 version = version + 1 \
-                 WHERE id = $1 AND email = $5 AND username = $6 AND version = $7",
+                "UPDATE accounts SET password_hash = $2, status = $3, code_digest = $4, \
+                 code_issued_at = $5, code_failed_attempts = $6, version = version + 1 \
+                 WHERE id = $1 AND email = $7 AND username = $8 AND version = $9",
             )
             .bind(account.id().as_str())
             .bind(account.password().value())
             .bind(status)
-            .bind(code)
+            .bind(pending.map(|p| p.digest.as_slice()))
+            .bind(pending.map(|p| p.issued_at))
+            .bind(pending.map(|p| p.failed_attempts))
             .bind(account.email().value())
             .bind(account.username().value())
             .bind(stored_version(account.version()))

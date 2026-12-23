@@ -12,8 +12,8 @@ use iam_application::{
         VerifyAccountResponse,
     },
     errors::{
-        already_verified::AlreadyVerified, invalid_verification::InvalidVerification,
-        not_found::NotFound, validation::Validation,
+        already_verified::AlreadyVerified, code_expired::CodeExpired,
+        invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
     },
     ports::inbound::verify_account_use_case::VerifyAccountUseCase,
 };
@@ -34,6 +34,7 @@ pub async fn verify(
             VerifyAccountError::NotFound(leaf) => not_found(leaf),
             VerifyAccountError::Validation(leaf) => validation(leaf),
             VerifyAccountError::InvalidVerification(leaf) => invalid_verification(leaf),
+            VerifyAccountError::CodeExpired(leaf) => code_expired(leaf),
             VerifyAccountError::AlreadyVerified(leaf) => already_verified(leaf),
         },
         Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref())
@@ -62,6 +63,14 @@ fn validation(leaf: Validation<VerifyAccountField>) -> Response {
 fn invalid_verification(_leaf: InvalidVerification) -> Response {
     Problem::validation(codes::IAM_ACCOUNT_INVALID_VERIFICATION_MESSAGE)
         .with_code(codes::IAM_ACCOUNT_INVALID_VERIFICATION)
+        .into_response()
+}
+
+/// D29: the code expired or ran out of attempts, the same answer for both.
+/// The client asks for a new one (`/auth/verification-code/resend`).
+fn code_expired(_leaf: CodeExpired) -> Response {
+    Problem::validation(codes::IAM_VERIFICATION_CODE_EXPIRED_MESSAGE)
+        .with_code(codes::IAM_VERIFICATION_CODE_EXPIRED)
         .into_response()
 }
 
@@ -177,6 +186,17 @@ mod tests {
             StatusCode::CONFLICT,
             "IAM_ACCOUNT_ALREADY_VERIFIED",
             "This account is already verified.",
+        );
+    }
+
+    /// D29: an expired or spent code, the same 400 for both.
+    #[test]
+    fn a_code_expired_returns_400_iam_verification_code_expired() {
+        assert_problem(
+            respond(|| Err(Failure::expected(CodeExpired))),
+            StatusCode::BAD_REQUEST,
+            "IAM_VERIFICATION_CODE_EXPIRED",
+            "The verification code has expired. Please request a new one.",
         );
     }
 

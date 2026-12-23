@@ -17,18 +17,47 @@ use super::super::super::ports::outbound::{
     dtos::account_payloads::{AccountInsertion, AccountSave},
 };
 use iam_domain::model::account::{
-    Account, account_id::AccountId, account_status::AccountStatus, code_validation::CodeValidation,
-    email::Email, hashed_password::HashedPassword, username::Username,
+    Account,
+    account_id::AccountId,
+    account_status::AccountStatus,
+    code_digest::CodeDigest,
+    email::Email,
+    hashed_password::HashedPassword,
+    pending_code::{MAX_FAILED_ATTEMPTS, PendingCode},
+    username::Username,
 };
-use std::future::Future;
+use std::{
+    future::Future,
+    time::{Duration, SystemTime},
+};
 
 const HASH: &str =
     "$2b$12$12345678901234567890123456789012345673434534534534346346346346346890123456789012";
 
-fn registered() -> AccountStatus {
-    AccountStatus::Registered {
-        code_validation: CodeValidation::new(123_123).expect("invariante: código de prueba válido"),
+/// Un digest de prueba: 32 bytes que no son todos iguales, para que un
+/// adaptador que los reordene o los recorte no pase.
+fn digest(seed: u8) -> CodeDigest {
+    let mut bytes = [0; CodeDigest::LEN];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = seed.wrapping_add(u8::try_from(index).expect("invariante: 32 cabe en u8"));
     }
+    CodeDigest::new(bytes)
+}
+
+/// Un instante con microsegundos: la precisión que guarda un adaptador
+/// (Postgres guarda microsegundos), sin nanosegundos que perder.
+fn issued_at(seconds: u64, micros: u32) -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(seconds) + Duration::from_micros(micros.into())
+}
+
+fn pending(seed: u8, issued_at: SystemTime, failed_attempts: u8) -> AccountStatus {
+    AccountStatus::Registered {
+        pending: PendingCode::restore(digest(seed), issued_at, failed_attempts),
+    }
+}
+
+fn registered() -> AccountStatus {
+    pending(1, issued_at(1_800_000_000, 0), 0)
 }
 
 fn account_with(id: &str, username: &str, email: &str, status: AccountStatus) -> Account {
@@ -552,13 +581,7 @@ pub async fn save_of_a_stale_copy_is_stale<R: AccountRepository, F: Future<Outpu
     let first = load(&adapter, "ana@example.com").await;
     let second = load(&adapter, "ana@example.com").await;
     let first = changed(&first, AccountStatus::Active);
-    let second = changed(
-        &second,
-        AccountStatus::Registered {
-            code_validation: CodeValidation::new(654_321)
-                .expect("invariante: código de prueba válido"),
-        },
-    );
+    let second = changed(&second, pending(9, issued_at(1_800_000_600, 0), 0));
 
     assert_eq!(save(&adapter, &first).await, AccountSave::Saved);
     assert_eq!(save(&adapter, &second).await, AccountSave::Stale);
@@ -566,6 +589,52 @@ pub async fn save_of_a_stale_copy_is_stale<R: AccountRepository, F: Future<Outpu
     let stored = load(&adapter, "ana@example.com").await;
     assert_eq!(snapshot(&stored), snapshot(&first));
     assert_eq!(stored.version(), first.version() + 1);
+}
+
+/// El código pendiente sobrevive al alta y a cada `save` tal como se dio:
+/// el digest (sus 32 bytes, en orden), el momento de emisión (con sus
+/// microsegundos) y los intentos fallidos (D24, D25). Un `save` con un
+/// intento más lo guarda, y uno con un código nuevo reemplaza los tres.
+pub async fn the_pending_code_survives_insert_and_save<
+    R: AccountRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    let inserted = account_with(
+        "acc-1",
+        "ana",
+        "ana@example.com",
+        pending(3, issued_at(1_800_000_000, 123_456), 0),
+    );
+    insert(&adapter, &inserted).await;
+    assert_eq!(
+        by_email(&adapter, "ana@example.com").await,
+        Some(snapshot(&inserted))
+    );
+
+    // El máximo del dominio (D25): un esquema que admita menos lo rechaza.
+    let failed = changed(
+        &load(&adapter, "ana@example.com").await,
+        pending(3, issued_at(1_800_000_000, 123_456), MAX_FAILED_ATTEMPTS),
+    );
+    assert_eq!(save(&adapter, &failed).await, AccountSave::Saved);
+    assert_eq!(
+        by_email(&adapter, "ana@example.com").await,
+        Some(snapshot(&failed))
+    );
+
+    let renewed = changed(
+        &load(&adapter, "ana@example.com").await,
+        pending(200, issued_at(1_800_003_600, 999_999), 0),
+    );
+    assert_eq!(save(&adapter, &renewed).await, AccountSave::Saved);
+    assert_eq!(
+        by_email(&adapter, "ana@example.com").await,
+        Some(snapshot(&renewed))
+    );
+    assert_eq!(by_username(&adapter, "ana").await, Some(snapshot(&renewed)));
 }
 
 /// Cuántas tareas guardan a la vez en cada ronda del caso concurrente de
@@ -893,6 +962,14 @@ macro_rules! account_repository_contract {
             $(#[$attribute])*
             fn save_with_the_current_version_is_saved_and_bumps_it() {
                 ($run)(contract::save_with_the_current_version_is_saved_and_bumps_it(
+                    || async { $new_adapter },
+                ));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn the_pending_code_survives_insert_and_save() {
+                ($run)(contract::the_pending_code_survives_insert_and_save(
                     || async { $new_adapter },
                 ));
             }
