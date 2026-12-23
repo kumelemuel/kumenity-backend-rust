@@ -5,6 +5,11 @@ edition.workspace = true
 publish.workspace = true
 
 # Borde HTTP compartido (capa Edge): solo kernel + framework. Nunca tipos de un contexto.
+[features]
+# El doble del limitador y la batería de `RateLimiter` (`testing`) para los
+# tests de otros crates.
+testing = []
+
 [dependencies]
 kernel.workspace = true
 axum.workspace = true
