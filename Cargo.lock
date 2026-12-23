@@ -27,6 +27,7 @@ dependencies = [
  "iam-infrastructure-postgres",
  "iam-infrastructure-smtp",
  "infrastructure-stderr",
+ "infrastructure-system",
  "infrastructure-uuid",
  "jsonwebtoken",
  "kernel",
@@ -931,6 +932,13 @@ dependencies = [
 
 [[package]]
 name = "infrastructure-stderr"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+]
+
+[[package]]
+name = "infrastructure-system"
 version = "0.1.0"
 dependencies = [
  "kernel",

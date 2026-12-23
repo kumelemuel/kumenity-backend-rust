@@ -37,3 +37,11 @@ pub const IAM_LOGIN_FAILED_MESSAGE: &str = "The username or password is incorrec
 pub const IAM_CANNOT_AUTHENTICATE: &str = "IAM_CANNOT_AUTHENTICATE";
 pub const IAM_CANNOT_AUTHENTICATE_MESSAGE: &str =
     "This account is not allowed to sign in at the moment.";
+
+// `POST /auth/verification-code/resend` (ResendVerificationCode). Not found
+// and already verified answer the codes of verify.
+
+/// `code` of the 429 of a rate limit (D31). Trabajo 4 reuses it for the
+/// other endpoints of `iam`.
+pub const IAM_RATE_LIMITED: &str = "IAM_RATE_LIMITED";
+pub const IAM_RATE_LIMITED_MESSAGE: &str = "Too many requests. Please try again later.";

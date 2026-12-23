@@ -165,7 +165,7 @@ mod tests {
                     }),
                     tls: iam_infrastructure_smtp::SmtpTls::None,
                 },
-                log_verification_codes: false,
+                rate_limits: crate::config::rate_limit::RateLimitConfig::default(),
             }
         );
 

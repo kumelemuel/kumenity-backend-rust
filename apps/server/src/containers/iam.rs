@@ -1,8 +1,10 @@
-use crate::config::{jwt::JwtConfig, store::Store};
+use crate::config::{jwt::JwtConfig, rate_limit::RateLimitConfig, store::Store};
+use edge_http::InMemoryRateLimiterAdapter;
 use iam_api::IamApi;
 use iam_application::{
     commands::{
         authenticate_account::AuthenticateAccountHandler, register_account::RegisterAccountHandler,
+        resend_verification_code::ResendVerificationCodeHandler,
         verify_account::VerifyAccountHandler,
     },
     ports::outbound::{
@@ -20,12 +22,12 @@ use iam_infrastructure::{
     security::{
         argon2_password_hashing::Argon2PasswordHashingAdapter,
         rand_verification_code::RandVerificationCodeAdapter,
-        stderr_verification_code::StderrVerificationCodeAdapter,
     },
     services::jwt_access_token::JwtAccessTokenAdapter,
 };
 use iam_infrastructure_postgres::PostgresAccountAdapter;
 use iam_infrastructure_smtp::{SmtpSettings, SmtpVerificationCodeDeliveryAdapter};
+use infrastructure_system::SystemClockAdapter;
 use infrastructure_uuid::UuidIdGeneratorAdapter;
 use kernel::{Fault, FaultReporter, IdGenerator};
 use std::{
@@ -64,17 +66,6 @@ impl IamAdapters {
                 jwt.secret.clone(),
                 jwt.expiration_time,
             )),
-        }
-    }
-
-    /// The same adapters, with every verification code also written to
-    /// stderr (`LOG_VERIFICATION_CODES`, development only).
-    pub fn logging_verification_codes(self) -> Self {
-        Self {
-            verification_codes: Arc::new(StderrVerificationCodeAdapter::new(
-                self.verification_codes,
-            )),
-            ..self
         }
     }
 }
@@ -120,11 +111,17 @@ impl IamAdapters {
     }
 }
 
-/// Wires the use cases of `iam` on `adapters` and hands them to its api.
+/// Wires the use cases of `iam` on `adapters` and hands them to its api,
+/// with the rate limits of `rate_limits` (D31) on counters in memory, one
+/// set per instance, capped at `rate_limits.max_entries` keys.
 ///
 /// Fails if the decoy hash cannot be generated: without it, sign-in would
 /// reveal which usernames exist (D6), so the server does not start.
-pub async fn api(adapters: IamAdapters, faults: Arc<dyn FaultReporter>) -> Result<IamApi, Fault> {
+pub async fn api(
+    adapters: IamAdapters,
+    faults: Arc<dyn FaultReporter>,
+    rate_limits: RateLimitConfig,
+) -> Result<IamApi, Fault> {
     let IamAdapters {
         accounts,
         password_hasher,
@@ -143,8 +140,8 @@ pub async fn api(adapters: IamAdapters, faults: Arc<dyn FaultReporter>) -> Resul
             accounts.clone(),
             password_hasher.clone(),
             ids,
-            verification_codes,
-            code_delivery,
+            verification_codes.clone(),
+            code_delivery.clone(),
             faults.clone(),
         )),
         authenticate_account: Arc::new(AuthenticateAccountHandler::new(
@@ -154,9 +151,20 @@ pub async fn api(adapters: IamAdapters, faults: Arc<dyn FaultReporter>) -> Resul
             decoy_hash,
         )),
         verify_account: Arc::new(VerifyAccountHandler::new(accounts.clone())),
+        resend_verification_code: Arc::new(ResendVerificationCodeHandler::new(
+            accounts.clone(),
+            verification_codes,
+            code_delivery,
+        )),
         identify_account: Arc::new(IdentifyAccountHandler::new(accounts)),
         verify_access_token: Arc::new(VerifyAccessTokenHandler::new(access_tokens)),
         faults,
+        rate_limiter: Arc::new(InMemoryRateLimiterAdapter::new(
+            Arc::new(SystemClockAdapter),
+            rate_limits.max_entries,
+        )),
+        resend_limits: rate_limits.resend,
+        client_ip: rate_limits.client_ip,
     })
 }
 

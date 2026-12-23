@@ -1,4 +1,6 @@
-use crate::config::{error::ConfigError, jwt::JwtConfig, smtp, store::Store};
+use crate::config::{
+    error::ConfigError, jwt::JwtConfig, rate_limit::RateLimitConfig, smtp, store::Store,
+};
 use iam_infrastructure_smtp::SmtpSettings;
 
 #[derive(Debug)]
@@ -12,9 +14,8 @@ pub struct AppConfig {
     /// El servidor SMTP que entrega los códigos de verificación (`SMTP_*`,
     /// D23). Su `Debug` no muestra la contraseña.
     pub smtp: SmtpSettings,
-    /// `LOG_VERIFICATION_CODES`: writes each verification code to stderr.
-    /// Only for development (`docker-compose.yml`); off when absent.
-    pub log_verification_codes: bool,
+    /// Los límites de frecuencia y de dónde sale la IP (`RATE_LIMIT_*`, D31).
+    pub rate_limits: RateLimitConfig,
 }
 
 impl AppConfig {
@@ -30,24 +31,14 @@ impl AppConfig {
         let communities_store =
             Store::from_vars(&var, "COMMUNITIES_STORE", "COMMUNITIES_DATABASE_URL")?;
         let smtp = smtp::from_vars(&var)?;
-        let log_verification_codes = flag(&var, "LOG_VERIFICATION_CODES")?;
+        let rate_limits = RateLimitConfig::from_vars(&var)?;
         Ok(Self {
             jwt,
             iam_store,
             communities_store,
             smtp,
-            log_verification_codes,
+            rate_limits,
         })
-    }
-}
-
-/// `true` or `false`; absent or empty is `false`. Anything else is an error,
-/// so a typo does not leave the flag off without notice.
-fn flag(var: impl Fn(&str) -> Option<String>, name: &'static str) -> Result<bool, ConfigError> {
-    match var(name).as_deref() {
-        None | Some("") | Some("false") => Ok(false),
-        Some("true") => Ok(true),
-        Some(_) => Err(ConfigError::Invalid(name)),
     }
 }
 
@@ -126,37 +117,24 @@ mod tests {
     }
 
     #[test]
-    fn verification_codes_are_not_logged_by_default() {
-        let config = AppConfig::from_vars(with_stores(&[])).expect("valid configuration");
-
-        assert!(!config.log_verification_codes);
-    }
-
-    #[test]
-    fn verification_codes_are_logged_when_the_flag_is_true() {
-        let config = AppConfig::from_vars(with_stores(&[("LOG_VERIFICATION_CODES", "true")]))
+    fn reads_the_rate_limits() {
+        let config = AppConfig::from_vars(with_stores(&[("RATE_LIMIT_TRUSTED_PROXY_HOPS", "1")]))
             .expect("valid configuration");
 
-        assert!(config.log_verification_codes);
+        assert_eq!(
+            config.rate_limits.client_ip,
+            edge_http::ClientIpSource::forwarded_for(1)
+        );
     }
 
     #[test]
-    fn an_empty_or_false_flag_is_off() {
-        for value in ["", "false"] {
-            let config = AppConfig::from_vars(with_stores(&[("LOG_VERIFICATION_CODES", value)]))
-                .expect("valid configuration");
-
-            assert!(!config.log_verification_codes, "{value:?}");
-        }
-    }
-
-    #[test]
-    fn any_other_flag_value_is_invalid() {
-        let result = AppConfig::from_vars(with_stores(&[("LOG_VERIFICATION_CODES", "yes")]));
+    fn an_invalid_rate_limit_stops_the_start() {
+        let result =
+            AppConfig::from_vars(with_stores(&[("RATE_LIMIT_RESEND_PER_IP_PER_HOUR", "0")]));
 
         assert!(matches!(
             result,
-            Err(ConfigError::Invalid("LOG_VERIFICATION_CODES"))
+            Err(ConfigError::Invalid("RATE_LIMIT_RESEND_PER_IP_PER_HOUR"))
         ));
     }
 }

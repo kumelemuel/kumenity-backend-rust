@@ -5,7 +5,7 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-22, con el trabajo 2a (entrega del código por SMTP, #98) hecho.
+Última revisión: 2026-12-22, con el trabajo 2b (reenvío del código y límites de frecuencia, #99) hecho.
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -24,13 +24,15 @@ después de la adopción van en «Decisiones cerradas», en este documento.
 | Adaptadores PostgreSQL («se hace» #14) | `contexts/iam/infrastructure-postgres` y `contexts/communities/infrastructure-postgres`, con sqlx 0.8 y migraciones embebidas que aplica el servidor al arrancar. Las restricciones únicas se traducen por nombre a la respuesta de `insert`. Una fila corrupta es `Fault`. No hay claves foráneas entre contextos (PER-2). | #90 |
 | PostgreSQL en compose y en el CI | El servicio `db` (`postgres:16-alpine`) usa `docker/postgres/init.sql`, que crea una base y un usuario por contexto y hace `REVOKE CONNECT … FROM PUBLIC`. En compose, `app` va fijo a `postgres`. El job `rust-containers` del CI levanta Postgres como servicio. | #90 |
 | Baterías contra la base real | Las baterías de contrato y los tests de datos corruptos de cada `*-infrastructure-postgres` llevan `#[ignore]` y usan `TEST_DATABASE_URL`. `rust-containers` las corre con `--ignored` y falla si no corrió ninguna. | #90 |
-| Código de verificación en los logs (solo para desarrollo) | `LOG_VERIFICATION_CODES=true` envuelve `VerificationCodeService` en un decorador que escribe cada código en stderr. Compose lo deja prendido. No reemplaza la entrega del código («se hace» #13). | #91 |
+| Código de verificación en los logs (solo para desarrollo) | `LOG_VERIFICATION_CODES=true` envolvía `VerificationCodeService` en un decorador que escribía cada código en stderr. **Retirado en 2b (#99)**: la variable, su lectura, el decorador y su documentación. En desarrollo, el código se lee en Mailpit. | #91 |
 | Errores de Postgres sin datos de filas | En los dos `*-infrastructure-postgres`, todo error de sqlx pasa por `sql_fault::fault`: el `Fault` de un error de la base lleva solo el SQLSTATE, la restricción y la tabla, sin el `DETAIL` (la fila) ni el mensaje. Las migraciones también. Fuera de la base, solo una lista cerrada de errores sin filas (conexión, pool, esquema) se guarda entera. De los demás (decodificación, codificación, driver, variantes nuevas) queda solo el nombre. Lo fija `tests/fault_detail.rs` contra la base real: una violación de la clave primaria y una de `CHECK` (en `insert` y en `save`) no dejan el valor ni en el `Display` ni en el `Debug`. | #93 |
 | «Se hace» #8 | `HashedPassword` y `CodeValidation` tienen un `Debug` a mano que imprime `<oculto>`, así que el `Debug` derivado de `Account` ya no muestra el hash ni el código pendiente. | #93 |
 | «Se hace» #1, #9 | Contar caracteres en vez de bytes (HEX-7.16 a HEX-7.18). `Problem` guarda el `StatusCode` (ERR-1.9). | #83, #85 |
 | Limpieza | Se borró `contexts/iam/Cargo.lock`, que seguía versionado. | #93 |
 | Concurrencia optimista en `save` (D26, trabajo 1 de «Antes del primer despliegue») | `Account` y `Community` llevan la versión con la que se cargaron (alta en 0; `restore` recibe la guardada). `save` responde `AccountSave` y `CommunitySave::{Saved, Stale}`: actualiza solo si la versión sigue siendo la guardada y la sube en 1. Un id desconocido es `Fault` (`save` solo actualiza). En memoria y en los Fake, comparar y escribir bajo el mismo `Mutex`; en Postgres, un solo `UPDATE … WHERE id AND version` y, sin filas afectadas, una lectura que distingue el id desconocido y la clave cambiada (`Fault`) de otra versión (`Stale`). Migración con la columna `version` (`BIGINT`, 0 por defecto, `CHECK >= 0`) en `accounts` y `communities`. Las baterías de los dos contextos suman cuatro casos, entre ellos `concurrent_saves_of_a_version_keep_one` (8 hilos reales por ronda). `verify_account` recarga la cuenta y reaplica el caso de uso ante `Stale`, hasta 3 intentos; después, `Fault` (el 500 que ya existía: el contrato HTTP no cambia). Los Fake ganan `stale_saves(n)` y, en iam, `overtaken_on_save_by(cuenta)`. | #97 |
-| Entrega del código de verificación (D23, trabajo 2a; parte de «se hace» #13) | Puerto `VerificationCodeDeliveryGateway` en iam (`Gateway` porque `hex_5_outbound_ports_are_named_by_role` no admite `VerificationCodeDelivery` a secas), con `SpyVerificationCodeDeliveryAdapter` y su batería. Crate `iam-infrastructure-smtp` con `lettre` 0.11 (tokio y rustls): `SmtpVerificationCodeDeliveryAdapter`, y de un error de SMTP queda solo la clase y el código de respuesta, nunca el texto (ni el código de verificación ni la contraseña SMTP, fijado por `tests/fault_detail.rs`). `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` y `SMTP_TLS` (`none`, `starttls`, `tls`) son obligatorias; `SMTP_USERNAME` y `SMTP_PASSWORD`, juntas o ninguna. `register` entrega el código después de un `insert` `Inserted`; si la entrega falla, responde igual y el `Fault` se reporta con el `FaultReporter` (D32, desviación aceptada de ERR-4: ver «Aceptado» en `docs/harness-adoption.md`). Mailpit en compose (`axllent/mailpit:v1.35.1`, interfaz en `MAILPIT_UI_PORT`) y como servicio de `rust-containers`, que corre las pruebas del adaptador contra Mailpit real (`TEST_SMTP_URL`, `TEST_MAILPIT_API_URL`). `LOG_VERIFICATION_CODES` sigue: se retira en 2b. | #98 |
+| Entrega del código de verificación (D23, trabajo 2a; parte de «se hace» #13) | Puerto `VerificationCodeDeliveryGateway` en iam (`Gateway` porque `hex_5_outbound_ports_are_named_by_role` no admite `VerificationCodeDelivery` a secas), con `SpyVerificationCodeDeliveryAdapter` y su batería. Crate `iam-infrastructure-smtp` con `lettre` 0.11 (tokio y rustls): `SmtpVerificationCodeDeliveryAdapter`, y de un error de SMTP queda solo la clase y el código de respuesta, nunca el texto (ni el código de verificación ni la contraseña SMTP, fijado por `tests/fault_detail.rs`). `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` y `SMTP_TLS` (`none`, `starttls`, `tls`) son obligatorias; `SMTP_USERNAME` y `SMTP_PASSWORD`, juntas o ninguna. `register` entrega el código después de un `insert` `Inserted`; si la entrega falla, responde igual y el `Fault` se reporta con el `FaultReporter` (D32, desviación aceptada de ERR-4: ver «Aceptado» en `docs/harness-adoption.md`). Mailpit en compose (`axllent/mailpit:v1.35.1`, interfaz en `MAILPIT_UI_PORT`) y como servicio de `rust-containers`, que corre las pruebas del adaptador contra Mailpit real (`TEST_SMTP_URL`, `TEST_MAILPIT_API_URL`). `LOG_VERIFICATION_CODES` se retiró en 2b (#99). | #98 |
+| Reenvío del código (D23, trabajo 2b; cierra «se hace» #13) | `POST /auth/verification-code/resend` con `{ "email" }`. Caso de uso `ResendVerificationCode`: `Account::renew_code` reemplaza el código pendiente (el anterior deja de confirmar), se guarda con `save` y el mismo reintento ante `Stale` que `verify_account` (D26, 3 intentos) y, solo si se guardó, se entrega. 202 sin cuerpo. Cuenta inexistente o email malformado: 404 `IAM_ACCOUNT_NOT_FOUND` (D27, como verify). Cuenta ya verificada: 409 `IAM_ACCOUNT_ALREADY_VERIFIED`. Una entrega que falla es un `Fault` devuelto, el 500 de `unexpected`: a diferencia del alta (D32), aquí la entrega es el propósito y el cliente reintenta. Doble nuevo `FakeVerificationCodeAdapter` (una secuencia de códigos) para el flujo HTTP. | #99 |
+| Límites de frecuencia (D31), reutilizables en el trabajo 4 | En `edge-http`: el trait `RateLimiter` (`attempt(key, limit)` consulta y registra en un paso; asíncrono y con `Fault`, para que quepa un almacén compartido), `RateLimit` (máximo por ventana), `RateDecision::{Allowed, Limited { retry_after }}` e `InMemoryRateLimiterAdapter`: ventana fija que empieza con el primer intento de la clave, sobre `kernel::Clock`. Un intento limitado no se registra. Un barrido periódico (como mucho uno por segundo del reloj) descarta las ventanas vencidas, y el mapa tiene un tope de claves, `RATE_LIMIT_MAX_ENTRIES` (100000 por defecto). Al llegar al tope, una clave nueva falla cerrado: un `Fault`, el mismo 500 de `unexpected` que si el limitador falla; las claves que ya están siguen respondiendo. La batería `rate_limiter_contract!` (feature `testing` de `edge-http`) la pasan el adaptador y `FakeRateLimiterAdapter`, con `failing()`; si el limitador falla, el endpoint responde el 500 de `unexpected` y no atiende sin límite. Vivir en `edge-http` es una desviación de RS-1 que aceptó el usuario (`docs/harness-adoption.md`, «Aceptado»). `kernel::Clock` e `infrastructure/system` (`SystemClockAdapter`) son copias de la plantilla. `Problem::too_many_requests` lleva `Retry-After` en segundos redondeados hacia arriba (mínimo 1). La IP sale de `ConnectInfo`: `app::serve`, que usa `main`, sirve con `into_make_service_with_connect_info`, y lo fija `apps/server/tests/serve_api.rs` sobre un socket real por el extractor `ConnectionAddress`, en `Option`: sin ella, `unexpected`. `ClientIpSource` lee `X-Forwarded-For` solo con `RATE_LIMIT_TRUSTED_PROXY_HOPS` > 0 (0 por defecto): toma la entrada a esa distancia desde la derecha y, si no está, usa la de la conexión. `ip_key` agrupa una IPv6 por su /64. En el reenvío se aplican en `iam-api`, antes del caso de uso: por IP, después por cuenta por minuto y por hora. Un intento que pasa un límite y choca con el siguiente cuenta en el primero. Por cuenta, la clave es el email en minúsculas y sin espacios, como lo guarda el alta. 429 Problem con `code` `IAM_RATE_LIMITED`. Umbrales por variable de entorno, opcionales, con los valores de D31: `RATE_LIMIT_RESEND_PER_IP_PER_HOUR` (10), `RATE_LIMIT_RESEND_PER_ACCOUNT_PER_MINUTE` (1) y `RATE_LIMIT_RESEND_PER_ACCOUNT_PER_HOUR` (5). Un 0, o algo que no es un número, detiene el arranque. | #99 |
 
 CI hoy: los jobs `rust` (fmt, clippy y tests), `rust-containers` (baterías
 contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
@@ -74,16 +76,16 @@ contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
 
 ### 3. Antes del primer despliegue con usuarios (D20)
 
-Seis trabajos. El 1 ya está hecho (#97), y del 2, la parte 2a (#98), los dos
-en «Hecho». Del 2b al 5, en este orden; el 6 no depende de los otros y va en cualquier momento antes del
-despliegue. Cada uno va en su propio PR (o en
+Seis trabajos. El 1 (#97) y el 2 (2a en #98, 2b en #99) ya están hechos, en
+«Hecho». Del 3 al 5, en este orden; el 6 no depende de los otros y va en
+cualquier momento antes del despliegue. Cada uno va en su propio PR (o en
 varios, si pasa de M). Tamaños como en la adopción: XS (<50 líneas), S (<200), M (<500)
 y L (>500).
 
 | Orden | Trabajo | Decisiones | «Se hace» | Tamaño | Contrato HTTP |
 |---|---|---|---|---|---|
 | 1 | ~~Concurrencia optimista en `save`~~ **Hecho (#97)** | D26 | parte de #12 | M | No cambia |
-| 2 | Entrega del código y reenvío (**2a hecho, #98**; falta 2b) | D23 | #13 | L (dos PRs de M) | **Agrega** el endpoint de reenvío (2b) |
+| 2 | ~~Entrega del código y reenvío~~ **Hecho (2a #98, 2b #99)** | D23, D31 | #13 | L (dos PRs de M) | **Agregó** el endpoint de reenvío (2b) |
 | 3 | Código con HMAC, vencimiento e intentos | D24, D25, D29 | #12 | M | **Modifica** `/auth/verify` (D29, deliberado) |
 | 4 | Límite de frecuencia | D27, D30, D31 | #11 | M | **Agrega** el 429 a cuatro endpoints existentes |
 | 5 | Publicación de la imagen en GHCR | D28 | — | S | No cambia |
@@ -96,27 +98,17 @@ con `save`: un caso de uso nuevo que lo haga maneja `Stale` como
 `verify_account` (recarga y reaplica, hasta 3 intentos) y suma sus tests con
 `FakeAccountAdapter::stale_saves`.
 
-#### 2. Entrega del código de verificación (D23, «se hace» #13). Tamaño L
+#### 2. Entrega del código de verificación (D23, «se hace» #13). Hecho en #98 y #99
 
-Conviene partirlo en dos PRs de tamaño M:
+Lo que quedó está en «Hecho»: 2a (puerto, adaptador SMTP y Mailpit, #98) y
+2b (reenvío con sus límites, y retiro de `LOG_VERIFICATION_CODES`, #99).
+Para los trabajos siguientes:
 
-- **2a. Puerto y adaptador. Hecho en #98** (ver «Hecho»). El reenvío
-  entrega con el mismo puerto (`VerificationCodeDeliveryGateway`) y prueba
-  con el mismo Spy.
-- **2b. Reenviar el código.** Un caso de uso nuevo, con su endpoint, que
-  genera un código nuevo, lo guarda (con `save`, trabajo 1) y lo envía. Tiene
-  su propio límite de frecuencia. Al terminar se retira
-  `LOG_VERIFICATION_CODES` (#91): su decorador, la variable de
-  `.env.example` y la de compose. En desarrollo, el código se lee en Mailpit.
-- **Contrato HTTP: agrega, no modifica.** El endpoint de reenvío es nuevo,
-  con su 429 cuando se pasa del límite. Hay que fijar en 2b el `code` del 429
-  de reenvío, que el trabajo 4 reutiliza o distingue.
-- **Un fallo de SMTP en el alta (D32)** no cambia la respuesta de
-  `register`: la cuenta ya está guardada, el `Fault` se reporta por el
-  `FaultReporter` y el usuario pide un reenvío. Lo fija un test del handler
-  con un doble del puerto que falla.
-- **Umbrales del reenvío:** configurables por variable de entorno, con los
-  contadores en memoria (D31).
+- **El trabajo 3** cambia qué guarda `renew_code`: el reenvío también tiene
+  que guardar el HMAC, el vencimiento y poner en 0 el contador de intentos
+  (D25: el código nuevo trae sus 5 intentos). Lo fija un test rojo del
+  dominio («renovar reinicia los intentos»).
+- **El trabajo 4** reutiliza los límites de 2b (ver abajo).
 
 #### 3. Código con HMAC, vencimiento e intentos (D24, D25, «se hace» #12). Tamaño M
 
@@ -149,12 +141,33 @@ Conviene partirlo en dos PRs de tamaño M:
 
 - Por IP en `identify`, `register`, `authenticate` y `verify` (D30), y
   además por identificador en `authenticate`, con los umbrales de D31. Al
-  superarlo, 429 Problem con su propio `code`.
-- Los contadores viven en memoria por instancia, detrás de una interfaz que
-  permite moverlos a un almacén compartido (D31). Los umbrales se configuran
-  por variable de entorno, con los valores iniciales de D31.
-- La IP detrás de un proxy (qué cabecera se cree y desde qué saltos) queda
-  configurable. Se completa cuando se elija el destino del despliegue.
+  superarlo, 429 Problem con `code` `IAM_RATE_LIMITED`, el mismo del reenvío
+  (fijado en 2b), y `Retry-After`.
+- **Reutiliza lo de 2b (#99):** `RateLimiter` e `InMemoryRateLimiterAdapter`
+  de `edge-http`, el mismo limitador por instancia que ya recibe `IamApi`
+  (`rate_limiter`), `ClientIpSource` y `ConnectionAddress` para la IP,
+  `ip_key`, y `Problem::too_many_requests`. Cada endpoint nombra sus claves
+  (`iam:{endpoint}:ip:…`, como `iam:resend:…`) y suma sus variables
+  `RATE_LIMIT_{ENDPOINT}_…` a `apps/server/src/config/rate_limit.rs`, con
+  los valores de D31 por defecto. El límite por identificador de
+  `authenticate` normaliza el identificador como la búsqueda (D10, D13), no
+  el email del reenvío.
+- **Cuidado con los tests HTTP existentes.** Los pedidos de
+  `apps/server/tests` no llevan `ConnectInfo`: con un límite por IP en los
+  cuatro endpoints existentes, responderían 500. Hay dos salidas, y se
+  decide en ese PR: que el helper `send` de `common/mod.rs` inserte una
+  dirección (cambia la ayuda común, no los tests), o un `MockConnectInfo` en
+  `build_app_with`. Los umbrales de D31 tampoco deben cortar los tests que
+  hacen muchos pedidos desde una misma IP (por ejemplo, `register` admite 5
+  por hora).
+- Los contadores viven en memoria por instancia, detrás de la interfaz de
+  2b (D31). Dónde iría un almacén compartido (disparador: más de una
+  instancia) es una decisión diferida (ver abajo): hoy no hay un lugar
+  válido, y el limitador en `edge-http` es una desviación aceptada
+  (`docs/harness-adoption.md`, «Aceptado»).
+- La IP detrás de un proxy ya es configurable
+  (`RATE_LIMIT_TRUSTED_PROXY_HOPS`, 0 por defecto). Se fija su valor cuando
+  se elija el destino del despliegue.
 - Es la mitigación de la enumeración aceptada en D27. Cierra «se hace» #11
   como aceptado, con esa mitigación.
 - **Contrato HTTP: agrega, no modifica.** El 429 es una respuesta nueva en
@@ -380,6 +393,14 @@ D22.
   | `verify` | 20 por minuto | Por cuenta rige D25 (5 intentos por código) |
   | Reenviar código | 10 por hora | 1 por minuto y 5 por hora, por cuenta |
 
+  **Límite por cuenta antes de saber si la cuenta existe (aceptado en 2b,
+  #99).** En el reenvío, el límite por cuenta cuenta desde cualquier IP y
+  antes del caso de uso. Un tercero puede gastar los 5 por hora de una
+  víctima desde varias IPs, y la deja hasta una hora sin poder pedir el
+  reenvío. El límite por IP lo frena. **Disparador de reevaluación:** que se
+  detecte abuso del reenvío. Tampoco se descuenta un reenvío cuya entrega
+  falló (500): el cliente que reintenta espera el minuto de su cuenta.
+
   **Ventanas fijas.** Es lo más simple detrás de la interfaz de D31: por
   cada clave, un contador y el inicio de su ventana. Se acepta que en el
   borde entre dos ventanas pasen hasta el doble del umbral. Si eso molesta,
@@ -389,7 +410,12 @@ D22.
 - **D32. Un fallo de SMTP en el alta no cambia la respuesta de `register`.**
   El `Fault` se reporta, y el usuario pide un reenvío. Trabajo 2. Hecho en 2a
   (#98): lo reporta el handler con el `FaultReporter`, una desviación de
-  ERR-4 que el usuario aceptó (`docs/harness-adoption.md`, «Aceptado»).
+  ERR-4 que el usuario aceptó (`docs/harness-adoption.md`, «Aceptado»). El
+  reenvío existe desde 2b (#99), y ahí un fallo de entrega es un 500.
+  **Disparador de reevaluación: los eventos de dominio y el outbox.** Con
+  ellos, el alta registra el evento, la entrega pasa a un suscriptor que la
+  reintenta desde el outbox, y el handler deja de reportar: la desviación se
+  cierra.
 - **D33. Usernames con un conjunto explícito de caracteres latinos.** El
   conjunto se define por rangos de Unicode, sin usar la propiedad de
   alfabeto latino: letras latinas básicas, letras con tildes y eñes
@@ -420,8 +446,9 @@ que la reabre.
 
 | Decisión | Dónde nace | Se toma cuando |
 |---|---|---|
-| Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y cómo se obtiene la IP detrás de un proxy (trabajo 4) | Este roadmap | Con el trabajo 5, al publicar la imagen |
+| Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y el valor de `RATE_LIMIT_TRUSTED_PROXY_HOPS` (la IP detrás de un proxy, configurable desde 2b) | Este roadmap | Con el trabajo 5, al publicar la imagen |
 | El contador de miembros: en el agregado, consultado o garantizado por la base | ADR 0002, T2 | Cuando exista `Membership` |
 | Dónde vive el contrato de los eventos entre contextos | ADR 0002, PER-2 | Con el primer flujo entre contextos |
 | Admitir Latin Extended-A en el username («č», «ł», «ő») | D33 | Con su disparador: usuarios de idiomas que necesiten letras de ese bloque |
+| Dónde vive un almacén compartido de los límites (D31): hoy el limitador está en `edge-http` como desviación aceptada, y ni `infrastructure/*` ni `apps/server` son lugares válidos | 2b (#99), revisor de arquitectura | Con la respuesta de ai-harness a la propuesta, o con el disparador de D31 (más de una instancia) |
 | Retomar el caso de estudio políglota | ADR 0002, DR8 | Con su disparador: el proyecto vuelve a pedir un contexto en otra familia de base |

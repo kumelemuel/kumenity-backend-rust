@@ -1,11 +1,15 @@
 //! RFC 9457 *Problem Details* (ERR-4).
 
 use axum::{
-    http::{StatusCode, header::CONTENT_TYPE},
+    http::{
+        StatusCode,
+        header::{CONTENT_TYPE, RETRY_AFTER},
+    },
     response::{IntoResponse, Response},
 };
 use kernel::{Fault, FaultReporter};
 use serde::Serialize;
+use std::time::Duration;
 
 pub const CONTENT_TYPE_PROBLEM: &str = "application/problem+json";
 
@@ -24,6 +28,9 @@ pub struct Problem {
     detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     code: Option<&'static str>,
+    /// Only the 429: goes in the `Retry-After` header, not in the body.
+    #[serde(skip)]
+    retry_after: Option<Duration>,
 }
 
 impl Problem {
@@ -34,6 +41,7 @@ impl Problem {
             status,
             detail: None,
             code: None,
+            retry_after: None,
         }
     }
 
@@ -83,6 +91,21 @@ impl Problem {
         )
     }
 
+    /// 429: over a rate limit (D31). `retry_after` goes in the
+    /// `Retry-After` header, in whole seconds rounded up (at least 1), so a
+    /// client that waits that long is past the window.
+    pub fn too_many_requests(detail: impl Into<String>, retry_after: Duration) -> Self {
+        Self {
+            retry_after: Some(retry_after),
+            ..Self::new(
+                "/problems/too-many-requests",
+                "Too many requests",
+                StatusCode::TOO_MANY_REQUESTS,
+            )
+            .with_detail(detail)
+        }
+    }
+
     fn internal() -> Self {
         Self::new(
             "/problems/unexpected",
@@ -102,6 +125,13 @@ impl Problem {
     }
 }
 
+/// Whole seconds, rounded up, and at least 1: `Retry-After: 0` would invite
+/// an immediate retry that is still limited.
+fn retry_after_seconds(retry_after: Duration) -> u64 {
+    let seconds = retry_after.as_secs() + u64::from(retry_after.subsec_nanos() > 0);
+    seconds.max(1)
+}
+
 fn as_u16<S: serde::Serializer>(status: &StatusCode, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_u16(status.as_u16())
 }
@@ -109,7 +139,14 @@ fn as_u16<S: serde::Serializer>(status: &StatusCode, serializer: S) -> Result<S:
 impl IntoResponse for Problem {
     fn into_response(self) -> Response {
         let body = serde_json::to_vec(&self).expect("invariante: Problem siempre serializa");
-        (self.status, [(CONTENT_TYPE, CONTENT_TYPE_PROBLEM)], body).into_response()
+        let mut response =
+            (self.status, [(CONTENT_TYPE, CONTENT_TYPE_PROBLEM)], body).into_response();
+        if let Some(retry_after) = self.retry_after {
+            response
+                .headers_mut()
+                .insert(RETRY_AFTER, retry_after_seconds(retry_after).into());
+        }
+        response
     }
 }
 
@@ -164,6 +201,43 @@ mod tests {
             body(response).await,
             r#"{"type":"/problems/conflict","title":"Conflict","status":409,"detail":"community already exists","code":"COMMUNITIES_SLUG_ALREADY_EXISTS"}"#
         );
+    }
+
+    #[tokio::test]
+    async fn too_many_requests_is_a_429_with_retry_after_and_the_code() {
+        let response = Problem::too_many_requests("slow down", Duration::from_secs(42))
+            .with_code("IAM_RATE_LIMITED")
+            .into_response();
+
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers()[RETRY_AFTER], "42");
+        assert_eq!(response.headers()[CONTENT_TYPE], CONTENT_TYPE_PROBLEM);
+        assert_eq!(
+            body(response).await,
+            r#"{"type":"/problems/too-many-requests","title":"Too many requests","status":429,"detail":"slow down","code":"IAM_RATE_LIMITED"}"#
+        );
+    }
+
+    /// Rounded up, so waiting `Retry-After` is enough; never 0.
+    #[tokio::test]
+    async fn retry_after_rounds_up_to_whole_seconds_and_is_at_least_one() {
+        for (retry_after, header) in [
+            (Duration::from_millis(1), "1"),
+            (Duration::ZERO, "1"),
+            (Duration::from_millis(59_001), "60"),
+            (Duration::from_secs(3600), "3600"),
+        ] {
+            let response = Problem::too_many_requests("slow down", retry_after).into_response();
+
+            assert_eq!(response.headers()[RETRY_AFTER], header, "{retry_after:?}");
+        }
+    }
+
+    #[test]
+    fn other_problems_have_no_retry_after() {
+        let response = Problem::conflict("taken").into_response();
+
+        assert!(response.headers().get(RETRY_AFTER).is_none());
     }
 
     #[derive(Default)]

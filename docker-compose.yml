@@ -56,9 +56,8 @@ services:
       SMTP_PORT: 1025
       SMTP_FROM: Kumenity <no-reply@kumenity.local>
       SMTP_TLS: none
-      # Desarrollo: cada código de verificación de POST /auth/register sale
-      # en `docker compose logs app`. Se apaga con LOG_VERIFICATION_CODES=false.
-      LOG_VERIFICATION_CODES: ${LOG_VERIFICATION_CODES:-true}
+      # Los códigos de verificación (alta y reenvío) se leen en la interfaz
+      # de Mailpit: http://localhost:${MAILPIT_UI_PORT:-8025}.
 
 volumes:
   db-data:
