@@ -4,9 +4,15 @@ pub mod healthcheck;
 mod server;
 
 pub use crate::containers::iam::IamAdapters;
-use crate::{config::app::AppConfig, containers::app::AppContainer, server::Server};
+use crate::{
+    config::{app::AppConfig, rate_limit::RateLimitConfig},
+    containers::app::AppContainer,
+    server::Server,
+};
 use axum::Router;
 use kernel::Fault;
+use std::net::SocketAddr;
+use tokio::net::TcpListener;
 
 /// The port the server listens on, and the one `app healthcheck` asks.
 pub const PORT: u16 = 3000;
@@ -23,24 +29,35 @@ pub const PORT: u16 = 3000;
 pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
     let accounts = containers::iam::accounts(&config.iam_store).await?;
     let code_delivery = containers::iam::code_delivery(&config.smtp)?;
-    let mut iam = IamAdapters::production(&config.jwt, accounts, code_delivery);
-    if config.log_verification_codes {
-        eprintln!(
-            "LOG_VERIFICATION_CODES=true: verification codes go to stderr (development only)"
-        );
-        iam = iam.logging_verification_codes();
-    }
+    let iam = IamAdapters::production(&config.jwt, accounts, code_delivery);
     let communities = containers::communities::repository(&config.communities_store).await?;
-    let container = AppContainer::build(iam, communities).await?;
+    let container = AppContainer::build(iam, communities, config.rate_limits).await?;
     Ok(Server::build(container))
 }
 
 /// The path of `build_app` with the outbound adapters of `iam` given: the
 /// HTTP tests hand in a fixed verification code and a spy of the delivery
-/// here.
+/// here. The rate limits are the defaults (D31), with the IP of the
+/// connection.
 ///
 /// Fails like `build_app`.
 pub async fn build_app_with(iam: IamAdapters) -> Result<Router, Fault> {
-    let container = AppContainer::build(iam, containers::communities::in_memory()).await?;
+    let container = AppContainer::build(
+        iam,
+        containers::communities::in_memory(),
+        RateLimitConfig::default(),
+    )
+    .await?;
     Ok(Server::build(container))
+}
+
+/// Serves `app` on `listener` until it fails. Each connection carries its
+/// peer address (`ConnectInfo`): the IP of the rate limits (D31). Without
+/// it, every limited route answers 500.
+pub async fn serve(listener: TcpListener, app: Router) -> std::io::Result<()> {
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
 }

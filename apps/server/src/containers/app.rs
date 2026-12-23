@@ -1,6 +1,9 @@
-use crate::containers::{
-    communities,
-    iam::{self, IamAdapters},
+use crate::{
+    config::rate_limit::RateLimitConfig,
+    containers::{
+        communities,
+        iam::{self, IamAdapters},
+    },
 };
 use communities_api::CommunitiesApi;
 use communities_application::ports::outbound::community_repository::CommunityRepository;
@@ -22,11 +25,13 @@ impl AppContainer {
     pub async fn build(
         iam_adapters: IamAdapters,
         communities: Arc<dyn CommunityRepository>,
+        rate_limits: RateLimitConfig,
     ) -> Result<Self, Fault> {
         Self::compose(
             iam_adapters,
             communities,
             Arc::new(StderrFaultReporterAdapter),
+            rate_limits,
         )
         .await
     }
@@ -38,15 +43,22 @@ impl AppContainer {
         iam_adapters: IamAdapters,
         faults: Arc<dyn FaultReporter>,
     ) -> Result<Self, Fault> {
-        Self::compose(iam_adapters, communities::in_memory(), faults).await
+        Self::compose(
+            iam_adapters,
+            communities::in_memory(),
+            faults,
+            RateLimitConfig::default(),
+        )
+        .await
     }
 
     async fn compose(
         iam_adapters: IamAdapters,
         community_repository: Arc<dyn CommunityRepository>,
         faults: Arc<dyn FaultReporter>,
+        rate_limits: RateLimitConfig,
     ) -> Result<Self, Fault> {
-        let iam = iam::api(iam_adapters, faults.clone()).await?;
+        let iam = iam::api(iam_adapters, faults.clone(), rate_limits).await?;
         let communities = communities::api(community_repository, faults.clone());
 
         Ok(Self {

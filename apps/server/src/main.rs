@@ -1,4 +1,4 @@
-use app::{PORT, build_app, config::app::AppConfig, healthcheck};
+use app::{PORT, build_app, config::app::AppConfig, healthcheck, serve};
 use infrastructure_stderr::StderrFaultReporterAdapter;
 use kernel::FaultReporter;
 use std::{
@@ -38,7 +38,7 @@ async fn main() {
             std::process::exit(1);
         });
 
-    if let Err(e) = axum::serve(listener, app).await {
+    if let Err(e) = serve(listener, app).await {
         eprintln!("Server error: {e}");
         std::process::exit(1);
     }

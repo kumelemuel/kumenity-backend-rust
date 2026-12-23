@@ -8,7 +8,9 @@ mod common;
 
 use common::*;
 use http::{Request, StatusCode, header};
+use iam_application::testing::SpyVerificationCodeDeliveryAdapter;
 use serde_json::json;
+use std::sync::Arc;
 
 // ---------- /auth/register ----------
 
@@ -600,6 +602,43 @@ async fn register_verify_and_authenticate_returns_a_token_for_the_account() {
     assert_eq!(subject_of(token), registered.body["uuid"]);
 }
 
+/// The whole flow with a resend (D23): the resent code activates the
+/// account, the registration's code no longer does, and the account signs
+/// in.
+#[tokio::test]
+async fn register_resend_and_verify_with_the_new_code_while_the_old_one_fails() {
+    let app = app_resending(Arc::new(SpyVerificationCodeDeliveryAdapter::new())).await;
+    let [old_code, new_code] = RESENT_CODES;
+    let registered = register(&app, "ana", "ana@example.com", PASSWORD).await;
+
+    let resent = resend(&app, "ana@example.com").await;
+    let with_the_old_code = verify(&app, "ana@example.com", old_code).await;
+    let with_the_new_code = verify(&app, "ana@example.com", new_code).await;
+    let authenticated = authenticate(&app, "ana", PASSWORD).await;
+
+    assert_eq!(resent.status, StatusCode::ACCEPTED, "{}", resent.raw_body);
+    assert_error(
+        &with_the_old_code,
+        StatusCode::BAD_REQUEST,
+        "IAM_ACCOUNT_INVALID_VERIFICATION",
+        "Verification process is invalid.",
+    );
+    assert_eq!(
+        with_the_new_code.status,
+        StatusCode::OK,
+        "{}",
+        with_the_new_code.raw_body
+    );
+    assert_eq!(
+        authenticated.status,
+        StatusCode::OK,
+        "{}",
+        authenticated.raw_body
+    );
+    let token = authenticated.body["token"].as_str().expect("token");
+    assert_eq!(subject_of(token), registered.body["uuid"]);
+}
+
 /// D21: an account that is already verified answers 409.
 #[tokio::test]
 async fn verify_twice_returns_409_already_verified() {
@@ -815,4 +854,155 @@ async fn each_app_instance_has_its_own_in_memory_state() {
     let response = register(&second, "ana", "ana@example.com", PASSWORD).await;
 
     assert_eq!(response.status, StatusCode::CREATED);
+}
+
+// ---------- /auth/verification-code/resend ----------
+
+/// The `code` and message of the 429 (D31), with its `Retry-After`.
+fn assert_rate_limited(response: &TestResponse, retry_after: &str) {
+    assert_eq!(
+        response.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "body: {}",
+        response.raw_body
+    );
+    assert_eq!(response.retry_after.as_deref(), Some(retry_after));
+    assert_eq!(
+        response.content_type.as_deref(),
+        Some("application/problem+json")
+    );
+    assert_eq!(
+        response.body,
+        json!({
+            "type": "/problems/too-many-requests",
+            "title": "Too many requests",
+            "status": 429,
+            "detail": "Too many requests. Please try again later.",
+            "code": "IAM_RATE_LIMITED",
+        })
+    );
+}
+
+/// D23: 202 without a body, and the new code goes to the account's email.
+#[tokio::test]
+async fn resend_for_an_unverified_account_returns_202_and_delivers_a_new_code() {
+    let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
+    let app = app_resending(delivery.clone()).await;
+    register(&app, "ana", "Ana@Example.com", PASSWORD).await;
+
+    let response = resend(&app, "  ana@example.COM ").await;
+
+    assert_eq!(
+        response.status,
+        StatusCode::ACCEPTED,
+        "{}",
+        response.raw_body
+    );
+    assert_eq!(response.raw_body, "");
+    assert_eq!(
+        delivery.deliveries(),
+        vec![
+            ("ana@example.com".to_string(), RESENT_CODES[0]),
+            ("ana@example.com".to_string(), RESENT_CODES[1]),
+        ]
+    );
+}
+
+/// D27: as in verify, an unknown or malformed email is a 404.
+#[tokio::test]
+async fn resend_for_an_unknown_or_malformed_email_returns_404() {
+    let app = app().await;
+
+    for email in ["nobody@example.com", "not an email"] {
+        let response = resend(&app, email).await;
+
+        assert_error(
+            &response,
+            StatusCode::NOT_FOUND,
+            "IAM_ACCOUNT_NOT_FOUND",
+            "No account was found with the provided information.",
+        );
+    }
+}
+
+#[tokio::test]
+async fn resend_for_a_verified_account_returns_409_already_verified() {
+    let app = app().await;
+    register(&app, "ana", "ana@example.com", PASSWORD).await;
+    verify(&app, "ana@example.com", VERIFICATION_CODE).await;
+
+    let response = resend(&app, "ana@example.com").await;
+
+    assert_error(
+        &response,
+        StatusCode::CONFLICT,
+        "IAM_ACCOUNT_ALREADY_VERIFIED",
+        "This account is already verified.",
+    );
+}
+
+/// Unlike the registration (D32), a failed delivery is a 500: delivering is
+/// the purpose of resend, and the client has to retry.
+#[tokio::test]
+async fn resend_returns_500_when_the_delivery_fails() {
+    let app = app_resending(Arc::new(SpyVerificationCodeDeliveryAdapter::failing())).await;
+    let registered = register(&app, "ana", "ana@example.com", PASSWORD).await;
+
+    let response = resend(&app, "ana@example.com").await;
+
+    assert_eq!(registered.status, StatusCode::CREATED);
+    assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        response.body,
+        json!({
+            "type": "/problems/unexpected",
+            "title": "Unexpected error",
+            "status": 500,
+            "code": "INTERNAL_ERROR",
+        })
+    );
+}
+
+/// D31: 1 per minute per account, even from another IP.
+#[tokio::test]
+async fn a_second_resend_within_a_minute_returns_429_with_retry_after() {
+    let app = app().await;
+    register(&app, "ana", "ana@example.com", PASSWORD).await;
+    let first = resend(&app, "ana@example.com").await;
+
+    let second = resend_from(&app, "ana@example.com", client("198.51.100.2")).await;
+
+    assert_eq!(first.status, StatusCode::ACCEPTED, "{}", first.raw_body);
+    assert_rate_limited(&second, "60");
+}
+
+/// D31: 10 per hour per IP, across accounts. Another IP is not limited.
+#[tokio::test]
+async fn the_eleventh_resend_from_an_ip_within_an_hour_returns_429() {
+    let app = app().await;
+    let ip = client("192.0.2.7");
+    for n in 0..11 {
+        register(
+            &app,
+            &format!("user{n}"),
+            &format!("user{n}@example.com"),
+            PASSWORD,
+        )
+        .await;
+    }
+    for n in 0..10 {
+        let response = resend_from(&app, &format!("user{n}@example.com"), ip).await;
+        assert_eq!(
+            response.status,
+            StatusCode::ACCEPTED,
+            "{n}: {}",
+            response.raw_body
+        );
+    }
+
+    let eleventh = resend_from(&app, "user10@example.com", ip).await;
+    let from_another_ip = resend_from(&app, "user10@example.com", client("192.0.2.8")).await;
+
+    assert_rate_limited(&eleventh, "3600");
+    assert_eq!(from_another_ip.status, StatusCode::ACCEPTED);
 }

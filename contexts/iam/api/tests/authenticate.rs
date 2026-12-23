@@ -11,14 +11,18 @@ use axum::{
     },
     routing::get,
 };
-use edge_http::AuthenticatedAccount;
-use iam_api::IamApi;
+use edge_http::{AuthenticatedAccount, ClientIpSource, RateLimit, testing::FakeRateLimiterAdapter};
+use iam_api::{IamApi, resend_verification_code::ResendVerificationCodeLimits};
 use iam_application::{
     commands::{
         authenticate_account::{
             AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountResponse,
         },
         register_account::{RegisterAccountCommand, RegisterAccountError, RegisterAccountResponse},
+        resend_verification_code::{
+            ResendVerificationCodeCommand, ResendVerificationCodeError,
+            ResendVerificationCodeResponse,
+        },
         verify_account::{VerifyAccountCommand, VerifyAccountError, VerifyAccountResponse},
     },
     errors::unauthenticated::Unauthenticated,
@@ -26,6 +30,7 @@ use iam_application::{
         authenticate_account_use_case::AuthenticateAccountUseCase,
         identify_account_use_case::IdentifyAccountUseCase,
         register_account_use_case::RegisterAccountUseCase,
+        resend_verification_code_use_case::ResendVerificationCodeUseCase,
         verify_access_token_use_case::VerifyAccessTokenUseCase,
         verify_account_use_case::VerifyAccountUseCase,
     },
@@ -40,6 +45,7 @@ use iam_application::{
 use kernel::{BoxFuture, Failure, Fault, FaultReporter};
 use std::{
     future::ready,
+    num::NonZeroU32,
     sync::{Arc, Mutex},
 };
 use tower::ServiceExt;
@@ -88,6 +94,7 @@ struct StubRegisterAccountUseCase;
 struct StubAuthenticateAccountUseCase;
 struct StubVerifyAccountUseCase;
 struct StubIdentifyAccountUseCase;
+struct StubResendVerificationCodeUseCase;
 
 fn unreached<T, E>() -> BoxFuture<'static, Result<T, Failure<E>>>
 where
@@ -133,6 +140,16 @@ impl IdentifyAccountUseCase for StubIdentifyAccountUseCase {
     }
 }
 
+impl ResendVerificationCodeUseCase for StubResendVerificationCodeUseCase {
+    fn execute(
+        &self,
+        _command: ResendVerificationCodeCommand,
+    ) -> BoxFuture<'_, Result<ResendVerificationCodeResponse, Failure<ResendVerificationCodeError>>>
+    {
+        unreached()
+    }
+}
+
 struct Sent {
     status: StatusCode,
     content_type: Option<String>,
@@ -160,7 +177,16 @@ fn get_protected(outcome: fn() -> Outcome, authorization: Option<&str>) -> Sent 
         verify_account: Arc::new(StubVerifyAccountUseCase),
         identify_account: Arc::new(StubIdentifyAccountUseCase),
         verify_access_token: verify_access_token.clone(),
+        resend_verification_code: Arc::new(StubResendVerificationCodeUseCase),
         faults: faults.clone(),
+        // `protect` never limits: a failing limiter would show if it did.
+        rate_limiter: Arc::new(FakeRateLimiterAdapter::failing()),
+        resend_limits: ResendVerificationCodeLimits {
+            per_ip: RateLimit::per_hour(NonZeroU32::MIN),
+            per_account_per_minute: RateLimit::per_minute(NonZeroU32::MIN),
+            per_account_per_hour: RateLimit::per_hour(NonZeroU32::MIN),
+        },
+        client_ip: ClientIpSource::connection(),
     }
     .protect(routes);
 

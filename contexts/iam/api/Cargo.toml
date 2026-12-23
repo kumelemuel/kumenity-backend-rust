@@ -13,6 +13,7 @@ iam-application.workspace = true
 kernel.workspace = true
 
 [dev-dependencies]
+edge-http = { workspace = true, features = ["testing"] }
 iam-application = { workspace = true, features = ["testing"] }
 tower = { workspace = true, features = ["util"] }
 

@@ -7,16 +7,22 @@
 //! verification code (`FixedVerificationCodeAdapter`), a spy instead of the
 //! SMTP delivery (`SpyVerificationCodeDeliveryAdapter`), and accounts in
 //! memory (`InMemoryAccountAdapter`, as with `IAM_STORE=memory`).
+//! `app_resending()` is the same app with a sequence of codes, so that a
+//! resend draws a code other than the registration's, and with the spy of
+//! the delivery in the test's hands.
 #![allow(dead_code)]
 
 use app::{IamAdapters, build_app_with, config::jwt::JwtConfig};
-use axum::{Router, body::Body};
+use axum::{Router, body::Body, extract::ConnectInfo};
 use http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
-use iam_application::testing::{FixedVerificationCodeAdapter, SpyVerificationCodeDeliveryAdapter};
+use iam_application::testing::{
+    FakeVerificationCodeAdapter, FixedVerificationCodeAdapter, SpyVerificationCodeDeliveryAdapter,
+};
 use iam_infrastructure::persistence::in_memory::in_memory_account::InMemoryAccountAdapter;
 use serde_json::{Value, json};
 use std::{
+    net::SocketAddr,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -31,6 +37,8 @@ pub const VERIFICATION_CODE: u32 = 424_242;
 pub struct TestResponse {
     pub status: StatusCode,
     pub content_type: Option<String>,
+    /// `Retry-After`, only in a 429 (D31).
+    pub retry_after: Option<String>,
     pub body: Value,
     pub raw_body: String,
 }
@@ -51,6 +59,58 @@ pub async fn app() -> Router {
     .expect("app builds")
 }
 
+/// The codes of `app_resending()`, in order: the registration draws the
+/// first one and the first resend the second one.
+pub const RESENT_CODES: [u32; 2] = [424_242, 515_151];
+
+/// `app()` with the codes of `RESENT_CODES` and the delivery `delivery`.
+pub async fn app_resending(delivery: Arc<SpyVerificationCodeDeliveryAdapter>) -> Router {
+    build_app_with(IamAdapters {
+        verification_codes: Arc::new(FakeVerificationCodeAdapter::sequence(RESENT_CODES)),
+        ..IamAdapters::production(
+            &JwtConfig {
+                secret: SECRET.to_string(),
+                expiration_time: 3600,
+            },
+            Arc::new(InMemoryAccountAdapter::new()),
+            delivery,
+        )
+    })
+    .await
+    .expect("app builds")
+}
+
+/// A client address, as the server records it from the connection
+/// (`into_make_service_with_connect_info`).
+pub fn client(ip: &str) -> SocketAddr {
+    SocketAddr::new(ip.parse().expect("valid test IP"), 40_000)
+}
+
+/// `post_json` from the connection of `from`.
+pub fn post_json_from(path: &str, body: Value, from: SocketAddr) -> Request<Body> {
+    let mut request = post_json(path, body);
+    request.extensions_mut().insert(ConnectInfo(from));
+    request
+}
+
+/// `POST /auth/verification-code/resend` for `email`, from `from`.
+pub async fn resend_from(app: &Router, email: &str, from: SocketAddr) -> TestResponse {
+    send(
+        app,
+        post_json_from(
+            "/auth/verification-code/resend",
+            json!({ "email": email }),
+            from,
+        ),
+    )
+    .await
+}
+
+/// `resend_from` a fixed client.
+pub async fn resend(app: &Router, email: &str) -> TestResponse {
+    resend_from(app, email, client("192.0.2.1")).await
+}
+
 pub async fn send(app: &Router, request: Request<Body>) -> TestResponse {
     let response = app.clone().oneshot(request).await.expect("request failed");
     let status = response.status();
@@ -58,6 +118,10 @@ pub async fn send(app: &Router, request: Request<Body>) -> TestResponse {
         .headers()
         .get(header::CONTENT_TYPE)
         .map(|value| value.to_str().expect("ASCII content-type").to_string());
+    let retry_after = response
+        .headers()
+        .get(header::RETRY_AFTER)
+        .map(|value| value.to_str().expect("ASCII retry-after").to_string());
     let bytes = response
         .into_body()
         .collect()
@@ -69,6 +133,7 @@ pub async fn send(app: &Router, request: Request<Body>) -> TestResponse {
     TestResponse {
         status,
         content_type,
+        retry_after,
         body,
         raw_body,
     }
