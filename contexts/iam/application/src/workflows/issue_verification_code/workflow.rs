@@ -2,7 +2,9 @@ use super::super::super::ports::outbound::{
     verification_code_hashing_service::VerificationCodeHashingService,
     verification_code_service::VerificationCodeService,
 };
-use iam_domain::model::account::{code_digest::CodeDigest, code_validation::CodeValidation};
+use iam_domain::model::account::{
+    account_id::AccountId, code_digest::CodeDigest, code_validation::CodeValidation,
+};
 use kernel::{Clock, Fault};
 use std::{sync::Arc, time::SystemTime};
 
@@ -29,7 +31,7 @@ impl std::fmt::Debug for IssuedVerificationCode {
 }
 
 /// The steps that register and resend share to issue a code (HEX-4): draw
-/// it, hash it and stamp it with the clock's `now`. Not a use case: no
+/// it, hash it for its account and stamp it with the clock's `now`. Not a use case: no
 /// inbound port, and `api` never sees it.
 ///
 /// Without expected errors (ERR-1): any failure of its ports is a `Fault`.
@@ -52,9 +54,10 @@ impl IssueVerificationCodeWorkflow {
         }
     }
 
-    pub async fn run(&self) -> Result<IssuedVerificationCode, Fault> {
+    /// A new code for `account`: its digest is bound to it (D24).
+    pub async fn run(&self, account: &AccountId) -> Result<IssuedVerificationCode, Fault> {
         let code = self.codes.generate().await?;
-        let digest = self.hasher.hash(&code).await?;
+        let digest = self.hasher.hash(account, &code).await?;
         Ok(IssuedVerificationCode {
             code,
             digest,
@@ -67,7 +70,7 @@ impl IssueVerificationCodeWorkflow {
 mod tests {
     use super::{
         super::super::super::testing::{
-            FakeClockAdapter, FixedVerificationCodeAdapter, FixedVerificationCodeHashingAdapter,
+            FakeClockAdapter, FixedVerificationCodeAdapter, SpyVerificationCodeHashingAdapter,
             block_on,
         },
         *,
@@ -78,15 +81,40 @@ mod tests {
         SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_123)
     }
 
+    fn account() -> AccountId {
+        AccountId::new("id-ana".to_string())
+    }
+
     fn workflow(
         codes: FixedVerificationCodeAdapter,
-        hasher: FixedVerificationCodeHashingAdapter,
+        hasher: SpyVerificationCodeHashingAdapter,
+    ) -> IssueVerificationCodeWorkflow {
+        workflow_with(codes, Arc::new(hasher))
+    }
+
+    fn workflow_with(
+        codes: FixedVerificationCodeAdapter,
+        hasher: Arc<SpyVerificationCodeHashingAdapter>,
     ) -> IssueVerificationCodeWorkflow {
         IssueVerificationCodeWorkflow::new(
             Arc::new(codes),
-            Arc::new(hasher),
+            hasher,
             Arc::new(FakeClockAdapter::at(now())),
         )
+    }
+
+    /// D24: the digest is bound to the account the code is for.
+    #[test]
+    fn hashes_the_code_for_the_given_account() {
+        let hasher = Arc::new(SpyVerificationCodeHashingAdapter::new());
+
+        block_on(
+            workflow_with(FixedVerificationCodeAdapter::new(456_456), hasher.clone())
+                .run(&account()),
+        )
+        .expect("healthy ports");
+
+        assert_eq!(hasher.hashed_for(), vec![account()]);
     }
 
     #[test]
@@ -94,16 +122,16 @@ mod tests {
         let issued = block_on(
             workflow(
                 FixedVerificationCodeAdapter::new(456_456),
-                FixedVerificationCodeHashingAdapter::new(),
+                SpyVerificationCodeHashingAdapter::new(),
             )
-            .run(),
+            .run(&account()),
         )
         .expect("healthy ports");
 
         assert_eq!(*issued.code.value(), 456_456);
         assert_eq!(
             issued.digest,
-            FixedVerificationCodeHashingAdapter::digest_of(456_456)
+            SpyVerificationCodeHashingAdapter::digest_of(456_456)
         );
         assert_eq!(issued.issued_at, now());
     }
@@ -113,9 +141,9 @@ mod tests {
         let issued = block_on(
             workflow(
                 FixedVerificationCodeAdapter::new(456_456),
-                FixedVerificationCodeHashingAdapter::new(),
+                SpyVerificationCodeHashingAdapter::new(),
             )
-            .run(),
+            .run(&account()),
         )
         .expect("healthy ports");
 
@@ -130,9 +158,9 @@ mod tests {
         let issued = block_on(
             workflow(
                 FixedVerificationCodeAdapter::failing(),
-                FixedVerificationCodeHashingAdapter::new(),
+                SpyVerificationCodeHashingAdapter::new(),
             )
-            .run(),
+            .run(&account()),
         );
 
         assert!(issued.is_err());
@@ -143,9 +171,9 @@ mod tests {
         let issued = block_on(
             workflow(
                 FixedVerificationCodeAdapter::new(456_456),
-                FixedVerificationCodeHashingAdapter::failing(),
+                SpyVerificationCodeHashingAdapter::failing(),
             )
-            .run(),
+            .run(&account()),
         );
 
         assert!(issued.is_err());

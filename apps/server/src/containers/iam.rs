@@ -112,7 +112,7 @@ impl IamAdapters {
         use iam_application::testing::{
             FakeAccessTokenAdapter, FakeAccountAdapter, FakeClockAdapter, FixedIdGeneratorAdapter,
             FixedPasswordHashingAdapter, FixedVerificationCodeAdapter,
-            FixedVerificationCodeHashingAdapter, SpyVerificationCodeDeliveryAdapter,
+            SpyVerificationCodeDeliveryAdapter, SpyVerificationCodeHashingAdapter,
         };
 
         Self {
@@ -122,7 +122,7 @@ impl IamAdapters {
                 "6f1c1a9e-3a3e-4d7b-9d0c-2f5b0f6a7c11",
             )),
             verification_codes: Arc::new(FixedVerificationCodeAdapter::new(123_456)),
-            code_hasher: Arc::new(FixedVerificationCodeHashingAdapter::new()),
+            code_hasher: Arc::new(SpyVerificationCodeHashingAdapter::new()),
             code_delivery: Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
             access_tokens: Arc::new(FakeAccessTokenAdapter::new()),
             clock: Arc::new(FakeClockAdapter::at(std::time::SystemTime::now())),

@@ -84,7 +84,7 @@ impl ResendVerificationCodeUseCase for ResendVerificationCodeHandler {
                     }));
                 };
 
-                let issued = self.code_issuance.run().await?;
+                let issued = self.code_issuance.run(account.id()).await?;
 
                 // Domain error → flat leaf of the contract, by variant (ERR-2).
                 let account = account
@@ -123,7 +123,7 @@ mod tests {
     use super::{
         super::super::super::testing::{
             AccountOperation, FakeAccountAdapter, FakeClockAdapter, FixedVerificationCodeAdapter,
-            FixedVerificationCodeHashingAdapter, SpyVerificationCodeDeliveryAdapter, block_on,
+            SpyVerificationCodeDeliveryAdapter, SpyVerificationCodeHashingAdapter, block_on,
         },
         *,
     };
@@ -186,7 +186,7 @@ mod tests {
     ) -> Outcome {
         let issuance = Arc::new(IssueVerificationCodeWorkflow::new(
             codes,
-            Arc::new(FixedVerificationCodeHashingAdapter::new()),
+            Arc::new(SpyVerificationCodeHashingAdapter::new()),
             Arc::new(FakeClockAdapter::at(now())),
         ));
         block_on(ResendVerificationCodeHandler::new(repo, issuance, delivery).execute(command))
@@ -235,6 +235,32 @@ mod tests {
         assert_eq!(
             delivery.deliveries(),
             vec![("john@example.com".to_string(), NEW_CODE)]
+        );
+    }
+
+    /// D24: the digest of the new code is bound to the account it goes to.
+    #[test]
+    fn hashes_the_new_code_for_the_found_account() {
+        let hasher = Arc::new(SpyVerificationCodeHashingAdapter::new());
+        let issuance = Arc::new(IssueVerificationCodeWorkflow::new(
+            Arc::new(FixedVerificationCodeAdapter::new(NEW_CODE)),
+            hasher.clone(),
+            Arc::new(FakeClockAdapter::at(now())),
+        ));
+
+        block_on(
+            ResendVerificationCodeHandler::new(
+                pending(),
+                issuance,
+                Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
+            )
+            .execute(with("john@example.com")),
+        )
+        .expect("resend");
+
+        assert_eq!(
+            hasher.hashed_for(),
+            vec![AccountFactory::dummy_account().id().clone()]
         );
     }
 

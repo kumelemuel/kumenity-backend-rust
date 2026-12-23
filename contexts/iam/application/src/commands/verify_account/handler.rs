@@ -33,12 +33,12 @@ const SAVE_ATTEMPTS: usize = 3;
 /// A wrong code is saved too, before answering: the failed attempt is part
 /// of the account (D25), and a lost one would give a sixth try.
 ///
-/// Deviation from ERR-2, which keeps the leaves for aborts that leave no
-/// state: here `InvalidVerification` and `CodeExpired` come after a save.
-/// The counter is a guard against brute force, not the outcome of the use
-/// case: the client still has to fix its code, and D21/D29 fix the 400.
-/// Moving it to `VerifyAccountResponse` would make `api` turn a success into
-/// a 400. Recorded in `docs/roadmap.md` (D25).
+/// Deviation from ERR-2, accepted: ERR-2 keeps the leaves for aborts that
+/// leave no state, and here `InvalidVerification` and `CodeExpired` come
+/// after a save. The failed attempt is the change of state D25 asks for, not
+/// a side effect, and D21/D29 fix the 400: moving it to
+/// `VerifyAccountResponse` would make `api` turn a success into a 400.
+/// Recorded in «Aceptado» of `docs/harness-adoption.md`.
 ///
 /// The order is today's: the account first, then the code. An unknown or
 /// malformed email is `NotFound` even with a code out of range.
@@ -99,7 +99,8 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
                         field: VerifyAccountField::Code,
                     }),
                 })?;
-                let submitted = self.code_hasher.hash(&code).await?;
+                // D24: the digest the account keeps is bound to it.
+                let submitted = self.code_hasher.hash(account.id(), &code).await?;
 
                 // Each refusal that changes nothing to its own leaf (D21, D29).
                 let confirmation =
@@ -144,7 +145,7 @@ mod tests {
     use super::{
         super::super::super::testing::{
             AccountOperation, FakeAccountAdapter, FakeClockAdapter,
-            FixedVerificationCodeHashingAdapter, block_on,
+            SpyVerificationCodeHashingAdapter, block_on,
         },
         *,
     };
@@ -194,7 +195,7 @@ mod tests {
     ) -> Outcome {
         verify_hashing_with(
             repo,
-            Arc::new(FixedVerificationCodeHashingAdapter::new()),
+            Arc::new(SpyVerificationCodeHashingAdapter::new()),
             clock,
             command,
         )
@@ -202,7 +203,7 @@ mod tests {
 
     fn verify_hashing_with(
         repo: Arc<FakeAccountAdapter>,
-        hasher: Arc<FixedVerificationCodeHashingAdapter>,
+        hasher: Arc<SpyVerificationCodeHashingAdapter>,
         clock: Arc<FakeClockAdapter>,
         command: VerifyAccountCommand,
     ) -> Outcome {
@@ -237,6 +238,21 @@ mod tests {
             AccountStatus::Registered { pending } => pending.failed_attempts(),
             AccountStatus::Active => panic!("invariante: la cuenta sigue pendiente"),
         }
+    }
+
+    /// D24: the submitted code is hashed for the account it is checked
+    /// against: the digest it keeps was bound to it.
+    #[test]
+    fn hashes_the_submitted_code_for_the_found_account() {
+        let hasher = Arc::new(SpyVerificationCodeHashingAdapter::new());
+
+        let result = verify_hashing_with(pending(), hasher.clone(), in_time(), valid_command());
+
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(
+            hasher.hashed_for(),
+            vec![AccountFactory::dummy_account().id().clone()]
+        );
     }
 
     fn assert_invalid_verification(result: &Outcome) {
@@ -547,7 +563,7 @@ mod tests {
 
         let result = verify_hashing_with(
             repo.clone(),
-            Arc::new(FixedVerificationCodeHashingAdapter::failing()),
+            Arc::new(SpyVerificationCodeHashingAdapter::failing()),
             in_time(),
             with("john@example.com", WRONG),
         );

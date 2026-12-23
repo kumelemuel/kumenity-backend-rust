@@ -1,17 +1,21 @@
 use hmac::{Hmac, Mac};
 use iam_application::ports::outbound::verification_code_hashing_service::VerificationCodeHashingService;
-use iam_domain::model::account::{code_digest::CodeDigest, code_validation::CodeValidation};
+use iam_domain::model::account::{
+    account_id::AccountId, code_digest::CodeDigest, code_validation::CodeValidation,
+};
 use kernel::{BoxFuture, Fault};
 use sha2::Sha256;
 use std::{fmt, future::ready};
 
 /// Prefix of every message: a digest of this use never matches one of
-/// another use of the same key.
-const DOMAIN: &[u8] = b"kumenity:iam:verification-code:v1:";
+/// another use of the same key. `v2` binds the account (`v1` was the code
+/// alone, never released).
+const DOMAIN: &[u8] = b"kumenity:iam:verification-code:v2:";
 
 /// `VerificationCodeHashingService` with HMAC-SHA256 and its own key (D24),
 /// never `JWT_SECRET`: the digest of a code, without the key, cannot be
-/// checked against the million possible codes.
+/// checked against the million possible codes. The account's id goes into
+/// the message: the same code in two accounts gives two digests.
 ///
 /// `Debug` hides the key, and no `Fault` carries it (ERR-4).
 pub struct HmacVerificationCodeHashingAdapter {
@@ -37,9 +41,15 @@ impl HmacVerificationCodeHashingAdapter {
         Ok(Self { keyed })
     }
 
-    fn digest(&self, code: &CodeValidation) -> CodeDigest {
+    /// HMAC of `DOMAIN`, the length of the id (8 bytes, big-endian), the id
+    /// and the code in decimal. The fixed-length prefix keeps the message
+    /// unambiguous: no other id and code give the same bytes.
+    fn digest(&self, account: &AccountId, code: &CodeValidation) -> CodeDigest {
+        let id = account.as_str().as_bytes();
         let mut mac = self.keyed.clone();
         mac.update(DOMAIN);
+        mac.update(&(id.len() as u64).to_be_bytes());
+        mac.update(id);
         mac.update(code.value().to_string().as_bytes());
         CodeDigest::new(mac.finalize().into_bytes().into())
     }
@@ -52,10 +62,14 @@ impl fmt::Debug for HmacVerificationCodeHashingAdapter {
 }
 
 impl VerificationCodeHashingService for HmacVerificationCodeHashingAdapter {
-    fn hash<'a>(&'a self, code: &'a CodeValidation) -> BoxFuture<'a, Result<CodeDigest, Fault>> {
+    fn hash<'a>(
+        &'a self,
+        account: &'a AccountId,
+        code: &'a CodeValidation,
+    ) -> BoxFuture<'a, Result<CodeDigest, Fault>> {
         // Microseconds of CPU: computed inline (RS-3 asks for the blocking
         // pool only for costly work, like Argon2).
-        Box::pin(ready(Ok(self.digest(code))))
+        Box::pin(ready(Ok(self.digest(account, code))))
     }
 }
 
@@ -72,10 +86,21 @@ mod tests {
             .expect("invariante: clave de prueba de 32 bytes o más")
     }
 
+    const ACCOUNT: &str = "acc-1";
+
     fn hash(adapter: &HmacVerificationCodeHashingAdapter, code: u32) -> CodeDigest {
-        block_on(
-            adapter.hash(&CodeValidation::new(code).expect("invariante: código de prueba válido")),
-        )
+        hash_for(adapter, ACCOUNT, code)
+    }
+
+    fn hash_for(
+        adapter: &HmacVerificationCodeHashingAdapter,
+        account: &str,
+        code: u32,
+    ) -> CodeDigest {
+        block_on(adapter.hash(
+            &AccountId::new(account.to_string()),
+            &CodeValidation::new(code).expect("invariante: código de prueba válido"),
+        ))
         .expect("el adaptador sano no falla")
     }
 
@@ -98,16 +123,28 @@ mod tests {
         );
     }
 
-    /// It is HMAC-SHA256 of the prefix and the code in decimal: the digest of
-    /// a known key and code, computed apart (`openssl dgst -sha256 -hmac`).
+    /// D24: the digest is bound to the account. Two accounts waiting for
+    /// the same code keep different digests, so the store does not reveal it.
     #[test]
-    fn is_hmac_sha256_of_the_prefixed_code() {
-        let digest = hash(&adapter(KEY), 123_456);
+    fn the_same_code_in_two_accounts_gives_different_digests() {
+        assert_ne!(
+            hash_for(&adapter(KEY), "acc-1", 123_456),
+            hash_for(&adapter(KEY), "acc-2", 123_456)
+        );
+    }
+
+    /// It is HMAC-SHA256 of the prefix, the length of the id (8 bytes,
+    /// big-endian), the id and the code in decimal: the digest of a known
+    /// key, account and code, computed apart (Python `hmac` and
+    /// `openssl dgst -sha256 -hmac`).
+    #[test]
+    fn is_hmac_sha256_of_the_prefixed_account_and_code() {
+        let digest = hash_for(&adapter(KEY), ACCOUNT, 123_456);
 
         assert_eq!(
             hex(digest.as_bytes()),
-            "b65aea15532e70a1d4f12ffc4c8985a61ba372179f4cc890ab5bde5704822438",
-            "HMAC-SHA256(\"{KEY}\", \"kumenity:iam:verification-code:v1:123456\")"
+            "3c5e1e419a956cfe556529ab493377e0ae5593f8841137e120c792ba63594d82",
+            "HMAC-SHA256(\"{KEY}\", \"kumenity:iam:verification-code:v2:\" + 5u64 BE + \"acc-1\" + \"123456\")"
         );
     }
 

@@ -116,9 +116,9 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
             let hashed_password = self.password_hasher.hash(&cmd.password).await?;
 
             let id = AccountId::new(self.id_generator.next_id());
-            // D24: the account keeps the digest; the code exists only to be
-            // delivered.
-            let issued = self.code_issuance.run().await?;
+            // D24: the account keeps the digest, bound to its id; the code
+            // exists only to be delivered.
+            let issued = self.code_issuance.run(&id).await?;
             let account =
                 Account::create(id, draft, hashed_password, issued.digest, issued.issued_at);
 
@@ -161,9 +161,9 @@ mod tests {
     use super::{
         super::super::super::testing::{
             AccountOperation, FakeAccountAdapter, FakeClockAdapter, FixedIdGeneratorAdapter,
-            FixedPasswordHashingAdapter, FixedVerificationCodeAdapter,
-            FixedVerificationCodeHashingAdapter, PasswordHashingOperation, SpyFaultReporterAdapter,
-            SpyVerificationCodeDeliveryAdapter, block_on,
+            FixedPasswordHashingAdapter, FixedVerificationCodeAdapter, PasswordHashingOperation,
+            SpyFaultReporterAdapter, SpyVerificationCodeDeliveryAdapter,
+            SpyVerificationCodeHashingAdapter, block_on,
         },
         *,
     };
@@ -199,7 +199,7 @@ mod tests {
     fn issuing(codes: FixedVerificationCodeAdapter) -> Arc<IssueVerificationCodeWorkflow> {
         Arc::new(IssueVerificationCodeWorkflow::new(
             Arc::new(codes),
-            Arc::new(FixedVerificationCodeHashingAdapter::new()),
+            Arc::new(SpyVerificationCodeHashingAdapter::new()),
             Arc::new(FakeClockAdapter::at(now())),
         ))
     }
@@ -215,7 +215,7 @@ mod tests {
             AccountId::new(format!("id-{username}")),
             draft,
             HashedPassword::new(HASH.to_string()).expect("invariante: hash de prueba válido"),
-            FixedVerificationCodeHashingAdapter::digest_of(CODE),
+            SpyVerificationCodeHashingAdapter::digest_of(CODE),
             now(),
         )
     }
@@ -334,6 +334,33 @@ mod tests {
         assert_eq!(saved.id().as_str(), ID);
     }
 
+    /// D24: the digest of the code is bound to the new account, by the id
+    /// it is inserted with.
+    #[test]
+    fn hashes_the_code_for_the_generated_id() {
+        let hasher = Arc::new(SpyVerificationCodeHashingAdapter::new());
+        let issuance = Arc::new(IssueVerificationCodeWorkflow::new(
+            Arc::new(FixedVerificationCodeAdapter::new(CODE)),
+            hasher.clone(),
+            Arc::new(FakeClockAdapter::at(now())),
+        ));
+
+        block_on(
+            RegisterAccountHandler::new(
+                Arc::new(FakeAccountAdapter::empty()),
+                Arc::new(FixedPasswordHashingAdapter::new()),
+                Arc::new(FixedIdGeneratorAdapter(ID)),
+                issuance,
+                Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
+                Arc::new(SpyFaultReporterAdapter::new()),
+            )
+            .execute(valid_input()),
+        )
+        .expect("registro válido");
+
+        assert_eq!(hasher.hashed_for(), vec![AccountId::new(ID.to_string())]);
+    }
+
     /// D24, D25: the account keeps the digest of the generated code,
     /// issued now and with no failed attempts; never the code.
     #[test]
@@ -349,7 +376,7 @@ mod tests {
             *saved.status(),
             AccountStatus::Registered {
                 pending: PendingCode::issue(
-                    FixedVerificationCodeHashingAdapter::digest_of(CODE),
+                    SpyVerificationCodeHashingAdapter::digest_of(CODE),
                     now(),
                 ),
             }

@@ -12,6 +12,7 @@ use iam_application::{
             AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountHandler,
         },
         register_account::{RegisterAccountCommand, RegisterAccountHandler},
+        resend_verification_code::{ResendVerificationCodeCommand, ResendVerificationCodeHandler},
         verify_account::{
             VerifyAccountCommand, VerifyAccountError, VerifyAccountHandler, VerifyAccountResponse,
         },
@@ -21,6 +22,7 @@ use iam_application::{
             authenticate_account_use_case::AuthenticateAccountUseCase,
             identify_account_use_case::IdentifyAccountUseCase,
             register_account_use_case::RegisterAccountUseCase,
+            resend_verification_code_use_case::ResendVerificationCodeUseCase,
             verify_account_use_case::VerifyAccountUseCase,
         },
         outbound::{
@@ -35,7 +37,8 @@ use iam_application::{
     workflows::issue_verification_code::IssueVerificationCodeWorkflow,
 };
 use iam_domain::model::account::{
-    account_status::AccountStatus, code_digest::CodeDigest, code_validation::CodeValidation,
+    account_id::AccountId, account_status::AccountStatus, code_digest::CodeDigest,
+    code_validation::CodeValidation,
 };
 use iam_infrastructure::{
     persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
@@ -76,6 +79,7 @@ struct Iam {
     code_hasher: Arc<HmacVerificationCodeHashingAdapter>,
     jwt: Arc<JwtAccessTokenAdapter>,
     register: RegisterAccountHandler,
+    resend: ResendVerificationCodeHandler,
     verify: VerifyAccountHandler,
     authenticate: AuthenticateAccountHandler,
     identify: IdentifyAccountHandler,
@@ -92,18 +96,24 @@ fn iam() -> Iam {
             .expect("a key of 32 bytes or more"),
     );
     let clock = Arc::new(FakeClockAdapter::at(SystemTime::now()));
+    let code_issuance = Arc::new(IssueVerificationCodeWorkflow::new(
+        Arc::new(RandVerificationCodeAdapter),
+        code_hasher.clone(),
+        clock.clone(),
+    ));
     Iam {
         register: RegisterAccountHandler::new(
             repository.clone(),
             hasher.clone(),
             Arc::new(FixedIdGeneratorAdapter),
-            Arc::new(IssueVerificationCodeWorkflow::new(
-                Arc::new(RandVerificationCodeAdapter),
-                code_hasher.clone(),
-                clock.clone(),
-            )),
+            code_issuance.clone(),
             delivery.clone(),
             Arc::new(SpyFaultReporterAdapter::new()),
+        ),
+        resend: ResendVerificationCodeHandler::new(
+            repository.clone(),
+            code_issuance,
+            delivery.clone(),
         ),
         verify: VerifyAccountHandler::new(repository.clone(), code_hasher.clone(), clock),
         authenticate: AuthenticateAccountHandler::new(
@@ -142,16 +152,22 @@ impl Iam {
             .expect("a code was delivered to the email")
     }
 
-    /// The digest the account keeps for its pending code.
-    fn stored_digest(&self, email: &str) -> CodeDigest {
-        match *on_tokio(self.repository.find_by_email(email))
+    /// The stored account's id and the digest it keeps.
+    fn stored_digest(&self, email: &str) -> (AccountId, CodeDigest) {
+        let account = on_tokio(self.repository.find_by_email(email))
             .expect("repository answers")
-            .expect("account was registered")
-            .status()
-        {
-            AccountStatus::Registered { pending } => *pending.digest(),
+            .expect("account was registered");
+        match *account.status() {
+            AccountStatus::Registered { pending } => (account.id().clone(), *pending.digest()),
             other => panic!("account is not pending verification: {other:?}"),
         }
+    }
+
+    fn resend_to_ana(&self) {
+        on_tokio(self.resend.execute(ResendVerificationCodeCommand {
+            email: "ana@example.com".into(),
+        }))
+        .expect("resend");
     }
 
     fn verify_with(&self, code: u32) -> Result<VerifyAccountResponse, Failure<VerifyAccountError>> {
@@ -185,13 +201,14 @@ fn the_account_keeps_the_hmac_of_the_delivered_code() {
     iam.register_ana();
     let code = iam.delivered_code("ana@example.com");
 
-    let expected = on_tokio(
-        iam.code_hasher
-            .hash(&CodeValidation::new(code).expect("a delivered code is in range")),
-    )
+    let (id, stored) = iam.stored_digest("ana@example.com");
+
+    let expected = on_tokio(iam.code_hasher.hash(
+        &id,
+        &CodeValidation::new(code).expect("a delivered code is in range"),
+    ))
     .expect("the HMAC adapter answers");
 
-    let stored = iam.stored_digest("ana@example.com");
     assert_eq!(stored, expected);
     let code_bytes = code.to_string();
     let stored_text = String::from_utf8_lossy(stored.as_bytes());
@@ -199,6 +216,20 @@ fn the_account_keeps_the_hmac_of_the_delivered_code() {
         !stored_text.contains(&code_bytes),
         "the code is not stored in clear"
     );
+}
+
+/// D24: the resent code is hashed for the same account the verification
+/// checks, with the real HMAC: it confirms.
+#[test]
+fn a_resent_code_verifies_the_account() {
+    let iam = iam();
+    iam.register_ana();
+    iam.resend_to_ana();
+    let resent = iam.delivered_code("ana@example.com");
+
+    iam.verify_with(resent).expect("the resent code confirms");
+
+    assert_eq!(iam.status_of("ana"), "active");
 }
 
 #[test]

@@ -19,8 +19,8 @@ use super::ports::outbound::{
     verification_code_service::VerificationCodeService,
 };
 use iam_domain::model::account::{
-    Account, code_digest::CodeDigest, code_validation::CodeValidation, email::Email,
-    hashed_password::HashedPassword, username::Username,
+    Account, account_id::AccountId, code_digest::CodeDigest, code_validation::CodeValidation,
+    email::Email, hashed_password::HashedPassword, username::Username,
 };
 use kernel::{BoxFuture, Clock, Fault, FaultReporter, IdGenerator};
 use std::{
@@ -616,27 +616,36 @@ impl VerificationCodeService for FakeVerificationCodeAdapter {
     }
 }
 
-/// Doble de `VerificationCodeHashingService`, determinista y coherente
-/// (TDD-2.4): el digest de un código son sus cuatro bytes en big-endian y
+/// Doble de `VerificationCodeHashingService` (TDD-2: `Spy`, registra las
+/// cuentas de cada llamada), determinista y coherente (TDD-2.4): el digest de un código son sus cuatro bytes en big-endian y
 /// ceros, el mismo que `AccountFactory::digest_of` de `iam_domain` (un test lo
 /// comprueba), así que una cuenta de prueba pendiente de un código se
 /// confirma con ese código. Una sola operación, así que no tiene
 /// `failing_on`.
 ///
+/// El digest no depende de la cuenta (las cuentas de prueba del dominio no
+/// saben su id cuando se arma su código): registra para qué cuenta se pidió
+/// cada uno (`hashed_for`), y los tests de los handlers comprueban que es la
+/// del caso. Que la cuenta cambie el digest lo prueba el adaptador HMAC.
+///
 /// No es criptográfico: el digest contiene el código. Solo para tests.
 #[derive(Default)]
-pub struct FixedVerificationCodeHashingAdapter {
+pub struct SpyVerificationCodeHashingAdapter {
     failing: bool,
+    hashed_for: Mutex<Vec<AccountId>>,
 }
 
-impl FixedVerificationCodeHashingAdapter {
+impl SpyVerificationCodeHashingAdapter {
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Simula una falla técnica no declarada (árbol B).
     pub fn failing() -> Self {
-        Self { failing: true }
+        Self {
+            failing: true,
+            ..Self::default()
+        }
     }
 
     /// El digest que responde para `code`, sin pasar por el puerto.
@@ -645,11 +654,27 @@ impl FixedVerificationCodeHashingAdapter {
         bytes[..4].copy_from_slice(&code.to_be_bytes());
         CodeDigest::new(bytes)
     }
+
+    /// Las cuentas de cada `hash`, en orden, también de los que fallaron.
+    pub fn hashed_for(&self) -> Vec<AccountId> {
+        self.hashed_for
+            .lock()
+            .expect("invariante: mutex sin envenenar")
+            .clone()
+    }
 }
 
-impl VerificationCodeHashingService for FixedVerificationCodeHashingAdapter {
-    fn hash<'a>(&'a self, code: &'a CodeValidation) -> BoxFuture<'a, Result<CodeDigest, Fault>> {
+impl VerificationCodeHashingService for SpyVerificationCodeHashingAdapter {
+    fn hash<'a>(
+        &'a self,
+        account: &'a AccountId,
+        code: &'a CodeValidation,
+    ) -> BoxFuture<'a, Result<CodeDigest, Fault>> {
         Box::pin(async move {
+            self.hashed_for
+                .lock()
+                .expect("invariante: mutex sin envenenar")
+                .push(account.clone());
             if self.failing {
                 return Err(Fault::new("fixed verification code hashing outage"));
             }
@@ -869,7 +894,7 @@ mod tests {
         use iam_domain::model::account::account_factory::AccountFactory;
 
         crate::verification_code_hashing_service_contract! {
-            new_service: FixedVerificationCodeHashingAdapter::new(),
+            new_service: SpyVerificationCodeHashingAdapter::new(),
             run: block_on,
         }
 
@@ -878,7 +903,8 @@ mod tests {
         #[test]
         fn answers_the_digest_of_the_domain_test_accounts() {
             for code in [100_000, 123_123, 999_999] {
-                let digest = block_on(FixedVerificationCodeHashingAdapter::new().hash(
+                let digest = block_on(SpyVerificationCodeHashingAdapter::new().hash(
+                    &AccountId::new("id-john_doe".to_string()),
                     &CodeValidation::new(code).expect("invariante: código de prueba válido"),
                 ))
                 .expect("el doble sano no falla");
@@ -891,7 +917,25 @@ mod tests {
         fn failing_answers_a_fault() {
             let code = CodeValidation::new(123_123).expect("invariante: código de prueba válido");
 
-            assert!(block_on(FixedVerificationCodeHashingAdapter::failing().hash(&code)).is_err());
+            let account = AccountId::new("id-john_doe".to_string());
+
+            assert!(
+                block_on(SpyVerificationCodeHashingAdapter::failing().hash(&account, &code))
+                    .is_err()
+            );
+        }
+
+        #[test]
+        fn records_the_account_of_each_hash() {
+            let hasher = SpyVerificationCodeHashingAdapter::new();
+            let code = CodeValidation::new(123_123).expect("invariante: código de prueba válido");
+            let ana = AccountId::new("id-ana".to_string());
+            let bob = AccountId::new("id-bob".to_string());
+
+            block_on(hasher.hash(&ana, &code)).expect("el doble sano no falla");
+            block_on(hasher.hash(&bob, &code)).expect("el doble sano no falla");
+
+            assert_eq!(hasher.hashed_for(), vec![ana, bob]);
         }
     }
 

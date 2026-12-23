@@ -3,11 +3,16 @@
 //! Lo pasan el doble y todos los adaptadores reales.
 //!
 //! El puerto no declara errores (ERR-3): cualquier falla es `Fault`, así que no
-//! hay casos por variante. Que otra clave dé otro digest es propio del
-//! adaptador con clave (HMAC), no del puerto: lo prueba ese adaptador.
+//! hay casos por variante. Que otra clave u otra cuenta den otro digest es
+//! propio del adaptador con clave (HMAC), no del doble: lo prueba ese
+//! adaptador.
 
 use super::super::super::ports::outbound::verification_code_hashing_service::VerificationCodeHashingService;
-use iam_domain::model::account::code_validation::CodeValidation;
+use iam_domain::model::account::{account_id::AccountId, code_validation::CodeValidation};
+
+fn account() -> AccountId {
+    AccountId::new("id-contrato".to_string())
+}
 
 fn code(value: u32) -> CodeValidation {
     CodeValidation::new(value).expect("invariante: código de prueba válido")
@@ -20,8 +25,8 @@ pub async fn the_same_code_gives_the_same_digest<S: VerificationCodeHashingServi
 ) {
     let service = new_service();
 
-    let first = service.hash(&code(123_456)).await;
-    let second = service.hash(&code(123_456)).await;
+    let first = service.hash(&account(), &code(123_456)).await;
+    let second = service.hash(&account(), &code(123_456)).await;
 
     assert_eq!(
         first.expect("contrato: hash no falla con el adaptador sano"),
@@ -37,9 +42,9 @@ pub async fn different_codes_give_different_digests<S: VerificationCodeHashingSe
     let service = new_service();
 
     let digests = [
-        service.hash(&code(100_000)).await,
-        service.hash(&code(100_001)).await,
-        service.hash(&code(999_999)).await,
+        service.hash(&account(), &code(100_000)).await,
+        service.hash(&account(), &code(100_001)).await,
+        service.hash(&account(), &code(999_999)).await,
     ]
     .map(|digest| digest.expect("contrato: hash no falla con el adaptador sano"));
 
