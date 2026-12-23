@@ -5,7 +5,7 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-22, con el trabajo 2b (reenvío del código y límites de frecuencia, #99) hecho.
+Última revisión: 2026-12-23, con el trabajo 3 (código con HMAC, vencimiento e intentos, #100) hecho.
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -33,6 +33,8 @@ después de la adopción van en «Decisiones cerradas», en este documento.
 | Entrega del código de verificación (D23, trabajo 2a; parte de «se hace» #13) | Puerto `VerificationCodeDeliveryGateway` en iam (`Gateway` porque `hex_5_outbound_ports_are_named_by_role` no admite `VerificationCodeDelivery` a secas), con `SpyVerificationCodeDeliveryAdapter` y su batería. Crate `iam-infrastructure-smtp` con `lettre` 0.11 (tokio y rustls): `SmtpVerificationCodeDeliveryAdapter`, y de un error de SMTP queda solo la clase y el código de respuesta, nunca el texto (ni el código de verificación ni la contraseña SMTP, fijado por `tests/fault_detail.rs`). `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` y `SMTP_TLS` (`none`, `starttls`, `tls`) son obligatorias; `SMTP_USERNAME` y `SMTP_PASSWORD`, juntas o ninguna. `register` entrega el código después de un `insert` `Inserted`; si la entrega falla, responde igual y el `Fault` se reporta con el `FaultReporter` (D32, desviación aceptada de ERR-4: ver «Aceptado» en `docs/harness-adoption.md`). Mailpit en compose (`axllent/mailpit:v1.35.1`, interfaz en `MAILPIT_UI_PORT`) y como servicio de `rust-containers`, que corre las pruebas del adaptador contra Mailpit real (`TEST_SMTP_URL`, `TEST_MAILPIT_API_URL`). `LOG_VERIFICATION_CODES` se retiró en 2b (#99). | #98 |
 | Reenvío del código (D23, trabajo 2b; cierra «se hace» #13) | `POST /auth/verification-code/resend` con `{ "email" }`. Caso de uso `ResendVerificationCode`: `Account::renew_code` reemplaza el código pendiente (el anterior deja de confirmar), se guarda con `save` y el mismo reintento ante `Stale` que `verify_account` (D26, 3 intentos) y, solo si se guardó, se entrega. 202 sin cuerpo. Cuenta inexistente o email malformado: 404 `IAM_ACCOUNT_NOT_FOUND` (D27, como verify). Cuenta ya verificada: 409 `IAM_ACCOUNT_ALREADY_VERIFIED`. Una entrega que falla es un `Fault` devuelto, el 500 de `unexpected`: a diferencia del alta (D32), aquí la entrega es el propósito y el cliente reintenta. Doble nuevo `FakeVerificationCodeAdapter` (una secuencia de códigos) para el flujo HTTP. | #99 |
 | Límites de frecuencia (D31), reutilizables en el trabajo 4 | En `edge-http`: el trait `RateLimiter` (`attempt(key, limit)` consulta y registra en un paso; asíncrono y con `Fault`, para que quepa un almacén compartido), `RateLimit` (máximo por ventana), `RateDecision::{Allowed, Limited { retry_after }}` e `InMemoryRateLimiterAdapter`: ventana fija que empieza con el primer intento de la clave, sobre `kernel::Clock`. Un intento limitado no se registra. Un barrido periódico (como mucho uno por segundo del reloj) descarta las ventanas vencidas, y el mapa tiene un tope de claves, `RATE_LIMIT_MAX_ENTRIES` (100000 por defecto). Al llegar al tope, una clave nueva falla cerrado: un `Fault`, el mismo 500 de `unexpected` que si el limitador falla; las claves que ya están siguen respondiendo. La batería `rate_limiter_contract!` (feature `testing` de `edge-http`) la pasan el adaptador y `FakeRateLimiterAdapter`, con `failing()`; si el limitador falla, el endpoint responde el 500 de `unexpected` y no atiende sin límite. Vivir en `edge-http` es una desviación de RS-1 que aceptó el usuario (`docs/harness-adoption.md`, «Aceptado»). `kernel::Clock` e `infrastructure/system` (`SystemClockAdapter`) son copias de la plantilla. `Problem::too_many_requests` lleva `Retry-After` en segundos redondeados hacia arriba (mínimo 1). La IP sale de `ConnectInfo`: `app::serve`, que usa `main`, sirve con `into_make_service_with_connect_info`, y lo fija `apps/server/tests/serve_api.rs` sobre un socket real por el extractor `ConnectionAddress`, en `Option`: sin ella, `unexpected`. `ClientIpSource` lee `X-Forwarded-For` solo con `RATE_LIMIT_TRUSTED_PROXY_HOPS` > 0 (0 por defecto): toma la entrada a esa distancia desde la derecha y, si no está, usa la de la conexión. `ip_key` agrupa una IPv6 por su /64. En el reenvío se aplican en `iam-api`, antes del caso de uso: por IP, después por cuenta por minuto y por hora. Un intento que pasa un límite y choca con el siguiente cuenta en el primero. Por cuenta, la clave es el email en minúsculas y sin espacios, como lo guarda el alta. 429 Problem con `code` `IAM_RATE_LIMITED`. Umbrales por variable de entorno, opcionales, con los valores de D31: `RATE_LIMIT_RESEND_PER_IP_PER_HOUR` (10), `RATE_LIMIT_RESEND_PER_ACCOUNT_PER_MINUTE` (1) y `RATE_LIMIT_RESEND_PER_ACCOUNT_PER_HOUR` (5). Un 0, o algo que no es un número, detiene el arranque. | #99 |
+
+| Código con HMAC, vencimiento e intentos (D24, D25, D29, trabajo 3; cierra «se hace» #12) | El código ya no se guarda: `Account` guarda un `PendingCode` con el digest (`CodeDigest`, 32 bytes opacos, `PartialEq` en tiempo constante escrito con std, `Debug` oculto), el momento de emisión y los intentos fallidos. `Account::confirm(digest, now)` decide: vencido (más de 30 minutos, `CODE_LIFETIME`) o agotado, `CodeExpired` aunque sea el código correcto; incorrecto, suma un intento y responde `Confirmation::WrongCode`, o `Exhausted` si llegó a 5 (`MAX_FAILED_ATTEMPTS`); correcto y vigente, `Confirmed`. `create` y `renew_code` reciben el digest y `now`, con los intentos en 0 (el reenvío trae 5 intentos y 30 minutos nuevos). Puerto `VerificationCodeHashingService`, con su batería, el doble `FixedVerificationCodeHashingAdapter` y `HmacVerificationCodeHashingAdapter` (`hmac` y `sha2`, HMAC-SHA256 de un prefijo de dominio y el código, fijado con un vector calculado con `openssl`). `IssueVerificationCodeWorkflow` (genera, hashea y sella con el `Clock` del kernel) lo comparten el alta y el reenvío. `VerifyAccountHandler` guarda también el intento fallido antes de responder, con el reintento ante `Stale` de D26: un intento no se pierde ni se cuenta dos veces. `VERIFICATION_CODE_KEY` es obligatoria, de 32 bytes o más y distinta de `JWT_SECRET`; sin ella, el servidor no arranca. `IamAdapters` suma `code_hasher` y `clock`, y el limitador de frecuencia usa ese mismo reloj. Migración `hash_verification_code`: `verification_code` pasa a `code_digest` (`BYTEA`, 32 bytes), `code_issued_at` (`TIMESTAMPTZ`) y `code_failed_attempts` (`SMALLINT`, 0 a 5). Los códigos que ya estaban guardados en claro quedan vencidos y agotados, y hace falta pedir un reenvío. Sin usuarios reales, vaciar las bases de desarrollo también sirve. **Contrato HTTP de `/auth/verify` (D29, deliberado):** el quinto intento fallido, y un código vencido o agotado aunque sea el correcto, responden 400 `IAM_VERIFICATION_CODE_EXPIRED`. Los intentos 1 a 4 siguen respondiendo 400 `IAM_ACCOUNT_INVALID_VERIFICATION`, y la cuenta ya verificada, 409. | #100 |
 
 CI hoy: los jobs `rust` (fmt, clippy y tests), `rust-containers` (baterías
 contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
@@ -76,9 +78,9 @@ contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
 
 ### 3. Antes del primer despliegue con usuarios (D20)
 
-Seis trabajos. El 1 (#97) y el 2 (2a en #98, 2b en #99) ya están hechos, en
-«Hecho». Del 3 al 5, en este orden; el 6 no depende de los otros y va en
-cualquier momento antes del despliegue. Cada uno va en su propio PR (o en
+Seis trabajos. El 1 (#97), el 2 (2a en #98, 2b en #99) y el 3 (#100) ya están
+hechos, en «Hecho». El 4 y el 5, en este orden; el 6 no depende de los otros y
+va en cualquier momento antes del despliegue. Cada uno va en su propio PR (o en
 varios, si pasa de M). Tamaños como en la adopción: XS (<50 líneas), S (<200), M (<500)
 y L (>500).
 
@@ -86,7 +88,7 @@ y L (>500).
 |---|---|---|---|---|---|
 | 1 | ~~Concurrencia optimista en `save`~~ **Hecho (#97)** | D26 | parte de #12 | M | No cambia |
 | 2 | ~~Entrega del código y reenvío~~ **Hecho (2a #98, 2b #99)** | D23, D31 | #13 | L (dos PRs de M) | **Agregó** el endpoint de reenvío (2b) |
-| 3 | Código con HMAC, vencimiento e intentos | D24, D25, D29 | #12 | M | **Modifica** `/auth/verify` (D29, deliberado) |
+| 3 | ~~Código con HMAC, vencimiento e intentos~~ **Hecho (#100)** | D24, D25, D29 | #12 | M | **Modificó** `/auth/verify` (D29, deliberado) |
 | 4 | Límite de frecuencia | D27, D30, D31 | #11 | M | **Agrega** el 429 a cuatro endpoints existentes |
 | 5 | Publicación de la imagen en GHCR | D28 | — | S | No cambia |
 | 6 | Usernames con caracteres latinos explícitos y clave plegada solo con std | D33 | — | S | **Modifica** `register`, `identify` y `authenticate` (D33, deliberado; ver abajo) |
@@ -104,38 +106,30 @@ Lo que quedó está en «Hecho»: 2a (puerto, adaptador SMTP y Mailpit, #98) y
 2b (reenvío con sus límites, y retiro de `LOG_VERIFICATION_CODES`, #99).
 Para los trabajos siguientes:
 
-- **El trabajo 3** cambia qué guarda `renew_code`: el reenvío también tiene
-  que guardar el HMAC, el vencimiento y poner en 0 el contador de intentos
-  (D25: el código nuevo trae sus 5 intentos). Lo fija un test rojo del
-  dominio («renovar reinicia los intentos»).
+- **El trabajo 3** (#100) cambió qué guarda `renew_code`: el digest nuevo,
+  emitido ahora y con los intentos en 0. Lo fijan
+  `renewing_resets_the_failed_attempts` y `renewing_restarts_the_expiry` en
+  el dominio, y `resets_the_failed_attempts_and_the_expiry` en el handler.
 - **El trabajo 4** reutiliza los límites de 2b (ver abajo).
 
-#### 3. Código con HMAC, vencimiento e intentos (D24, D25, «se hace» #12). Tamaño M
+#### 3. Código con HMAC, vencimiento e intentos (D24, D25, D29, «se hace» #12). Hecho en #100
 
-- El código se guarda como HMAC-SHA256 con una clave propia en una variable
-  de entorno, distinta de `JWT_SECRET` y obligatoria. Vence a los 30 minutos
-  (pide un reloj inyectado para probarlo).
-- Un contador de intentos fallidos en `Account`. El quinto intento fallido
-  agota el código, y hay que pedir otro (trabajo 2). Guardar el contador
-  es lo que pide la concurrencia optimista del trabajo 1.
-- Migración: las columnas del código pasan a guardar el HMAC, el vencimiento
-  y el contador. Los códigos pendientes que ya estén guardados en claro se
-  invalidan (sin usuarios reales, alcanza con eso).
-- **Contrato HTTP: modifica `/auth/verify`, a propósito (D29).** Un código
-  vencido o agotado responde 400 `IAM_VERIFICATION_CODE_EXPIRED`, el mismo
-  `code` para los dos casos. El código incorrecto sigue respondiendo 400
-  `IAM_ACCOUNT_INVALID_VERIFICATION`, y la cuenta ya verificada, 409
-  `IAM_ACCOUNT_ALREADY_VERIFIED` (D21), con cualquier código.
-- **Tests rojos que lo fijan** (en el handler de `verify_account` y en
-  `apps/server/tests/auth_api.rs`):
-  - Los intentos fallidos 1 a 4 responden 400
-    `IAM_ACCOUNT_INVALID_VERIFICATION`.
-  - **El quinto intento fallido, el que agota el código, responde
-    directamente 400 `IAM_VERIFICATION_CODE_EXPIRED`** (D29), no
-    `IAM_ACCOUNT_INVALID_VERIFICATION`.
-  - Después del quinto, incluso el código correcto responde
-    `IAM_VERIFICATION_CODE_EXPIRED`.
-  - Un código correcto pero vencido responde `IAM_VERIFICATION_CODE_EXPIRED`.
+Lo que quedó está en «Hecho». Para los trabajos siguientes:
+
+- **El trabajo 4** suma el límite por IP a `verify` (D30). Por cuenta ya
+  rigen los 5 intentos por código (D25).
+- **`VERIFICATION_CODE_KEY` en el despliegue.** Es obligatoria, como
+  `JWT_SECRET`. Cambiarla invalida los códigos pendientes: hay que pedir un
+  reenvío.
+- **La migración de los códigos en claro se probó a mano, no con un test.**
+  Contra Postgres 16: una cuenta `registered` con `verification_code` quedó
+  con 32 bytes en ceros, emitida en 1970 y con 5 intentos, y una activa quedó
+  sin columnas de código. No hay usuarios reales, así que no se agregó un
+  test que aplique las migraciones por partes.
+- **El digest es solo del código.** Dos cuentas con el mismo código de 6
+  dígitos guardan el mismo digest. Sin la clave no se puede saber cuál es el
+  código, así que se acepta. Si molesta, se puede meter el id de la cuenta en
+  el mensaje del HMAC, y eso invalida los códigos pendientes.
 
 #### 4. Límite de frecuencia (D27). Tamaño M
 
@@ -353,9 +347,19 @@ D22.
 - **D24. El código se guarda con HMAC-SHA256.** Con una clave propia en una
   variable de entorno, distinta de `JWT_SECRET`. Vence a los 30 minutos.
   Cierra la decisión de ADR 0001 sobre si el código se guarda con hash.
-  Trabajo 3.
+  Trabajo 3, hecho en #100 (`VERIFICATION_CODE_KEY`).
 - **D25. 5 intentos fallidos por código.** Al llegar al límite, el código se
-  invalida y hay que pedir otro. Trabajo 3.
+  invalida y hay que pedir otro. Trabajo 3, hecho en #100.
+
+  **Desviación de ERR-2 (pendiente de que la acepte el usuario).** El intento
+  fallido se guarda y después `verify` responde una hoja
+  (`InvalidVerification` o `CodeExpired`). ERR-2 reserva las hojas para un
+  caso que aborta sin dejar estado. El contador es una protección contra la
+  fuerza bruta, no el resultado del caso de uso, y D21 y D29 fijan el 400.
+  Pasarlo al `Response` obligaría a `api` a traducir un éxito a un 400. Lo
+  señaló el revisor de arquitectura de #100. Si se acepta, va a «Aceptado» de
+  `docs/harness-adoption.md` y como propuesta a ai-harness, para que el corte
+  de ERR-2 contemple los contadores de protección.
 - **D26. Concurrencia optimista en `save`.** `save` usa la versión del
   agregado y devuelve un resultado esperado, `Saved` o `Stale`. Ante `Stale`,
   el handler recarga y reaplica el caso de uso hasta 3 veces. Si sigue
@@ -379,6 +383,7 @@ D22.
   intento fallido, el que agota el código, responde directamente
   `IAM_VERIFICATION_CODE_EXPIRED`, y lo fija el test rojo del trabajo 3. Es
   un cambio de contrato deliberado en `/auth/verify`, dentro del trabajo 3.
+  Hecho en #100.
 - **D30. `verify` también lleva límite por IP.** Se suma al trabajo 4.
 - **D31. Contadores de los límites en memoria por instancia.** Detrás de una
   interfaz que permite moverlos a un almacén compartido. **Disparador:** más
