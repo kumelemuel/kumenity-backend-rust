@@ -275,9 +275,11 @@ pub async fn finds_by_the_username_key_and_keeps_the_written_form<
     }
 }
 
-/// La clave es la de `Username::key()`, calculada con las minúsculas de
-/// Unicode, no las del motor: un username no ASCII se encuentra en otras
-/// mayúsculas, y un `_` es un carácter, no un comodín. Un adaptador que
+/// La clave es la de `Username::key()`, calculada en el dominio (D33: compone
+/// los acentos descompuestos, pasa a las minúsculas de Unicode y pliega «ß»
+/// en «ss»), no con las funciones del motor: un username no ASCII se
+/// encuentra en otras mayúsculas, y un `_` es un carácter, no un comodín. Un
+/// adaptador que
 /// delegue la comparación en `lower()` con una collation sin Unicode, o en
 /// `ILIKE`, no pasa este caso.
 pub async fn compares_the_username_key_by_unicode_lowercase_and_literally<

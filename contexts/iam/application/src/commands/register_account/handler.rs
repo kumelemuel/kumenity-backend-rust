@@ -583,6 +583,53 @@ mod tests {
         );
     }
 
+    /// The username is unique by its key, which composes the decomposed
+    /// accents (D33).
+    #[test]
+    fn fails_with_conflict_when_username_differs_only_in_normalization() {
+        let repo = Arc::new(FakeAccountAdapter::containing([registered(
+            "Jos\u{e9}",
+            "other@example.com",
+        )]));
+
+        let result = register_with(
+            repo,
+            with("Jose\u{301}", "jose@example.com", "password123456789"),
+        );
+
+        assert_username_conflict(&result);
+    }
+
+    /// The key folds «ß» into «ss» (D33).
+    #[test]
+    fn fails_with_conflict_when_username_differs_only_in_case_folding() {
+        let repo = Arc::new(FakeAccountAdapter::containing([registered(
+            "Straße",
+            "other@example.com",
+        )]));
+
+        let result = register_with(
+            repo,
+            with("Strasse", "strasse@example.com", "password123456789"),
+        );
+
+        assert_username_conflict(&result);
+    }
+
+    fn assert_username_conflict(result: &Outcome) {
+        assert!(
+            matches!(
+                result,
+                Err(Failure::Expected(RegisterAccountError::Conflict(
+                    Conflict {
+                        resource: RegisterAccountResource::Username
+                    }
+                )))
+            ),
+            "{result:?}"
+        );
+    }
+
     /// Format before conflict: `register_rejects_invalid_username_before_checking_taken_email`.
     #[test]
     fn fails_with_validation_on_invalid_username_before_checking_taken_email() {

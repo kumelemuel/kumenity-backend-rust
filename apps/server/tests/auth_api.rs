@@ -227,7 +227,16 @@ async fn register_validates_password_before_username_and_email() {
 async fn register_rejects_invalid_usernames() {
     let app = app().await;
 
-    for username in ["", "   ", "ab", "a b c", &"a".repeat(33)] {
+    for username in [
+        "",
+        "   ",
+        "ab",
+        "a b c",
+        &"a".repeat(33),
+        "Анна",
+        "Ａｎａ",
+        "ana!",
+    ] {
         let response = register(&app, username, "ana@example.com", PASSWORD).await;
 
         assert_error(
@@ -235,6 +244,67 @@ async fn register_rejects_invalid_usernames() {
             StatusCode::BAD_REQUEST,
             "IAM_INVALID_USERNAME",
             "Please enter a valid username.",
+        );
+    }
+}
+
+/// D33: only Latin letters (basic and Latin-1), digits, `.`, `_` and `-`.
+/// Before D33 each of these was a 201.
+#[tokio::test]
+async fn register_rejects_username_outside_the_allowed_characters_with_400() {
+    let app = app().await;
+
+    // Another script, Cyrillic «А» mixed with Latin, fullwidth, a symbol.
+    for username in ["Анна", "\u{410}na", "Ａｎａ", "ana+b"] {
+        let response = register(&app, username, "ana@example.com", PASSWORD).await;
+
+        assert_error(
+            &response,
+            StatusCode::BAD_REQUEST,
+            "IAM_INVALID_USERNAME",
+            "Please enter a valid username.",
+        );
+    }
+}
+
+/// D33: the composed «é» (U+00E9) and «e» plus U+0301 are the same
+/// username, both ways. Before D33 the second registration was a 201.
+#[tokio::test]
+async fn register_rejects_the_decomposed_form_of_a_taken_username_with_409() {
+    for (taken, attempt) in [("Jos\u{e9}", "Jose\u{301}"), ("Jose\u{301}", "Jos\u{e9}")] {
+        let app = app().await;
+        register(&app, taken, "jose@example.com", PASSWORD).await;
+
+        let response = register(&app, attempt, "other@example.com", PASSWORD).await;
+
+        assert_error(
+            &response,
+            StatusCode::CONFLICT,
+            "IAM_ACCOUNT_USERNAME_ALREADY_EXISTS",
+            "This username is already in use.",
+        );
+    }
+}
+
+/// D33: the key folds «ß» into «ss», both ways. Before D33 the second
+/// registration was a 201.
+#[tokio::test]
+async fn register_rejects_strasse_when_the_eszett_form_is_taken_with_409() {
+    for (taken, attempt) in [
+        ("Straße", "STRASSE"),
+        ("Straße", "Strasse"),
+        ("Strasse", "Straße"),
+    ] {
+        let app = app().await;
+        register(&app, taken, "strasse@example.com", PASSWORD).await;
+
+        let response = register(&app, attempt, "other@example.com", PASSWORD).await;
+
+        assert_error(
+            &response,
+            StatusCode::CONFLICT,
+            "IAM_ACCOUNT_USERNAME_ALREADY_EXISTS",
+            "This username is already in use.",
         );
     }
 }
@@ -443,6 +513,47 @@ async fn authenticate_finds_the_account_with_a_username_in_another_casing() {
     );
     let token = authenticated.body["token"].as_str().expect("token");
     assert_eq!(subject_of(token), registered.body["uuid"]);
+}
+
+/// D33, with the whole flow: "José" registers composed, verifies, and signs
+/// in with the decomposed form, with a token for that account; a wrong
+/// password is a 401. Before D33 both were a 401 against the decoy (D6).
+#[tokio::test]
+async fn authenticate_finds_the_account_with_the_decomposed_form() {
+    let app = app().await;
+    let registered = register(&app, "Jos\u{e9}", "jose@example.com", PASSWORD).await;
+    verify(&app, "jose@example.com", VERIFICATION_CODE).await;
+
+    let authenticated = authenticate(&app, "Jose\u{301}", PASSWORD).await;
+    let wrong = authenticate(&app, "Jose\u{301}", "wrong-password").await;
+
+    assert_eq!(
+        authenticated.status,
+        StatusCode::OK,
+        "{}",
+        authenticated.raw_body
+    );
+    let token = authenticated.body["token"].as_str().expect("token");
+    assert_eq!(subject_of(token), registered.body["uuid"]);
+    assert_eq!(wrong.status, StatusCode::UNAUTHORIZED, "{}", wrong.raw_body);
+}
+
+/// D33: "STRASSE" finds "Straße". The account is unverified, so the right
+/// password answers CANNOT_AUTHENTICATE instead of LOGIN_FAILED. Before D33
+/// this was a LOGIN_FAILED against the decoy (D6).
+#[tokio::test]
+async fn authenticate_finds_the_account_with_double_s() {
+    let app = app().await;
+    register(&app, "Straße", "strasse@example.com", PASSWORD).await;
+
+    let response = authenticate(&app, "STRASSE", PASSWORD).await;
+
+    assert_error(
+        &response,
+        StatusCode::UNAUTHORIZED,
+        "IAM_CANNOT_AUTHENTICATE",
+        "This account is not allowed to sign in at the moment.",
+    );
 }
 
 /// Not a valid username (inner space): answered like an unknown username.
@@ -908,6 +1019,38 @@ async fn identify_with_a_username_in_another_casing_returns_the_registered_usern
     );
 }
 
+/// D33: found with the decomposed form, and answered with the username as
+/// it was registered. Before D33 this was a 404.
+#[tokio::test]
+async fn identify_with_the_decomposed_form_returns_the_registered_username() {
+    let app = app().await;
+    register(&app, "Jos\u{e9}", "jose@example.com", PASSWORD).await;
+
+    let response = identify(&app, "Jose\u{301}").await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw_body);
+    assert_eq!(
+        response.body,
+        json!({ "username": "Jos\u{e9}", "status": "registered" })
+    );
+}
+
+/// D33: "STRASSE" finds "Straße", answered as it was registered. Before D33
+/// this was a 404.
+#[tokio::test]
+async fn identify_with_double_s_returns_the_eszett_username() {
+    let app = app().await;
+    register(&app, "Straße", "strasse@example.com", PASSWORD).await;
+
+    let response = identify(&app, "STRASSE").await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw_body);
+    assert_eq!(
+        response.body,
+        json!({ "username": "Straße", "status": "registered" })
+    );
+}
+
 #[tokio::test]
 async fn auth_routes_do_not_require_a_token() {
     let app = app().await;
@@ -1220,6 +1363,40 @@ async fn the_sixth_authenticate_for_a_username_in_any_casing_from_an_ip_returns_
 
     assert_rate_limited(&sixth, "60");
     assert_eq!(another_username.status, StatusCode::UNAUTHORIZED);
+}
+
+/// D33 (noted in #101): the composed and decomposed forms of "Ána" are the
+/// same username, so they share its limit from an IP.
+#[tokio::test]
+async fn the_sixth_authenticate_for_the_composed_and_decomposed_forms_of_a_username_returns_429() {
+    let app = app_with_d31_limits().await;
+    register(&app, "\u{c1}na", "ana@example.com", PASSWORD).await;
+    let attempt = |username: &str| json!({ "username": username, "password": "wrong-password" });
+    for username in [
+        "\u{c1}na",
+        "A\u{301}na",
+        "\u{e1}na",
+        "a\u{301}na",
+        "\u{c1}NA",
+    ] {
+        let response = post_from(&app, "/auth/authenticate", attempt(username), "192.0.2.7").await;
+        assert_eq!(
+            response.status,
+            StatusCode::UNAUTHORIZED,
+            "{username:?}: {}",
+            response.raw_body
+        );
+    }
+
+    let sixth = post_from(
+        &app,
+        "/auth/authenticate",
+        attempt("A\u{301}NA"),
+        "192.0.2.7",
+    )
+    .await;
+
+    assert_rate_limited(&sixth, "60");
 }
 
 /// The same username from two IPs has two counters (#101): spending the 5
