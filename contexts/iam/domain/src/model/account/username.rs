@@ -36,8 +36,8 @@ impl Username {
     }
 
     /// Canonical key for uniqueness and lookup (D13 b, D33): the written
-    /// value composed, in lowercase, and with «ß» folded into «ss». Within
-    /// the allowed characters it equals NFKC_Casefold, with std only.
+    /// value composed, in lowercase, and with «ß» folded into «ss». For the
+    /// usernames `new` accepts it equals NFKC_Casefold, with std only.
     /// `value` keeps the username as it was written.
     pub fn key(&self) -> String {
         compose(&self.0).to_lowercase().replace('ß', "ss")
@@ -156,6 +156,14 @@ mod tests {
         assert_eq!(
             Username::lookup_key("ANA_DOE"),
             Username::lookup_key("ana_doe")
+        );
+        assert_eq!(
+            Username::lookup_key("A\u{301}na"),
+            Username::lookup_key("\u{c1}na")
+        );
+        assert_eq!(
+            Username::lookup_key("STRASSE"),
+            Username::lookup_key("Straße")
         );
     }
 
@@ -432,6 +440,23 @@ mod tests {
             .flat_map(|form| form.chars())
             .collect();
         assert_eq!(composed.len(), 127);
+        let decomposed: Vec<&str> = allowed
+            .iter()
+            .flat_map(|(forms, _)| forms.iter().copied())
+            .filter(|form| form.chars().count() == 2)
+            .collect();
+        let bases = ('A'..='Z').chain('a'..='z');
+        for (base, accent) in bases.flat_map(|b| ('\u{300}'..='\u{36F}').map(move |a| (b, a))) {
+            let pair = format!("{base}{accent}");
+            let username = Username::new(format!("{pair}xy"));
+            assert_eq!(
+                username.is_ok(),
+                decomposed.contains(&pair.as_str()),
+                "{base} + U+{:04X}",
+                accent as u32
+            );
+        }
+
         for c in (char::MIN..=char::MAX).filter(|c| !composed.contains(c)) {
             assert_eq!(
                 Username::new(format!("ab{c}cd")),
