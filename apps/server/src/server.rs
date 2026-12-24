@@ -181,12 +181,19 @@ mod tests {
             .expect("invariante: los dobles sanos arrancan");
         container.iam.register_account = Arc::new(StubRegisterAccountUseCase);
         let app = Server::build(container);
-        let request = Request::post("/auth/register")
+        let mut request = Request::post("/auth/register")
             .header(CONTENT_TYPE, "application/json")
             .body(Body::from(
                 r#"{"username":"ana","email":"ana@example.com","password":"s3cret-password"}"#,
             ))
             .expect("request");
+        // The limit by IP of register needs the connection address (D31).
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                [192, 0, 2, 1],
+                40_000,
+            ))));
 
         let response = app.oneshot(request).await.expect("response");
 

@@ -1,9 +1,13 @@
 use crate::config::error::ConfigError;
 use edge_http::{ClientIpSource, RateLimit};
-use iam_api::resend_verification_code::ResendVerificationCodeLimits;
+use iam_api::{
+    authenticate_account::AuthenticateAccountLimits, identify_account::IdentifyAccountLimits,
+    rate_limits::IamRateLimits, register_account::RegisterAccountLimits,
+    resend_verification_code::ResendVerificationCodeLimits, verify_account::VerifyAccountLimits,
+};
 use std::num::{NonZeroU32, NonZeroUsize};
 
-/// Los límites de frecuencia (D31) y de dónde sale la IP del cliente.
+/// Los límites de frecuencia (D30, D31) y de dónde sale la IP del cliente.
 ///
 /// Cada umbral es opcional y vale lo de D31 si falta o está vacío. Las
 /// ventanas son fijas (por minuto, por hora): se configura cuántos intentos
@@ -11,6 +15,11 @@ use std::num::{NonZeroU32, NonZeroUsize};
 ///
 /// | Variable | D31 |
 /// |---|---|
+/// | `RATE_LIMIT_IDENTIFY_PER_IP_PER_MINUTE` | 20 |
+/// | `RATE_LIMIT_REGISTER_PER_IP_PER_HOUR` | 5 |
+/// | `RATE_LIMIT_AUTHENTICATE_PER_IP_PER_MINUTE` | 10 |
+/// | `RATE_LIMIT_AUTHENTICATE_PER_IDENTIFIER_PER_MINUTE` | 5 |
+/// | `RATE_LIMIT_VERIFY_PER_IP_PER_MINUTE` | 20 |
 /// | `RATE_LIMIT_RESEND_PER_IP_PER_HOUR` | 10 |
 /// | `RATE_LIMIT_RESEND_PER_ACCOUNT_PER_MINUTE` | 1 |
 /// | `RATE_LIMIT_RESEND_PER_ACCOUNT_PER_HOUR` | 5 |
@@ -25,15 +34,24 @@ use std::num::{NonZeroU32, NonZeroUsize};
 /// 500 de `unexpected`, como un limitador que no responde. 0 es inválido.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RateLimitConfig {
-    pub resend: ResendVerificationCodeLimits,
+    pub iam: IamRateLimits,
     pub client_ip: ClientIpSource,
     pub max_entries: NonZeroUsize,
 }
 
+const fn n(value: u32) -> NonZeroU32 {
+    NonZeroU32::new(value).expect("invariante: los umbrales de D31 son > 0")
+}
+
 /// The values of D31.
-const RESEND_PER_IP_PER_HOUR: NonZeroU32 = NonZeroU32::new(10).expect("invariante: 10 > 0");
-const RESEND_PER_ACCOUNT_PER_MINUTE: NonZeroU32 = NonZeroU32::MIN;
-const RESEND_PER_ACCOUNT_PER_HOUR: NonZeroU32 = NonZeroU32::new(5).expect("invariante: 5 > 0");
+const IDENTIFY_PER_IP_PER_MINUTE: NonZeroU32 = n(20);
+const REGISTER_PER_IP_PER_HOUR: NonZeroU32 = n(5);
+const AUTHENTICATE_PER_IP_PER_MINUTE: NonZeroU32 = n(10);
+const AUTHENTICATE_PER_IDENTIFIER_PER_MINUTE: NonZeroU32 = n(5);
+const VERIFY_PER_IP_PER_MINUTE: NonZeroU32 = n(20);
+const RESEND_PER_IP_PER_HOUR: NonZeroU32 = n(10);
+const RESEND_PER_ACCOUNT_PER_MINUTE: NonZeroU32 = n(1);
+const RESEND_PER_ACCOUNT_PER_HOUR: NonZeroU32 = n(5);
 
 /// Keys of the in-memory limiter: at about 100 bytes each, some 10 MB.
 const MAX_ENTRIES: NonZeroUsize = NonZeroUsize::new(100_000).expect("invariante: 100000 > 0");
@@ -41,15 +59,7 @@ const MAX_ENTRIES: NonZeroUsize = NonZeroUsize::new(100_000).expect("invariante:
 impl Default for RateLimitConfig {
     /// Los valores de D31, con la IP de la conexión.
     fn default() -> Self {
-        Self {
-            resend: ResendVerificationCodeLimits {
-                per_ip: RateLimit::per_hour(RESEND_PER_IP_PER_HOUR),
-                per_account_per_minute: RateLimit::per_minute(RESEND_PER_ACCOUNT_PER_MINUTE),
-                per_account_per_hour: RateLimit::per_hour(RESEND_PER_ACCOUNT_PER_HOUR),
-            },
-            client_ip: ClientIpSource::connection(),
-            max_entries: MAX_ENTRIES,
-        }
+        Self::from_vars(|_| None).expect("invariante: los valores por defecto son válidos")
     }
 }
 
@@ -64,6 +74,8 @@ impl RateLimitConfig {
                 .parse::<NonZeroU32>()
                 .map_err(|_| ConfigError::Invalid(name)),
         };
+        let per_minute = |name, default| threshold(name, default).map(RateLimit::per_minute);
+        let per_hour = |name, default| threshold(name, default).map(RateLimit::per_hour);
         let hops = match present("RATE_LIMIT_TRUSTED_PROXY_HOPS") {
             None => 0,
             Some(value) => value
@@ -72,19 +84,46 @@ impl RateLimitConfig {
                 .map_err(|_| ConfigError::Invalid("RATE_LIMIT_TRUSTED_PROXY_HOPS"))?,
         };
         Ok(Self {
-            resend: ResendVerificationCodeLimits {
-                per_ip: RateLimit::per_hour(threshold(
-                    "RATE_LIMIT_RESEND_PER_IP_PER_HOUR",
-                    RESEND_PER_IP_PER_HOUR,
-                )?),
-                per_account_per_minute: RateLimit::per_minute(threshold(
-                    "RATE_LIMIT_RESEND_PER_ACCOUNT_PER_MINUTE",
-                    RESEND_PER_ACCOUNT_PER_MINUTE,
-                )?),
-                per_account_per_hour: RateLimit::per_hour(threshold(
-                    "RATE_LIMIT_RESEND_PER_ACCOUNT_PER_HOUR",
-                    RESEND_PER_ACCOUNT_PER_HOUR,
-                )?),
+            iam: IamRateLimits {
+                identify: IdentifyAccountLimits {
+                    per_ip: per_minute(
+                        "RATE_LIMIT_IDENTIFY_PER_IP_PER_MINUTE",
+                        IDENTIFY_PER_IP_PER_MINUTE,
+                    )?,
+                },
+                register: RegisterAccountLimits {
+                    per_ip: per_hour(
+                        "RATE_LIMIT_REGISTER_PER_IP_PER_HOUR",
+                        REGISTER_PER_IP_PER_HOUR,
+                    )?,
+                },
+                authenticate: AuthenticateAccountLimits {
+                    per_ip: per_minute(
+                        "RATE_LIMIT_AUTHENTICATE_PER_IP_PER_MINUTE",
+                        AUTHENTICATE_PER_IP_PER_MINUTE,
+                    )?,
+                    per_identifier: per_minute(
+                        "RATE_LIMIT_AUTHENTICATE_PER_IDENTIFIER_PER_MINUTE",
+                        AUTHENTICATE_PER_IDENTIFIER_PER_MINUTE,
+                    )?,
+                },
+                verify: VerifyAccountLimits {
+                    per_ip: per_minute(
+                        "RATE_LIMIT_VERIFY_PER_IP_PER_MINUTE",
+                        VERIFY_PER_IP_PER_MINUTE,
+                    )?,
+                },
+                resend: ResendVerificationCodeLimits {
+                    per_ip: per_hour("RATE_LIMIT_RESEND_PER_IP_PER_HOUR", RESEND_PER_IP_PER_HOUR)?,
+                    per_account_per_minute: per_minute(
+                        "RATE_LIMIT_RESEND_PER_ACCOUNT_PER_MINUTE",
+                        RESEND_PER_ACCOUNT_PER_MINUTE,
+                    )?,
+                    per_account_per_hour: per_hour(
+                        "RATE_LIMIT_RESEND_PER_ACCOUNT_PER_HOUR",
+                        RESEND_PER_ACCOUNT_PER_HOUR,
+                    )?,
+                },
             },
             client_ip: ClientIpSource::forwarded_for(hops),
             max_entries: match present("RATE_LIMIT_MAX_ENTRIES") {
@@ -119,13 +158,24 @@ mod tests {
     fn the_defaults_are_the_values_of_d31_and_the_connection_ip() {
         let config = RateLimitConfig::default();
 
-        assert_eq!(config.resend.per_ip, RateLimit::per_hour(max(10)));
+        assert_eq!(config.iam.identify.per_ip, RateLimit::per_minute(max(20)));
+        assert_eq!(config.iam.register.per_ip, RateLimit::per_hour(max(5)));
         assert_eq!(
-            config.resend.per_account_per_minute,
+            config.iam.authenticate.per_ip,
+            RateLimit::per_minute(max(10))
+        );
+        assert_eq!(
+            config.iam.authenticate.per_identifier,
+            RateLimit::per_minute(max(5))
+        );
+        assert_eq!(config.iam.verify.per_ip, RateLimit::per_minute(max(20)));
+        assert_eq!(config.iam.resend.per_ip, RateLimit::per_hour(max(10)));
+        assert_eq!(
+            config.iam.resend.per_account_per_minute,
             RateLimit::per_minute(max(1))
         );
         assert_eq!(
-            config.resend.per_account_per_hour,
+            config.iam.resend.per_account_per_hour,
             RateLimit::per_hour(max(5))
         );
         assert_eq!(config.client_ip, ClientIpSource::connection());
@@ -148,6 +198,11 @@ mod tests {
     #[test]
     fn reads_each_threshold_and_the_proxy_hops() {
         let config = read(&[
+            ("RATE_LIMIT_IDENTIFY_PER_IP_PER_MINUTE", "40"),
+            ("RATE_LIMIT_REGISTER_PER_IP_PER_HOUR", "6"),
+            ("RATE_LIMIT_AUTHENTICATE_PER_IP_PER_MINUTE", "11"),
+            ("RATE_LIMIT_AUTHENTICATE_PER_IDENTIFIER_PER_MINUTE", "7"),
+            ("RATE_LIMIT_VERIFY_PER_IP_PER_MINUTE", "21"),
             ("RATE_LIMIT_RESEND_PER_IP_PER_HOUR", "30"),
             ("RATE_LIMIT_RESEND_PER_ACCOUNT_PER_MINUTE", "2"),
             ("RATE_LIMIT_RESEND_PER_ACCOUNT_PER_HOUR", "8"),
@@ -155,13 +210,24 @@ mod tests {
         ])
         .expect("válida");
 
-        assert_eq!(config.resend.per_ip, RateLimit::per_hour(max(30)));
+        assert_eq!(config.iam.identify.per_ip, RateLimit::per_minute(max(40)));
+        assert_eq!(config.iam.register.per_ip, RateLimit::per_hour(max(6)));
         assert_eq!(
-            config.resend.per_account_per_minute,
+            config.iam.authenticate.per_ip,
+            RateLimit::per_minute(max(11))
+        );
+        assert_eq!(
+            config.iam.authenticate.per_identifier,
+            RateLimit::per_minute(max(7))
+        );
+        assert_eq!(config.iam.verify.per_ip, RateLimit::per_minute(max(21)));
+        assert_eq!(config.iam.resend.per_ip, RateLimit::per_hour(max(30)));
+        assert_eq!(
+            config.iam.resend.per_account_per_minute,
             RateLimit::per_minute(max(2))
         );
         assert_eq!(
-            config.resend.per_account_per_hour,
+            config.iam.resend.per_account_per_hour,
             RateLimit::per_hour(max(8))
         );
         assert_eq!(config.client_ip, ClientIpSource::forwarded_for(1));
@@ -170,6 +236,11 @@ mod tests {
     #[test]
     fn a_threshold_of_zero_or_not_a_number_is_invalid() {
         for name in [
+            "RATE_LIMIT_IDENTIFY_PER_IP_PER_MINUTE",
+            "RATE_LIMIT_REGISTER_PER_IP_PER_HOUR",
+            "RATE_LIMIT_AUTHENTICATE_PER_IP_PER_MINUTE",
+            "RATE_LIMIT_AUTHENTICATE_PER_IDENTIFIER_PER_MINUTE",
+            "RATE_LIMIT_VERIFY_PER_IP_PER_MINUTE",
             "RATE_LIMIT_RESEND_PER_IP_PER_HOUR",
             "RATE_LIMIT_RESEND_PER_ACCOUNT_PER_MINUTE",
             "RATE_LIMIT_RESEND_PER_ACCOUNT_PER_HOUR",

@@ -1,13 +1,22 @@
 //! Test support for the HTTP adapter. The endpoints run with
 //! `application::testing::block_on`: the doubles answer without real I/O.
 
+use super::rate_limits::RateLimiting;
 use axum::{
-    http::{StatusCode, header::CONTENT_TYPE},
+    http::{
+        StatusCode,
+        header::{CONTENT_TYPE, RETRY_AFTER},
+    },
     response::Response,
 };
+use edge_http::{ClientIpSource, ConnectionAddress, testing::FakeRateLimiterAdapter};
 use iam_application::testing::block_on;
 use kernel::{Fault, FaultReporter};
-use std::sync::Mutex;
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    num::NonZeroU32,
+    sync::{Arc, Mutex},
+};
 
 /// Body of the 500 (D14): all the client sees of a `Fault`, without `detail`.
 pub const UNEXPECTED_PROBLEM: &str = r#"{"type":"/problems/unexpected","title":"Unexpected error","status":500,"code":"INTERNAL_ERROR"}"#;
@@ -67,4 +76,43 @@ impl FaultReporter for SpyFaultReporterAdapter {
             .expect("invariante: ningún test entra en pánico con el lock")
             .push(fault.detail().to_string());
     }
+}
+
+/// Counters that start empty, with the IP of the connection.
+pub fn limiting() -> RateLimiting {
+    RateLimiting {
+        rate_limiter: Arc::new(FakeRateLimiterAdapter::new()),
+        client_ip: ClientIpSource::connection(),
+    }
+}
+
+/// A limiter that cannot answer (tree B).
+pub fn failing_limiting() -> RateLimiting {
+    RateLimiting {
+        rate_limiter: Arc::new(FakeRateLimiterAdapter::failing()),
+        client_ip: ClientIpSource::connection(),
+    }
+}
+
+pub fn max(n: u32) -> NonZeroU32 {
+    NonZeroU32::new(n).expect("invariante: límite de prueba > 0")
+}
+
+/// A client connected from `192.0.2.{last}`.
+pub fn peer(last: u8) -> ConnectionAddress {
+    ConnectionAddress(Some(SocketAddr::new(
+        IpAddr::V4(Ipv4Addr::new(192, 0, 2, last)),
+        40_000,
+    )))
+}
+
+/// The 429 of a rate limit (D31), with its `Retry-After` in seconds.
+pub fn assert_rate_limited(response: Response, retry_after: &str) {
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.headers()[CONTENT_TYPE], "application/problem+json");
+    assert_eq!(response.headers()[RETRY_AFTER], retry_after);
+    assert_eq!(
+        body_of(response),
+        r#"{"type":"/problems/too-many-requests","title":"Too many requests","status":429,"detail":"Too many requests. Please try again later.","code":"IAM_RATE_LIMITED"}"#
+    );
 }

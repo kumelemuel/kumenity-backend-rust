@@ -12,7 +12,15 @@ use axum::{
     routing::get,
 };
 use edge_http::{AuthenticatedAccount, ClientIpSource, RateLimit, testing::FakeRateLimiterAdapter};
-use iam_api::{IamApi, resend_verification_code::ResendVerificationCodeLimits};
+use iam_api::{
+    IamApi,
+    authenticate_account::AuthenticateAccountLimits,
+    identify_account::IdentifyAccountLimits,
+    rate_limits::{IamRateLimits, RateLimiting},
+    register_account::RegisterAccountLimits,
+    resend_verification_code::ResendVerificationCodeLimits,
+    verify_account::VerifyAccountLimits,
+};
 use iam_application::{
     commands::{
         authenticate_account::{
@@ -171,6 +179,7 @@ fn get_protected(outcome: fn() -> Outcome, authorization: Option<&str>) -> Sent 
             |Extension(account): Extension<AuthenticatedAccount>| async move { account.account_id },
         ),
     );
+    let one = RateLimit::per_minute(NonZeroU32::MIN);
     let app = IamApi {
         register_account: Arc::new(StubRegisterAccountUseCase),
         authenticate_account: Arc::new(StubAuthenticateAccountUseCase),
@@ -180,13 +189,24 @@ fn get_protected(outcome: fn() -> Outcome, authorization: Option<&str>) -> Sent 
         resend_verification_code: Arc::new(StubResendVerificationCodeUseCase),
         faults: faults.clone(),
         // `protect` never limits: a failing limiter would show if it did.
-        rate_limiter: Arc::new(FakeRateLimiterAdapter::failing()),
-        resend_limits: ResendVerificationCodeLimits {
-            per_ip: RateLimit::per_hour(NonZeroU32::MIN),
-            per_account_per_minute: RateLimit::per_minute(NonZeroU32::MIN),
-            per_account_per_hour: RateLimit::per_hour(NonZeroU32::MIN),
+        rate_limiting: RateLimiting {
+            rate_limiter: Arc::new(FakeRateLimiterAdapter::failing()),
+            client_ip: ClientIpSource::connection(),
         },
-        client_ip: ClientIpSource::connection(),
+        rate_limits: IamRateLimits {
+            identify: IdentifyAccountLimits { per_ip: one },
+            register: RegisterAccountLimits { per_ip: one },
+            authenticate: AuthenticateAccountLimits {
+                per_ip: one,
+                per_identifier: one,
+            },
+            verify: VerifyAccountLimits { per_ip: one },
+            resend: ResendVerificationCodeLimits {
+                per_ip: one,
+                per_account_per_minute: one,
+                per_account_per_hour: one,
+            },
+        },
     }
     .protect(routes);
 

@@ -45,7 +45,7 @@ pub const IAM_CANNOT_AUTHENTICATE_MESSAGE: &str =
 // `POST /auth/verification-code/resend` (ResendVerificationCode). Not found
 // and already verified answer the codes of verify.
 
-/// `code` of the 429 of a rate limit (D31). Trabajo 4 reuses it for the
-/// other endpoints of `iam`.
+/// `code` of the 429 of a rate limit (D30, D31), the same in every limited
+/// route of `iam`: identify, register, authenticate, verify and resend.
 pub const IAM_RATE_LIMITED: &str = "IAM_RATE_LIMITED";
 pub const IAM_RATE_LIMITED_MESSAGE: &str = "Too many requests. Please try again later.";

@@ -18,7 +18,7 @@ pub struct AppConfig {
     /// El servidor SMTP que entrega los códigos de verificación (`SMTP_*`,
     /// D23). Su `Debug` no muestra la contraseña.
     pub smtp: SmtpSettings,
-    /// Los límites de frecuencia y de dónde sale la IP (`RATE_LIMIT_*`, D31).
+    /// Los límites de frecuencia y de dónde sale la IP (`RATE_LIMIT_*`, D30, D31).
     pub rate_limits: RateLimitConfig,
 }
 

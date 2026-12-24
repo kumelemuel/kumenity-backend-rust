@@ -3,7 +3,7 @@ use crate::config::{
     verification_code::VerificationCodeKey,
 };
 use edge_http::InMemoryRateLimiterAdapter;
-use iam_api::IamApi;
+use iam_api::{IamApi, rate_limits::RateLimiting};
 use iam_application::{
     commands::{
         authenticate_account::AuthenticateAccountHandler, register_account::RegisterAccountHandler,
@@ -192,12 +192,14 @@ pub async fn api(
         identify_account: Arc::new(IdentifyAccountHandler::new(accounts)),
         verify_access_token: Arc::new(VerifyAccessTokenHandler::new(access_tokens)),
         faults,
-        rate_limiter: Arc::new(InMemoryRateLimiterAdapter::new(
-            clock,
-            rate_limits.max_entries,
-        )),
-        resend_limits: rate_limits.resend,
-        client_ip: rate_limits.client_ip,
+        rate_limiting: RateLimiting {
+            rate_limiter: Arc::new(InMemoryRateLimiterAdapter::new(
+                clock,
+                rate_limits.max_entries,
+            )),
+            client_ip: rate_limits.client_ip,
+        },
+        rate_limits: rate_limits.iam,
     })
 }
 

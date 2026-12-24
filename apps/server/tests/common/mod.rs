@@ -11,13 +11,26 @@
 //! resend draws a code other than the registration's, and with the spy of
 //! the delivery in the test's hands. `app_at(clock)` is `app()` on a clock
 //! the test moves (the expiry of the code, D24).
+//!
+//! Every app gets the client address of a connection from a `MockConnectInfo`
+//! layer (`CLIENT`), as `app::serve` records it from the socket: the limits
+//! by IP need it (D31). A request that carries its own `ConnectInfo`
+//! (`post_json_from`) keeps it. The apps above limit identify, register,
+//! authenticate and verify with high thresholds (`generous_limits`), so that
+//! no test with many requests hits them; `app_with_d31_limits()` has the
+//! values of D31, for the tests of the 429.
 #![allow(dead_code)]
 
 use app::{
     IamAdapters, build_app_with,
-    config::{jwt::JwtConfig, verification_code::VerificationCodeKey},
+    config::{jwt::JwtConfig, rate_limit::RateLimitConfig, verification_code::VerificationCodeKey},
 };
-use axum::{Router, body::Body, extract::ConnectInfo};
+use axum::{
+    Router,
+    body::Body,
+    extract::{ConnectInfo, connect_info::MockConnectInfo},
+};
+use edge_http::RateLimit;
 use http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use iam_application::testing::{
@@ -28,6 +41,7 @@ use iam_infrastructure::persistence::in_memory::in_memory_account::InMemoryAccou
 use serde_json::{Value, json};
 use std::{
     net::SocketAddr,
+    num::NonZeroU32,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -63,25 +77,71 @@ fn production(delivery: Arc<SpyVerificationCodeDeliveryAdapter>) -> IamAdapters 
     )
 }
 
+/// The client of every request without its own `ConnectInfo`.
+pub const CLIENT: &str = "192.0.2.1";
+
+/// The rate limits of D31, except identify, register, authenticate and
+/// verify, at 1000 per window: they do not cut the tests that make many
+/// requests from `CLIENT`. Resend keeps the values of D31, which its tests
+/// rely on.
+pub fn generous_limits() -> RateLimitConfig {
+    let high = NonZeroU32::new(1000).expect("1000 > 0");
+    let mut limits = RateLimitConfig::default();
+    limits.iam.identify.per_ip = RateLimit::per_minute(high);
+    limits.iam.register.per_ip = RateLimit::per_hour(high);
+    limits.iam.authenticate.per_ip = RateLimit::per_minute(high);
+    limits.iam.authenticate.per_identifier = RateLimit::per_minute(high);
+    limits.iam.verify.per_ip = RateLimit::per_minute(high);
+    limits
+}
+
+/// The app of `iam` and `limits`, with the address of `CLIENT` on every
+/// connection.
+async fn served(iam: IamAdapters, limits: RateLimitConfig) -> Router {
+    build_app_with(iam, limits)
+        .await
+        .expect("app builds")
+        .layer(MockConnectInfo(client(CLIENT)))
+}
+
 pub async fn app() -> Router {
-    build_app_with(IamAdapters {
-        verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
-        ..production(Arc::new(SpyVerificationCodeDeliveryAdapter::new()))
-    })
+    served(
+        IamAdapters {
+            verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
+            ..production(Arc::new(SpyVerificationCodeDeliveryAdapter::new()))
+        },
+        generous_limits(),
+    )
     .await
-    .expect("app builds")
+}
+
+/// `app()` with the rate limits of D31 (`RateLimitConfig::default()`), on a
+/// clock that stands still: every request falls at the start of its window,
+/// so `Retry-After` is the whole window, however long the test takes.
+pub async fn app_with_d31_limits() -> Router {
+    served(
+        IamAdapters {
+            verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
+            clock: Arc::new(FakeClockAdapter::at(SystemTime::now())),
+            ..production(Arc::new(SpyVerificationCodeDeliveryAdapter::new()))
+        },
+        RateLimitConfig::default(),
+    )
+    .await
 }
 
 /// `app()` on `clock`, which the test moves: codes are issued and expire
 /// by it (D24).
 pub async fn app_at(clock: Arc<FakeClockAdapter>) -> Router {
-    build_app_with(IamAdapters {
-        verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
-        clock,
-        ..production(Arc::new(SpyVerificationCodeDeliveryAdapter::new()))
-    })
+    served(
+        IamAdapters {
+            verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
+            clock,
+            ..production(Arc::new(SpyVerificationCodeDeliveryAdapter::new()))
+        },
+        generous_limits(),
+    )
     .await
-    .expect("app builds")
 }
 
 /// The codes of `app_resending()`, in order: the registration draws the
@@ -90,12 +150,14 @@ pub const RESENT_CODES: [u32; 2] = [424_242, 515_151];
 
 /// `app()` with the codes of `RESENT_CODES` and the delivery `delivery`.
 pub async fn app_resending(delivery: Arc<SpyVerificationCodeDeliveryAdapter>) -> Router {
-    build_app_with(IamAdapters {
-        verification_codes: Arc::new(FakeVerificationCodeAdapter::sequence(RESENT_CODES)),
-        ..production(delivery)
-    })
+    served(
+        IamAdapters {
+            verification_codes: Arc::new(FakeVerificationCodeAdapter::sequence(RESENT_CODES)),
+            ..production(delivery)
+        },
+        generous_limits(),
+    )
     .await
-    .expect("app builds")
 }
 
 /// A client address, as the server records it from the connection
@@ -126,7 +188,7 @@ pub async fn resend_from(app: &Router, email: &str, from: SocketAddr) -> TestRes
 
 /// `resend_from` a fixed client.
 pub async fn resend(app: &Router, email: &str) -> TestResponse {
-    resend_from(app, email, client("192.0.2.1")).await
+    resend_from(app, email, client(CLIENT)).await
 }
 
 pub async fn send(app: &Router, request: Request<Body>) -> TestResponse {
