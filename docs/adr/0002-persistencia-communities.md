@@ -9,6 +9,15 @@
 | Reemplaza | ninguno |
 | Reemplazado por | ninguno |
 
+> *(2026-12-24)* **ADR 0003 (arquitectura federada) reemplaza este contexto.**
+> `communities` pasa a ser `directory`, el directorio de comunidades del hub,
+> y `Membership` pasa al servidor de comunidad. Este ADR sigue vigente
+> mientras exista `contexts/communities`, porque PER-1 exige un ADR de
+> persistencia vigente para su crate de Postgres. La reestructuración escribe
+> los ADR de persistencia de `directory` y de `membership`, y entonces este
+> pasa a «Reemplazado». Cada parte afectada lleva su nota. La lista completa
+> está en «Lo que cambia en ADR 0001 y 0002», en ADR 0003.
+
 ## Contexto
 
 `communities` solo tiene hoy el adaptador en memoria
@@ -36,8 +45,10 @@ con código hoy:
 | Concurrencia | Hoy no tiene ninguna: solo hay alta (`create_community`), sin edición. Si más adelante el agregado lleva un **contador de miembros**, cada alta y cada baja de un miembro escribiría la misma fila, y una comunidad popular sería un punto caliente (ver T2). |
 | Ciclo de vida | Se crea. No hay archivo ni borrado. Si la cuenta dueña se borra en `iam`, no hay ningún flujo que lo comunique (ver Consecuencias). No hay consideraciones legales de retención por ahora (confirmado por el usuario el 2026-12-10). |
 
-**`Membership`**, previsto y sin código. Está separado de `Community` porque la
-lista de miembros crece sin límite. Su forma esperada: `CommunityId` y
+**`Membership`**, previsto y sin código. *(2026-12-24)* **Reemplazado por
+ADR 0003:** la membresía vive en el servidor de comunidad, no en este
+contexto. Lo que sigue queda como antecedente para su ADR de persistencia.
+Está separado de `Community` porque la lista de miembros crece sin límite. Su forma esperada: `CommunityId` y
 `MemberId` por identidad, y quizá un rol y una fecha de alta.
 
 | Aspecto | `Membership` (previsto) |
@@ -112,7 +123,8 @@ disparador.
 - **S1.** Suponemos ≤ 7 100 comunidades y ≤ 29 altas de comunidad por minuto
   en el primer año.
 - **S2.** Suponemos ≤ 714 000 membresías en el primer año, y ninguna comunidad
-  con más de 14 300 miembros.
+  con más de 14 300 miembros. *(2026-12-24)* **Reemplazado por ADR 0003:**
+  las membresías se reparten entre los servidores de comunidad.
 
 ### Objetivos que no vienen del dominio
 
@@ -147,6 +159,9 @@ la plantilla. Detalles que este ADR fija:
   `(member_id, community_id)` para la dirección inversa. Su
   `community_id` sí puede referenciar `communities(id)`, porque las dos tablas
   son del mismo contexto. Nunca es un arreglo dentro de `Community`.
+  *(2026-12-24)* **Reemplazado por ADR 0003:** `Membership` va en el
+  servidor de comunidad, en su propia base, con una comunidad por
+  instalación. Su ADR de persistencia se escribe con la reestructuración.
 
 ## Alternativas consideradas
 
@@ -161,7 +176,9 @@ la plantilla. Detalles que este ADR fija:
 
 Con PostgreSQL desaparece la tensión principal de la versión anterior:
 `Membership` ya no tira hacia otra base. Quedan dos, que no dependen de la
-base elegida.
+base elegida. *(2026-12-24)* **Con ADR 0003,** T1 pasa a `directory`, en el
+hub, y T2 pasa al servidor de comunidad, junto con DR3, DR4 y DR7. El hub no
+conoce las membresías.
 
 **T1. El descubrimiento de comunidades públicas tira hacia un buscador.** Las
 dos preguntas de PER-1:
@@ -227,6 +244,11 @@ un cupo garantizado por la base. El disparador DR4 lo vigila.
 
   Se hace con el primer flujo que lo pida. Ahí se decide también dónde vive el
   contrato del evento, que es una decisión abierta de PER-2.
+
+  *(2026-12-24)* **Necesita revisión por ADR 0003.** Entre el hub y una
+  comunidad, la baja de una cuenta y los cambios de contacto los lleva el
+  protocolo versionado, desde el outbox del hub (decisión 4), no un evento
+  entre contextos de un mismo proceso.
 
 ## Disparadores de reevaluación
 
