@@ -522,9 +522,10 @@ ejecución anterior.
 2026-12-24: el ruleset `main` (id 30242646, activo, creado el 2026-12-22)
 exige `rust`, `rust-containers` y `docker`, con la política estricta (la rama
 al día con `main`). También exige PR (sin aprobaciones obligatorias, solo
-merge commit) y prohíbe borrar la rama y el push no fast-forward. **El punto
-1 de «Pendiente» de `docs/roadmap.md` está desactualizado**: dice que no se
-encontró ningún ruleset y que `rust-containers` no era obligatorio.
+merge commit) y prohíbe borrar la rama y el push no fast-forward. El punto
+1 de «Pendiente» de `docs/roadmap.md` decía que no se encontró ningún ruleset
+y que `rust-containers` no era obligatorio; se corrigió en este mismo PR
+(#105).
 
 **GHCR (`publish.yml`, D28).** Publica `ghcr.io/kumelemuel/kumenity-backend-rust`
 solo para `linux/amd64`, con el `GITHUB_TOKEN` (`packages: write` solo en ese
@@ -734,14 +735,23 @@ La medición anterior, en P4 (`90b87f0`, antes de Postgres y SMTP), dio
 
 **Del roadmap, en su orden:**
 
-1. **Protección de `main`.** Ya resuelto en GitHub (§5.3): el ruleset existe
-   y exige los tres checks. Falta actualizar `docs/roadmap.md`.
+1. **Protección de `main`.** Resuelto (§5.3): el ruleset existe y exige
+   los tres checks.
 2. **Seguridad del detalle técnico (defensa en profundidad):**
    - que el `Debug` de `Fault` no imprima la causa (S);
    - que el `?` directo sobre `sqlx::Error` sea imposible, con funciones de
      `sql_fault` o con una propuesta de test a ai-harness (S);
    - sacar el email del `Debug` de `Account` (XS).
-3. **Limpieza («se hace» #2 a #7):**
+3. **Preparación para producción, independiente del despliegue:** largo
+   máximo de la contraseña (XS), rechazar `VERIFICATION_CODE_KEY` igual a
+   `JWT_SECRET` (XS), límite en `POST /communities/create` (S), apagado
+   ordenado con SIGTERM (S), chequeos de vida y de disponibilidad separados
+   (S) y registro de peticiones estructurado (S).
+4. **Dependiente del despliegue:** límites compartidos entre instancias (M),
+   la IP detrás del balanceador (XS), migraciones en dos fases para
+   despliegues graduales (S), métricas (M) y alta disponibilidad de Postgres
+   (operación, sin código).
+5. **Limpieza («se hace» #2 a #7):**
    - #2: corregir el motivo de la exención de `err_1_…` (lo hace el usuario);
    - #3: un test de que `catch_panics` va por dentro de `TraceLayer`;
    - #4: que `truncated_hash_is_a_fault` no dependa del largo del hash de
@@ -750,9 +760,9 @@ La medición anterior, en P4 (`90b87f0`, antes de Postgres y SMTP), dio
    - #6: renombrar el paquete `app` a `server`;
    - #7: las features de `tokio` en `iam-infrastructure`, `communities-api`
      y `apps/server`.
-4. **Siguiente funcionalidad del dominio:** `Membership` en `communities`
+6. **Siguiente funcionalidad del dominio:** `Membership` en `communities`
    (resuelve T2) y sesiones o tokens de refresco en `iam` (T1).
-5. **Sincronizaciones con ai-harness** cuando salga un tag posterior a
+7. **Sincronizaciones con ai-harness** cuando salga un tag posterior a
    v1.6.1.
 
 **Propuestas pendientes a ai-harness** (§6 de `archive.md`): un lugar para
@@ -761,20 +771,13 @@ contadores de seguridad; un test (VER-1) que impida invocar el
 `FaultReporter` desde `application`, y otro que cubra los métodos de un
 `Command`.
 
-**Para operar en producción, sin entrada en el roadmap** (surge de §5 y §6):
+**Para operar en producción, todavía sin entrada en el roadmap** (surge de
+§5 y §6; lo demás ya está en los puntos 3 y 4):
 
-- access log y logs estructurados (hay `TraceLayer`, falta el subscriber);
-- métricas para los disparadores de los ADRs;
-- readiness que consulte la base;
-- apagado ordenado con SIGTERM;
 - pool de Postgres configurable;
-- convención para migraciones compatibles con despliegues graduales;
 - creación de bases y usuarios fuera de compose;
-- respaldos de Postgres;
-- TLS y CORS en el borde (proxy o servidor);
-- verificar que `VERIFICATION_CODE_KEY` ≠ `JWT_SECRET`;
-- un largo máximo para la contraseña;
-- límite de frecuencia en `POST /communities/create`.
+- respaldos de Postgres (parte de la alta disponibilidad, punto 4);
+- TLS y CORS en el borde (proxy o servidor).
 
 ---
 

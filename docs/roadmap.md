@@ -46,16 +46,14 @@ contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
 
 ## Pendiente, en orden
 
-### 1. Protección de `main`
+### 1. Protección de `main`. Resuelto
 
-- **Hacer obligatorio `rust-containers`** en el ruleset de `main`. Quedó
-  pendiente desde #90. Mientras tanto, un PR que rompa la traducción de
-  restricciones puede mergearse con ese job en rojo. Lo hace el usuario.
-- **Verificar el ruleset.** El 2026-12-22, la API de GitHub
-  (`repos/…/rulesets` y `rules/branches/main`) no devolvió ningún ruleset ni
-  ninguna regla sobre `main`. Puede que falten permisos en el token o que la
-  protección se haya perdido. Lo revisa el usuario en la configuración del
-  repo.
+El ruleset `main` existe desde el 2026-12-22 (id 30242646, activo). Exige los
+tres checks, `rust`, `rust-containers` y `docker`, con la rama al día con
+`main`, y además PR con merge commit, sin borrar la rama ni push no
+fast-forward. Verificado con la API de GitHub el 2026-12-24 (#105). La
+consulta anterior, la que no encontró ningún ruleset, es del mismo día en que
+se creó. No queda nada pendiente aquí.
 
 ### 2. Seguridad del detalle técnico (defensa en profundidad)
 
@@ -204,7 +202,34 @@ Lo que quedó está en «Hecho». Para lo que sigue:
 Un identificador fuera del conjunto no se puede construir y, en `identify` y
 `authenticate`, responde como una cuenta inexistente (D10), como hoy.
 
-### 4. Limpieza, en cualquier momento
+### 4. Preparación para producción, independiente del despliegue
+
+Valen para cualquier destino. Salen de `docs/project-overview.md` (§4, §5 y
+§6). Cada uno va en su propio PR, en cualquier orden.
+
+| Trabajo | Por qué | Tamaño | Contrato HTTP |
+|---|---|---|---|
+| Largo máximo de la contraseña | Argon2 procesa la contraseña entera. Sin tope, una contraseña de megabytes cuesta CPU en `register` y en `authenticate`,. Los límites de frecuencia acotan cuántos intentos llegan, no cuánto cuesta cada uno | XS | **Modifica** `register` (400 sobre el tope). En `authenticate`, una contraseña sobre el tope tiene que responder como una incorrecta (D6) |
+| Rechazar `VERIFICATION_CODE_KEY` igual a `JWT_SECRET` | Las docs piden claves distintas, pero el servidor arranca con las dos iguales. Que la configuración falle al arrancar | XS | No cambia |
+| Límite de frecuencia en `POST /communities/create` | Es la única ruta que escribe sin límite. Por cuenta autenticada, con el limitador de D31 | S | **Agrega** el 429 |
+| Apagado ordenado con SIGTERM | El binario es PID 1 y no maneja la señal: `docker stop` espera el plazo y lo mata con SIGKILL, cortando las peticiones en curso (deducido, sin probar). `with_graceful_shutdown` con SIGTERM y SIGINT | S | No cambia |
+| Chequeos de vida y de disponibilidad separados | `/health` responde 200 aunque la base esté caída. Vida sin dependencias (el `HEALTHCHECK` de la imagen) y disponibilidad que consulte las dos bases, para que el balanceador deje de mandar tráfico sin reiniciar el proceso | S | **Agrega** la ruta de disponibilidad |
+| Registro de peticiones estructurado | `TraceLayer` está montado, pero falta `tracing-subscriber` en el workspace: no hay registro de peticiones y los fallos salen como texto en stderr. Un subscriber JSON con método, ruta, estado y duración, sin datos personales (ERR-4) | S | No cambia |
+
+### 5. Dependiente del despliegue
+
+Se resuelven después de elegir el destino (ver «Decisiones diferidas»),
+porque la respuesta depende de él.
+
+| Trabajo | Por qué | Depende de | Tamaño |
+|---|---|---|---|
+| Límites compartidos entre instancias | Cada instancia cuenta por su lado: con N instancias, cada límite se multiplica por N | Cuántas instancias corren y qué almacén hay (Redis, Postgres). Abre la decisión diferida sobre dónde vive el almacén (D31) | M |
+| La IP detrás del balanceador | Con `RATE_LIMIT_TRUSTED_PROXY_HOPS=0` detrás de un balanceador, todos los clientes comparten su IP y los límites por IP se vuelven globales | Cuántos saltos de proxy pone el destino y qué cabecera escribe | XS (configuración y su verificación) |
+| Migraciones en dos fases para despliegues graduales | Cada instancia migra al arrancar, y hay migraciones que borran columnas: en un despliegue gradual, las instancias viejas fallan contra el esquema nuevo. Expandir primero y contraer en una versión posterior, y decidir si la migración corre al arrancar o en un paso aparte | Si el destino hace despliegues graduales | S |
+| Métricas | Los disparadores de los ADRs suponen métricas que hoy no existen | Qué recolector ofrece el destino (Prometheus, OpenTelemetry) | M |
+| Alta disponibilidad de Postgres | Una sola instancia aloja las dos bases: es el punto único de falla de los dos contextos. Respaldos, réplica y conmutación | Base administrada o propia | Sin código; operación |
+
+### 6. Limpieza, en cualquier momento
 
 | # «se hace» | Trabajo | Tamaño |
 |---|---|---|
@@ -215,7 +240,7 @@ Un identificador fuera del conjunto no se puede construir y, en `identify` y
 | 6 | Renombrar el paquete `app` a `server`. | XS |
 | 7 | Las features de `tokio` en `iam-infrastructure`, `communities-api` y `apps/server` (hoy `full`). | S |
 
-### 5. Siguiente funcionalidad del dominio
+### 7. Siguiente funcionalidad del dominio
 
 - **`Membership`** en `communities`, con su propia tabla según ADR 0002. Al
   diseñarlo se resuelve la tensión T2 (el contador de miembros contra la
