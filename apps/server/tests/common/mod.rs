@@ -9,15 +9,20 @@
 //! memory (`InMemoryAccountAdapter`, as with `IAM_STORE=memory`).
 //! `app_resending()` is the same app with a sequence of codes, so that a
 //! resend draws a code other than the registration's, and with the spy of
-//! the delivery in the test's hands.
+//! the delivery in the test's hands. `app_at(clock)` is `app()` on a clock
+//! the test moves (the expiry of the code, D24).
 #![allow(dead_code)]
 
-use app::{IamAdapters, build_app_with, config::jwt::JwtConfig};
+use app::{
+    IamAdapters, build_app_with,
+    config::{jwt::JwtConfig, verification_code::VerificationCodeKey},
+};
 use axum::{Router, body::Body, extract::ConnectInfo};
 use http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use iam_application::testing::{
-    FakeVerificationCodeAdapter, FixedVerificationCodeAdapter, SpyVerificationCodeDeliveryAdapter,
+    FakeClockAdapter, FakeVerificationCodeAdapter, FixedVerificationCodeAdapter,
+    SpyVerificationCodeDeliveryAdapter,
 };
 use iam_infrastructure::persistence::in_memory::in_memory_account::InMemoryAccountAdapter;
 use serde_json::{Value, json};
@@ -29,6 +34,8 @@ use std::{
 use tower::ServiceExt;
 
 pub const SECRET: &str = "characterization-secret";
+/// The HMAC key of the verification codes (D24): its own, not `SECRET`.
+pub const CODE_KEY: &str = "characterization-verification-code-key";
 pub const ACCOUNT_ID: &str = "6f1c1a9e-3a3e-4d7b-9d0c-2f5b0f6a7c11";
 pub const PASSWORD: &str = "s3cret-password";
 /// The verification code every account of `app()` gets.
@@ -43,17 +50,35 @@ pub struct TestResponse {
     pub raw_body: String,
 }
 
+/// The production adapters of `iam`, with accounts in memory and `delivery`.
+fn production(delivery: Arc<SpyVerificationCodeDeliveryAdapter>) -> IamAdapters {
+    IamAdapters::production(
+        &JwtConfig {
+            secret: SECRET.to_string(),
+            expiration_time: 3600,
+        },
+        &VerificationCodeKey::new(CODE_KEY.to_string()).expect("a key of 32 bytes or more"),
+        Arc::new(InMemoryAccountAdapter::new()),
+        delivery,
+    )
+}
+
 pub async fn app() -> Router {
     build_app_with(IamAdapters {
         verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
-        ..IamAdapters::production(
-            &JwtConfig {
-                secret: SECRET.to_string(),
-                expiration_time: 3600,
-            },
-            Arc::new(InMemoryAccountAdapter::new()),
-            Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
-        )
+        ..production(Arc::new(SpyVerificationCodeDeliveryAdapter::new()))
+    })
+    .await
+    .expect("app builds")
+}
+
+/// `app()` on `clock`, which the test moves: codes are issued and expire
+/// by it (D24).
+pub async fn app_at(clock: Arc<FakeClockAdapter>) -> Router {
+    build_app_with(IamAdapters {
+        verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
+        clock,
+        ..production(Arc::new(SpyVerificationCodeDeliveryAdapter::new()))
     })
     .await
     .expect("app builds")
@@ -67,14 +92,7 @@ pub const RESENT_CODES: [u32; 2] = [424_242, 515_151];
 pub async fn app_resending(delivery: Arc<SpyVerificationCodeDeliveryAdapter>) -> Router {
     build_app_with(IamAdapters {
         verification_codes: Arc::new(FakeVerificationCodeAdapter::sequence(RESENT_CODES)),
-        ..IamAdapters::production(
-            &JwtConfig {
-                secret: SECRET.to_string(),
-                expiration_time: 3600,
-            },
-            Arc::new(InMemoryAccountAdapter::new()),
-            delivery,
-        )
+        ..production(delivery)
     })
     .await
     .expect("app builds")

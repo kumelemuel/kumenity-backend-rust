@@ -12,6 +12,7 @@ use iam_application::{
             AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountHandler,
         },
         register_account::{RegisterAccountCommand, RegisterAccountHandler},
+        resend_verification_code::{ResendVerificationCodeCommand, ResendVerificationCodeHandler},
         verify_account::{
             VerifyAccountCommand, VerifyAccountError, VerifyAccountHandler, VerifyAccountResponse,
         },
@@ -21,27 +22,35 @@ use iam_application::{
             authenticate_account_use_case::AuthenticateAccountUseCase,
             identify_account_use_case::IdentifyAccountUseCase,
             register_account_use_case::RegisterAccountUseCase,
+            resend_verification_code_use_case::ResendVerificationCodeUseCase,
             verify_account_use_case::VerifyAccountUseCase,
         },
         outbound::{
             access_token_service::AccessTokenService, account_repository::AccountRepository,
             dtos::access_token_payloads::AccessTokenVerdict,
             password_hashing_service::PasswordHashingService,
+            verification_code_hashing_service::VerificationCodeHashingService,
         },
     },
     queries::identify_account::{IdentifyAccountHandler, IdentifyAccountQuery},
+    testing::{FakeClockAdapter, SpyFaultReporterAdapter, SpyVerificationCodeDeliveryAdapter},
+    workflows::issue_verification_code::IssueVerificationCodeWorkflow,
 };
-use iam_domain::model::account::account_status::AccountStatus;
+use iam_domain::model::account::{
+    account_id::AccountId, account_status::AccountStatus, code_digest::CodeDigest,
+    code_validation::CodeValidation,
+};
 use iam_infrastructure::{
     persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
     security::{
         argon2_password_hashing::Argon2PasswordHashingAdapter,
+        hmac_verification_code_hashing::HmacVerificationCodeHashingAdapter,
         rand_verification_code::RandVerificationCodeAdapter,
     },
     services::jwt_access_token::JwtAccessTokenAdapter,
 };
 use kernel::{Failure, IdGenerator};
-use std::{future::Future, sync::Arc};
+use std::{future::Future, sync::Arc, time::SystemTime};
 
 /// Runs a future on a real, single-threaded tokio runtime, like the Argon2
 /// battery: the hasher works on tokio's blocking pool, which needs one.
@@ -66,8 +75,11 @@ impl IdGenerator for FixedIdGeneratorAdapter {
 
 struct Iam {
     repository: Arc<InMemoryAccountAdapter>,
+    delivery: Arc<SpyVerificationCodeDeliveryAdapter>,
+    code_hasher: Arc<HmacVerificationCodeHashingAdapter>,
     jwt: Arc<JwtAccessTokenAdapter>,
     register: RegisterAccountHandler,
+    resend: ResendVerificationCodeHandler,
     verify: VerifyAccountHandler,
     authenticate: AuthenticateAccountHandler,
     identify: IdentifyAccountHandler,
@@ -78,16 +90,32 @@ fn iam() -> Iam {
     let hasher = Arc::new(Argon2PasswordHashingAdapter::new());
     let decoy_hash = on_tokio(hasher.hash("lifecycle-decoy")).expect("decoy hash");
     let jwt = Arc::new(JwtAccessTokenAdapter::new("lifecycle-secret".into(), 3600));
+    let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
+    let code_hasher = Arc::new(
+        HmacVerificationCodeHashingAdapter::new(b"lifecycle-verification-code-key-32b")
+            .expect("a key of 32 bytes or more"),
+    );
+    let clock = Arc::new(FakeClockAdapter::at(SystemTime::now()));
+    let code_issuance = Arc::new(IssueVerificationCodeWorkflow::new(
+        Arc::new(RandVerificationCodeAdapter),
+        code_hasher.clone(),
+        clock.clone(),
+    ));
     Iam {
         register: RegisterAccountHandler::new(
             repository.clone(),
             hasher.clone(),
             Arc::new(FixedIdGeneratorAdapter),
-            Arc::new(RandVerificationCodeAdapter),
-            Arc::new(iam_application::testing::SpyVerificationCodeDeliveryAdapter::new()),
-            Arc::new(iam_application::testing::SpyFaultReporterAdapter::new()),
+            code_issuance.clone(),
+            delivery.clone(),
+            Arc::new(SpyFaultReporterAdapter::new()),
         ),
-        verify: VerifyAccountHandler::new(repository.clone()),
+        resend: ResendVerificationCodeHandler::new(
+            repository.clone(),
+            code_issuance,
+            delivery.clone(),
+        ),
+        verify: VerifyAccountHandler::new(repository.clone(), code_hasher.clone(), clock),
         authenticate: AuthenticateAccountHandler::new(
             repository.clone(),
             hasher,
@@ -96,6 +124,8 @@ fn iam() -> Iam {
         ),
         identify: IdentifyAccountHandler::new(repository.clone()),
         repository,
+        delivery,
+        code_hasher,
         jwt,
     }
 }
@@ -111,16 +141,33 @@ impl Iam {
         .id
     }
 
-    /// Reads the verification code that would be sent to the user.
+    /// The last verification code delivered to `email`: what the user
+    /// reads in the email. The repository only keeps its digest (D24).
     fn delivered_code(&self, email: &str) -> u32 {
-        match *on_tokio(self.repository.find_by_email(email))
+        self.delivery
+            .deliveries()
+            .into_iter()
+            .rev()
+            .find_map(|(to, code)| (to == email).then_some(code))
+            .expect("a code was delivered to the email")
+    }
+
+    /// The stored account's id and the digest it keeps.
+    fn stored_digest(&self, email: &str) -> (AccountId, CodeDigest) {
+        let account = on_tokio(self.repository.find_by_email(email))
             .expect("repository answers")
-            .expect("account was registered")
-            .status()
-        {
-            AccountStatus::Registered { code_validation } => *code_validation.value(),
+            .expect("account was registered");
+        match *account.status() {
+            AccountStatus::Registered { pending } => (account.id().clone(), *pending.digest()),
             other => panic!("account is not pending verification: {other:?}"),
         }
+    }
+
+    fn resend_to_ana(&self) {
+        on_tokio(self.resend.execute(ResendVerificationCodeCommand {
+            email: "ana@example.com".into(),
+        }))
+        .expect("resend");
     }
 
     fn verify_with(&self, code: u32) -> Result<VerifyAccountResponse, Failure<VerifyAccountError>> {
@@ -145,6 +192,44 @@ impl Iam {
         .expect("account can be identified")
         .status
     }
+}
+
+/// D24: the repository keeps the HMAC of the delivered code, never the code.
+#[test]
+fn the_account_keeps_the_hmac_of_the_delivered_code() {
+    let iam = iam();
+    iam.register_ana();
+    let code = iam.delivered_code("ana@example.com");
+
+    let (id, stored) = iam.stored_digest("ana@example.com");
+
+    let expected = on_tokio(iam.code_hasher.hash(
+        &id,
+        &CodeValidation::new(code).expect("a delivered code is in range"),
+    ))
+    .expect("the HMAC adapter answers");
+
+    assert_eq!(stored, expected);
+    let code_bytes = code.to_string();
+    let stored_text = String::from_utf8_lossy(stored.as_bytes());
+    assert!(
+        !stored_text.contains(&code_bytes),
+        "the code is not stored in clear"
+    );
+}
+
+/// D24: the resent code is hashed for the same account the verification
+/// checks, with the real HMAC: it confirms.
+#[test]
+fn a_resent_code_verifies_the_account() {
+    let iam = iam();
+    iam.register_ana();
+    iam.resend_to_ana();
+    let resent = iam.delivered_code("ana@example.com");
+
+    iam.verify_with(resent).expect("the resent code confirms");
+
+    assert_eq!(iam.status_of("ana"), "active");
 }
 
 #[test]

@@ -785,12 +785,14 @@ name = "iam-infrastructure"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "hmac",
  "iam-application",
  "iam-domain",
  "jsonwebtoken",
  "kernel",
  "rand",
  "serde",
+ "sha2",
  "tokio",
 ]
 
@@ -802,6 +804,7 @@ dependencies = [
  "iam-domain",
  "kernel",
  "sqlx",
+ "time",
  "tokio",
 ]
 
@@ -1761,6 +1764,7 @@ dependencies = [
  "sha2",
  "smallvec",
  "thiserror",
+ "time",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -1797,7 +1801,9 @@ dependencies = [
  "serde_json",
  "sha2",
  "sqlx-core",
+ "sqlx-mysql",
  "sqlx-postgres",
+ "sqlx-sqlite",
  "syn 2.0.111",
  "tokio",
  "url",
@@ -1834,12 +1840,14 @@ dependencies = [
  "percent-encoding",
  "rand",
  "rsa",
+ "serde",
  "sha1",
  "sha2",
  "smallvec",
  "sqlx-core",
  "stringprep",
  "thiserror",
+ "time",
  "tracing",
  "whoami",
 ]
@@ -1877,6 +1885,7 @@ dependencies = [
  "sqlx-core",
  "stringprep",
  "thiserror",
+ "time",
  "tracing",
  "whoami",
 ]
@@ -1897,9 +1906,11 @@ dependencies = [
  "libsqlite3-sys",
  "log",
  "percent-encoding",
+ "serde",
  "serde_urlencoded",
  "sqlx-core",
  "thiserror",
+ "time",
  "tracing",
  "url",
 ]

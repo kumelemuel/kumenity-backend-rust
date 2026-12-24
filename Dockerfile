@@ -9,8 +9,8 @@
 # Cargo.toml o el Cargo.lock.
 #
 # Configuración solo por variables de entorno (JWT_SECRET,
-# JWT_EXPIRATION_TIME, IAM_STORE, COMMUNITIES_STORE y, con `postgres`, sus
-# *_DATABASE_URL; SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_TLS y, si el servidor
+# JWT_EXPIRATION_TIME, VERIFICATION_CODE_KEY, IAM_STORE, COMMUNITIES_STORE y,
+# con `postgres`, sus *_DATABASE_URL; SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_TLS y, si el servidor
 # las pide, SMTP_USERNAME y SMTP_PASSWORD; opcionales, los RATE_LIMIT_*):
 # ningún secreto entra en la imagen. Las migraciones van embebidas en el binario
 # (`sqlx::migrate!`).

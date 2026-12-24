@@ -153,6 +153,10 @@ mod tests {
             "{:?}",
             AppConfig {
                 jwt: jwt(),
+                verification_code_key: crate::config::verification_code::VerificationCodeKey::new(
+                    "s3cret-verification-code-key-never-logged".into(),
+                )
+                .expect("valid key"),
                 iam_store: crate::config::store::Store::Memory,
                 communities_store: crate::config::store::Store::Memory,
                 smtp: iam_infrastructure_smtp::SmtpSettings {
@@ -171,5 +175,6 @@ mod tests {
 
         assert!(!shown.contains(SECRET), "{shown}");
         assert!(!shown.contains("s3cret-smtp-password"), "{shown}");
+        assert!(!shown.contains("s3cret-verification-code-key"), "{shown}");
     }
 }

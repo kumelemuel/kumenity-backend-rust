@@ -21,19 +21,36 @@ struct Row {
     username_key: &'static str,
     email: &'static str,
     password_hash: &'static str,
-    code: i32,
+    /// El digest del código pendiente, en hexadecimal.
+    digest_hex: &'static str,
 }
+
+/// 32 bytes: el largo de un HMAC-SHA256.
+const DIGEST_HEX: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
 const VALID: Row = Row {
     username: "ana",
     username_key: "ana",
     email: "ana@example.com",
     password_hash: HASH,
-    code: 123_123,
+    digest_hex: DIGEST_HEX,
 };
 
 /// Inserta `row` y la busca por su email: devuelve el detalle del `Fault`.
+/// La emisión del código es `now()`.
 async fn fault_detail_of(row: Row) -> String {
+    fault_detail_without(row, &[]).await
+}
+
+/// Como `fault_detail_of`, después de quitar de la tabla las restricciones
+/// `dropped`: la única forma de guardar un dato que la migración ya impide.
+async fn fault_detail_without(row: Row, dropped: &[&str]) -> String {
+    fault_detail_issued_at(row, dropped, "now()").await
+}
+
+/// Como `fault_detail_without`, con la emisión del código `issued_at` (una
+/// expresión SQL).
+async fn fault_detail_issued_at(row: Row, dropped: &[&str], issued_at: &str) -> String {
     let url = fresh_database().await;
     let adapter = PostgresAccountAdapter::connect(&url)
         .await
@@ -41,16 +58,25 @@ async fn fault_detail_of(row: Row) -> String {
     let mut connection = PgConnection::connect(&url)
         .await
         .expect("invariante: la base de prueba acepta conexiones");
-    sqlx::query(
+    for constraint in dropped {
+        sqlx::query(&format!(
+            "ALTER TABLE accounts DROP CONSTRAINT {constraint}"
+        ))
+        .execute(&mut connection)
+        .await
+        .expect("invariante: la restricción de la migración existe");
+    }
+    sqlx::query(&format!(
         "INSERT INTO accounts \
-         (id, username, username_key, email, password_hash, status, verification_code) \
-         VALUES ('acc-1', $1, $2, $3, $4, 'registered', $5)",
-    )
+         (id, username, username_key, email, password_hash, status, code_digest, \
+         code_issued_at, code_failed_attempts) \
+         VALUES ('acc-1', $1, $2, $3, $4, 'registered', decode($5, 'hex'), {issued_at}, 0)"
+    ))
     .bind(row.username)
     .bind(row.username_key)
     .bind(row.email)
     .bind(row.password_hash)
-    .bind(row.code)
+    .bind(row.digest_hex)
     .execute(&mut connection)
     .await
     .expect("invariante: la fila de prueba se inserta");
@@ -133,17 +159,37 @@ fn a_username_key_that_no_longer_matches_the_username_is_a_fault() {
     });
 }
 
+/// La migración exige 32 bytes (`accounts_code_digest_check`); si una
+/// edición a mano la quita y guarda otro largo, el adaptador no la confunde
+/// con un digest, ni lo muestra.
 #[test]
 #[ignore = "necesita Postgres: TEST_DATABASE_URL (tests/common/mod.rs)"]
-fn a_pending_code_out_of_range_is_a_fault() {
+fn a_pending_digest_of_another_length_is_a_fault() {
     on_runtime(async {
-        // Cinco dígitos: `CodeValidation` pide seis.
-        let detail = fault_detail_of(Row {
-            code: 12_345,
-            ..VALID
-        })
+        let detail = fault_detail_without(
+            Row {
+                digest_hex: "a1b2c3d4e5f6",
+                ..VALID
+            },
+            &["accounts_code_digest_check"],
+        )
         .await;
 
-        assert_hides(&detail, "12345");
+        assert_hides(&detail, "a1b2c3d4e5f6");
+        assert_hides(&detail, "161, 178");
+    });
+}
+
+/// La migración exige una emisión finita (`accounts_code_issued_at_check`).
+/// Si una edición a mano la quita y guarda `infinity`, la búsqueda responde
+/// `Fault`, no un pánico del decode.
+#[test]
+#[ignore = "necesita Postgres: TEST_DATABASE_URL (tests/common/mod.rs)"]
+fn a_pending_code_issued_at_infinity_is_a_fault() {
+    on_runtime(async {
+        let detail =
+            fault_detail_issued_at(VALID, &["accounts_code_issued_at_check"], "'infinity'").await;
+
+        assert!(!detail.contains(DIGEST_HEX), "{detail}");
     });
 }

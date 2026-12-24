@@ -210,7 +210,9 @@ mucha rotación. Vigilan esta tensión los disparadores D2 y D3.
     `tests/persistence.rs::per_1_*`.
   - **Seguridad.** El código de verificación es un secreto guardado en claro
     en la fila. Si se guarda su hash, se decide con el punto 12. Este ADR solo
-    lo deja anotado.
+    lo deja anotado. *(2026-12-23)* **Resuelto por D24** (#100): la fila
+    guarda el HMAC-SHA256 del código (`code_digest`), con una clave que la
+    base no tiene, junto con su emisión y sus intentos fallidos.
 
 ## Disparadores de reevaluación
 

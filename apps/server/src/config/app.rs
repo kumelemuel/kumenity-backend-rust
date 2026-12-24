@@ -1,11 +1,15 @@
 use crate::config::{
     error::ConfigError, jwt::JwtConfig, rate_limit::RateLimitConfig, smtp, store::Store,
+    verification_code::VerificationCodeKey,
 };
 use iam_infrastructure_smtp::SmtpSettings;
 
 #[derive(Debug)]
 pub struct AppConfig {
     pub jwt: JwtConfig,
+    /// La clave HMAC de los códigos de verificación (`VERIFICATION_CODE_KEY`,
+    /// D24), distinta de `JWT_SECRET`. Su `Debug` no la muestra.
+    pub verification_code_key: VerificationCodeKey,
     /// Dónde persiste `iam` (`IAM_STORE`, `IAM_DATABASE_URL`).
     pub iam_store: Store,
     /// Dónde persiste `communities` (`COMMUNITIES_STORE`,
@@ -27,6 +31,7 @@ impl AppConfig {
     /// Lee la configuración con `var`, que devuelve el valor de una variable.
     pub(crate) fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let jwt = JwtConfig::from_vars(&var)?;
+        let verification_code_key = VerificationCodeKey::from_vars(&var)?;
         let iam_store = Store::from_vars(&var, "IAM_STORE", "IAM_DATABASE_URL")?;
         let communities_store =
             Store::from_vars(&var, "COMMUNITIES_STORE", "COMMUNITIES_DATABASE_URL")?;
@@ -34,6 +39,7 @@ impl AppConfig {
         let rate_limits = RateLimitConfig::from_vars(&var)?;
         Ok(Self {
             jwt,
+            verification_code_key,
             iam_store,
             communities_store,
             smtp,
@@ -50,6 +56,10 @@ mod tests {
         let mut pairs = vec![
             ("JWT_SECRET", "s3cr3t-that-must-never-be-logged-ok"),
             ("JWT_EXPIRATION_TIME", "60"),
+            (
+                "VERIFICATION_CODE_KEY",
+                "a-verification-code-key-of-32-bytes-or-more",
+            ),
             ("SMTP_HOST", "mailpit"),
             ("SMTP_PORT", "1025"),
             ("SMTP_FROM", "no-reply@example.com"),
@@ -114,6 +124,37 @@ mod tests {
         });
 
         assert!(matches!(result, Err(ConfigError::Missing("SMTP_HOST"))));
+    }
+
+    /// D24: sin la clave de los códigos, el servidor no arranca.
+    #[test]
+    fn requires_the_verification_code_key() {
+        let result = AppConfig::from_vars(|name| {
+            (name != "VERIFICATION_CODE_KEY")
+                .then(|| with_stores(&[])(name))
+                .flatten()
+        });
+
+        assert!(matches!(
+            result,
+            Err(ConfigError::Missing("VERIFICATION_CODE_KEY"))
+        ));
+    }
+
+    #[test]
+    fn a_short_verification_code_key_stops_the_start() {
+        let result = AppConfig::from_vars(|name| {
+            if name == "VERIFICATION_CODE_KEY" {
+                Some("short-key".to_string())
+            } else {
+                with_stores(&[])(name)
+            }
+        });
+
+        assert!(matches!(
+            result,
+            Err(ConfigError::Invalid("VERIFICATION_CODE_KEY"))
+        ));
     }
 
     #[test]

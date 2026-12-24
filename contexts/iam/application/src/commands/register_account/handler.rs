@@ -7,9 +7,9 @@ use super::{
                 account_repository::AccountRepository, dtos::account_payloads::AccountInsertion,
                 password_hashing_service::PasswordHashingService,
                 verification_code_delivery_gateway::VerificationCodeDeliveryGateway,
-                verification_code_service::VerificationCodeService,
             },
         },
+        workflows::issue_verification_code::IssueVerificationCodeWorkflow,
     },
     PasswordRejection, RegisterAccountCommand, RegisterAccountError, RegisterAccountField,
     RegisterAccountResource, RegisterAccountResponse,
@@ -24,9 +24,10 @@ use kernel::{BoxFuture, Failure, FaultReporter, IdGenerator};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): asks the factory for a draft, checks for conflicts
-/// with its normalized values, hashes, takes the id and the verification
-/// code from their ports, creates the account, saves it, delivers the code
-/// and maps it.
+/// with its normalized values, hashes, takes the id from its port and a new
+/// verification code from `IssueVerificationCodeWorkflow`, creates the
+/// account with the code's digest (D24), saves it, delivers the code and
+/// maps it.
 ///
 /// The order is fixed by `apps/server/tests/`: the factory's rules (password,
 /// username, email), then the email conflict, then the username conflict.
@@ -34,7 +35,7 @@ pub struct RegisterAccountHandler {
     account_repository: Arc<dyn AccountRepository>,
     password_hasher: Arc<dyn PasswordHashingService>,
     id_generator: Arc<dyn IdGenerator>,
-    verification_codes: Arc<dyn VerificationCodeService>,
+    code_issuance: Arc<IssueVerificationCodeWorkflow>,
     code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
     /// D32: the only `Fault` this use case reports instead of returning
     /// (see `execute`). A deviation accepted from ERR-4, which leaves the
@@ -47,7 +48,7 @@ impl RegisterAccountHandler {
         account_repository: Arc<dyn AccountRepository>,
         password_hasher: Arc<dyn PasswordHashingService>,
         id_generator: Arc<dyn IdGenerator>,
-        verification_codes: Arc<dyn VerificationCodeService>,
+        code_issuance: Arc<IssueVerificationCodeWorkflow>,
         code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
         faults: Arc<dyn FaultReporter>,
     ) -> Self {
@@ -55,7 +56,7 @@ impl RegisterAccountHandler {
             account_repository,
             password_hasher,
             id_generator,
-            verification_codes,
+            code_issuance,
             code_delivery,
             faults,
         }
@@ -115,8 +116,11 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
             let hashed_password = self.password_hasher.hash(&cmd.password).await?;
 
             let id = AccountId::new(self.id_generator.next_id());
-            let code = self.verification_codes.generate().await?;
-            let account = Account::create(id, draft, hashed_password, code);
+            // D24: the account keeps the digest, bound to its id; the code
+            // exists only to be delivered.
+            let issued = self.code_issuance.run(&id).await?;
+            let account =
+                Account::create(id, draft, hashed_password, issued.digest, issued.issued_at);
 
             // The reads above only fail fast; the guarantee is the answer of
             // `insert` (PER-3).
@@ -135,7 +139,11 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
             // (it would be a 500 for a registration that happened), and the
             // user asks for a resend. The `Fault` of the gateway never carries
             // the code (port contract).
-            if let Err(fault) = self.code_delivery.deliver(account.email(), &code).await {
+            if let Err(fault) = self
+                .code_delivery
+                .deliver(account.email(), &issued.code)
+                .await
+            {
                 self.faults.report(&fault);
             }
 
@@ -152,16 +160,17 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
 mod tests {
     use super::{
         super::super::super::testing::{
-            AccountOperation, FakeAccountAdapter, FixedIdGeneratorAdapter,
+            AccountOperation, FakeAccountAdapter, FakeClockAdapter, FixedIdGeneratorAdapter,
             FixedPasswordHashingAdapter, FixedVerificationCodeAdapter, PasswordHashingOperation,
-            SpyFaultReporterAdapter, SpyVerificationCodeDeliveryAdapter, block_on,
+            SpyFaultReporterAdapter, SpyVerificationCodeDeliveryAdapter,
+            SpyVerificationCodeHashingAdapter, block_on,
         },
         *,
     };
     use iam_domain::model::account::{
-        account_status::AccountStatus, code_validation::CodeValidation,
-        hashed_password::HashedPassword,
+        account_status::AccountStatus, hashed_password::HashedPassword, pending_code::PendingCode,
     };
+    use std::time::{Duration, SystemTime};
 
     type Outcome = Result<RegisterAccountResponse, Failure<RegisterAccountError>>;
 
@@ -181,6 +190,20 @@ mod tests {
 
     const CODE: u32 = 456_456;
 
+    /// The clock's `now` during each registration.
+    fn now() -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_123)
+    }
+
+    /// Issues `codes` with the hashing double, at `now()`.
+    fn issuing(codes: FixedVerificationCodeAdapter) -> Arc<IssueVerificationCodeWorkflow> {
+        Arc::new(IssueVerificationCodeWorkflow::new(
+            Arc::new(codes),
+            Arc::new(SpyVerificationCodeHashingAdapter::new()),
+            Arc::new(FakeClockAdapter::at(now())),
+        ))
+    }
+
     const HASH: &str =
         "$2b$12$12345678901234567890123456789012345673434534534534346346346346346890123456789012";
 
@@ -192,7 +215,8 @@ mod tests {
             AccountId::new(format!("id-{username}")),
             draft,
             HashedPassword::new(HASH.to_string()).expect("invariante: hash de prueba válido"),
-            CodeValidation::new(CODE).expect("invariante: código de prueba válido"),
+            SpyVerificationCodeHashingAdapter::digest_of(CODE),
+            now(),
         )
     }
 
@@ -216,7 +240,7 @@ mod tests {
                 repo,
                 Arc::new(FixedPasswordHashingAdapter::new()),
                 Arc::new(FixedIdGeneratorAdapter(ID)),
-                Arc::new(FixedVerificationCodeAdapter::new(CODE)),
+                issuing(FixedVerificationCodeAdapter::new(CODE)),
                 delivery,
                 faults,
             )
@@ -310,8 +334,37 @@ mod tests {
         assert_eq!(saved.id().as_str(), ID);
     }
 
+    /// D24: the digest of the code is bound to the new account, by the id
+    /// it is inserted with.
     #[test]
-    fn registers_pending_verification_with_the_generated_code() {
+    fn hashes_the_code_for_the_generated_id() {
+        let hasher = Arc::new(SpyVerificationCodeHashingAdapter::new());
+        let issuance = Arc::new(IssueVerificationCodeWorkflow::new(
+            Arc::new(FixedVerificationCodeAdapter::new(CODE)),
+            hasher.clone(),
+            Arc::new(FakeClockAdapter::at(now())),
+        ));
+
+        block_on(
+            RegisterAccountHandler::new(
+                Arc::new(FakeAccountAdapter::empty()),
+                Arc::new(FixedPasswordHashingAdapter::new()),
+                Arc::new(FixedIdGeneratorAdapter(ID)),
+                issuance,
+                Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
+                Arc::new(SpyFaultReporterAdapter::new()),
+            )
+            .execute(valid_input()),
+        )
+        .expect("registro válido");
+
+        assert_eq!(hasher.hashed_for(), vec![AccountId::new(ID.to_string())]);
+    }
+
+    /// D24, D25: the account keeps the digest of the generated code,
+    /// issued now and with no failed attempts; never the code.
+    #[test]
+    fn registers_pending_verification_with_the_digest_of_the_generated_code() {
         let repo = Arc::new(FakeAccountAdapter::empty());
 
         register_with(repo.clone(), valid_input()).expect("registro válido");
@@ -322,8 +375,10 @@ mod tests {
         assert_eq!(
             *saved.status(),
             AccountStatus::Registered {
-                code_validation: CodeValidation::new(CODE)
-                    .expect("invariante: código de prueba válido")
+                pending: PendingCode::issue(
+                    SpyVerificationCodeHashingAdapter::digest_of(CODE),
+                    now(),
+                ),
             }
         );
     }
@@ -335,7 +390,7 @@ mod tests {
             repo.clone(),
             Arc::new(FixedPasswordHashingAdapter::new()),
             Arc::new(FixedIdGeneratorAdapter(ID)),
-            Arc::new(FixedVerificationCodeAdapter::failing()),
+            issuing(FixedVerificationCodeAdapter::failing()),
             Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
             Arc::new(SpyFaultReporterAdapter::new()),
         );
@@ -659,7 +714,7 @@ mod tests {
             Arc::new(FakeAccountAdapter::empty()),
             hasher,
             Arc::new(FixedIdGeneratorAdapter(ID)),
-            Arc::new(FixedVerificationCodeAdapter::new(CODE)),
+            issuing(FixedVerificationCodeAdapter::new(CODE)),
             Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
             Arc::new(SpyFaultReporterAdapter::new()),
         );
@@ -679,7 +734,7 @@ mod tests {
             Arc::new(FakeAccountAdapter::empty()),
             hasher,
             Arc::new(FixedIdGeneratorAdapter(ID)),
-            Arc::new(FixedVerificationCodeAdapter::new(CODE)),
+            issuing(FixedVerificationCodeAdapter::new(CODE)),
             Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
             Arc::new(SpyFaultReporterAdapter::new()),
         );

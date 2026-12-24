@@ -8,9 +8,12 @@ mod common;
 
 use common::*;
 use http::{Request, StatusCode, header};
-use iam_application::testing::SpyVerificationCodeDeliveryAdapter;
+use iam_application::testing::{FakeClockAdapter, SpyVerificationCodeDeliveryAdapter};
 use serde_json::json;
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
 // ---------- /auth/register ----------
 
@@ -637,6 +640,114 @@ async fn register_resend_and_verify_with_the_new_code_while_the_old_one_fails() 
     );
     let token = authenticated.body["token"].as_str().expect("token");
     assert_eq!(subject_of(token), registered.body["uuid"]);
+}
+
+/// A code other than `VERIFICATION_CODE`, for the failed attempts.
+const WRONG_CODE: u32 = 100_000;
+
+/// How long a code confirms (D24).
+const CODE_LIFETIME: Duration = Duration::from_secs(30 * 60);
+
+fn assert_invalid_verification(response: &TestResponse) {
+    assert_error(
+        response,
+        StatusCode::BAD_REQUEST,
+        "IAM_ACCOUNT_INVALID_VERIFICATION",
+        "Verification process is invalid.",
+    );
+}
+
+fn assert_code_expired(response: &TestResponse) {
+    assert_error(
+        response,
+        StatusCode::BAD_REQUEST,
+        "IAM_VERIFICATION_CODE_EXPIRED",
+        "The verification code has expired. Please request a new one.",
+    );
+}
+
+/// D25, D29: failed attempts 1 to 4 answer the 400 of a wrong code; the
+/// fifth, the one that spends the code, answers that it expired.
+#[tokio::test]
+async fn verify_with_five_wrong_codes_returns_invalid_verification_four_times_then_code_expired() {
+    let app = app().await;
+    register(&app, "ana", "ana@example.com", PASSWORD).await;
+
+    for attempt in 1..=4 {
+        let response = verify(&app, "ana@example.com", WRONG_CODE).await;
+
+        assert_eq!(
+            response.status,
+            StatusCode::BAD_REQUEST,
+            "attempt {attempt}"
+        );
+        assert_invalid_verification(&response);
+    }
+    let fifth = verify(&app, "ana@example.com", WRONG_CODE).await;
+
+    assert_code_expired(&fifth);
+}
+
+/// D29: once the code ran out of attempts, even the right one answers that
+/// it expired, and the account cannot sign in.
+#[tokio::test]
+async fn verify_with_the_right_code_after_five_wrong_ones_returns_code_expired() {
+    let app = app().await;
+    register(&app, "ana", "ana@example.com", PASSWORD).await;
+    for _ in 0..5 {
+        verify(&app, "ana@example.com", WRONG_CODE).await;
+    }
+
+    let response = verify(&app, "ana@example.com", VERIFICATION_CODE).await;
+    let authenticated = authenticate(&app, "ana", PASSWORD).await;
+
+    assert_code_expired(&response);
+    assert_eq!(authenticated.status, StatusCode::UNAUTHORIZED);
+}
+
+/// D24: at exactly 30 minutes, the right code still verifies.
+#[tokio::test]
+async fn verify_with_the_right_code_at_thirty_minutes_returns_200() {
+    let clock = Arc::new(FakeClockAdapter::at(SystemTime::now()));
+    let app = app_at(clock.clone()).await;
+    register(&app, "ana", "ana@example.com", PASSWORD).await;
+    clock.advance(CODE_LIFETIME);
+
+    let response = verify(&app, "ana@example.com", VERIFICATION_CODE).await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw_body);
+}
+
+/// D24, D29: past 30 minutes, the right code answers that it expired.
+#[tokio::test]
+async fn verify_with_the_right_code_past_thirty_minutes_returns_code_expired() {
+    let clock = Arc::new(FakeClockAdapter::at(SystemTime::now()));
+    let app = app_at(clock.clone()).await;
+    register(&app, "ana", "ana@example.com", PASSWORD).await;
+    clock.advance(CODE_LIFETIME + Duration::from_secs(1));
+
+    let response = verify(&app, "ana@example.com", VERIFICATION_CODE).await;
+
+    assert_code_expired(&response);
+}
+
+/// D23, D25: a resend after the code ran out brings a new code with its
+/// five attempts, and it verifies.
+#[tokio::test]
+async fn resend_after_the_code_ran_out_verifies_with_the_new_code() {
+    let app = app_resending(Arc::new(SpyVerificationCodeDeliveryAdapter::new())).await;
+    let [old_code, new_code] = RESENT_CODES;
+    register(&app, "ana", "ana@example.com", PASSWORD).await;
+    for _ in 0..5 {
+        verify(&app, "ana@example.com", WRONG_CODE).await;
+    }
+    assert_code_expired(&verify(&app, "ana@example.com", old_code).await);
+
+    let resent = resend(&app, "ana@example.com").await;
+    let verified = verify(&app, "ana@example.com", new_code).await;
+
+    assert_eq!(resent.status, StatusCode::ACCEPTED, "{}", resent.raw_body);
+    assert_eq!(verified.status, StatusCode::OK, "{}", verified.raw_body);
 }
 
 /// D21: an account that is already verified answers 409.
