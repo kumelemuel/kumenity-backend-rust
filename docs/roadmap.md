@@ -5,7 +5,7 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-23, con el trabajo 4 (límites de frecuencia en `identify`, `register`, `authenticate` y `verify`, #101) hecho.
+Última revisión: 2026-12-23, con el trabajo 5 (publicación de la imagen en GHCR, #PR) hecho.
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -36,10 +36,12 @@ después de la adopción van en «Decisiones cerradas», en este documento.
 
 | Código con HMAC, vencimiento e intentos (D24, D25, D29, trabajo 3; cierra «se hace» #12) | El código ya no se guarda: `Account` guarda un `PendingCode` con el digest (`CodeDigest`, 32 bytes opacos, `PartialEq` en tiempo constante escrito con std, `Debug` oculto), el momento de emisión y los intentos fallidos. `Account::confirm(digest, now)` decide: vencido (más de 30 minutos, `CODE_LIFETIME`) o agotado, `CodeExpired` aunque sea el código correcto; incorrecto, suma un intento y responde `Confirmation::WrongCode`, o `Exhausted` si llegó a 5 (`MAX_FAILED_ATTEMPTS`); correcto y vigente, `Confirmed`. `create` y `renew_code` reciben el digest y `now`, con los intentos en 0 (el reenvío trae 5 intentos y 30 minutos nuevos). Puerto `VerificationCodeHashingService`, con su batería, el doble `SpyVerificationCodeHashingAdapter` y `HmacVerificationCodeHashingAdapter` (`hmac` y `sha2`, HMAC-SHA256 de un prefijo de dominio, el largo del id de la cuenta en 8 bytes, el id y el código, fijado con un vector calculado con `openssl`: el mismo código en dos cuentas da digests distintos). `IssueVerificationCodeWorkflow` (genera, hashea y sella con el `Clock` del kernel) lo comparten el alta y el reenvío. `VerifyAccountHandler` guarda también el intento fallido antes de responder, con el reintento ante `Stale` de D26: un intento no se pierde ni se cuenta dos veces. `VERIFICATION_CODE_KEY` es obligatoria, de 32 bytes o más y distinta de `JWT_SECRET`; sin ella, el servidor no arranca. `IamAdapters` suma `code_hasher` y `clock`, y el limitador de frecuencia usa ese mismo reloj. Migración `hash_verification_code`: `verification_code` pasa a `code_digest` (`BYTEA`, 32 bytes), `code_issued_at` (`TIMESTAMPTZ`) y `code_failed_attempts` (`SMALLINT`, 0 a 5). Los códigos que ya estaban guardados en claro quedan vencidos y agotados, y hace falta pedir un reenvío. Sin usuarios reales, vaciar las bases de desarrollo también sirve. **Contrato HTTP de `/auth/verify` (D29, deliberado):** el quinto intento fallido, y un código vencido o agotado aunque sea el correcto, responden 400 `IAM_VERIFICATION_CODE_EXPIRED`. Los intentos 1 a 4 siguen respondiendo 400 `IAM_ACCOUNT_INVALID_VERIFICATION`, y la cuenta ya verificada, 409. | #100 |
 | Límites de frecuencia en cuatro endpoints (D27, D30, D31, trabajo 4; cierra «se hace» #11 como aceptado) | Por IP en `identify` (20 por minuto), `register` (5 por hora), `authenticate` (10 por minuto) y `verify` (20 por minuto), y por identificador más IP en `authenticate` (5 por minuto: el mismo username desde otra IP tiene su propio contador; ver D31). Al superarlos, 429 `IAM_RATE_LIMITED` con `Retry-After`, como el reenvío. Cada ruta tiene su propio contador por IP (`iam:{ruta}:ip:…`), y lo fija un test. Se aplican en `iam-api`, antes del caso de uso, con `RateLimiting::refuse` (`contexts/iam/api/src/rate_limits.rs`), que también usa el reenvío, sin cambiar su comportamiento: primero la IP y después las demás claves, en orden. Un intento limitado por IP no cuenta para el identificador. Las claves que siguen a la de la IP la reciben (`iam:authenticate:identifier:{ip}:{digest}`). **Clave del identificador:** `Username::lookup_key` en el dominio (la `key()` del username, o, si no es un username válido, el texto recortado y en minúsculas), expuesta por `AuthenticateAccountCommand::lookup_key` porque `iam-api` no ve el dominio. Así, otras mayúsculas o espacios alrededor del mismo username comparten el límite desde una IP, y lo fija un test HTTP. Otro test fija que agotarlo desde una IP no bloquea la cuenta desde otra. **Claves acotadas:** la parte de la clave que viene del texto del cliente (ese identificador y el email del reenvío) es un digest de 64 bits (`text_key`, `DefaultHasher` de std), así que un texto de 2 MB ocupa lo mismo que uno corto. Lo señaló el revisor de arquitectura. Umbrales opcionales, con los valores de D31: `RATE_LIMIT_IDENTIFY_PER_IP_PER_MINUTE`, `RATE_LIMIT_REGISTER_PER_IP_PER_HOUR`, `RATE_LIMIT_AUTHENTICATE_PER_IP_PER_MINUTE`, `RATE_LIMIT_AUTHENTICATE_PER_IDENTIFIER_PER_MINUTE` y `RATE_LIMIT_VERIFY_PER_IP_PER_MINUTE`. Un 0, o algo que no es un número, detiene el arranque. `ConnectionAddress` lee la dirección por el extractor `ConnectInfo` de axum, que también toma la de un `MockConnectInfo`. Sin ninguna de las dos, el endpoint sigue respondiendo 500 (falla cerrado). `build_app_with` recibe el `RateLimitConfig`. El helper de `apps/server/tests/common` aplica `MockConnectInfo` y umbrales altos en los cuatro endpoints (el reenvío queda con D31), y `app_with_d31_limits()` tiene los de D31, sobre un reloj fijo. Ningún test existente de `apps/server/tests/` cambió. **Contrato HTTP: agrega** el 429 a los cuatro endpoints, y sus respuestas de hoy no cambian. | #101 |
+| Publicación de la imagen en GHCR (D28, trabajo 5) | `.github/workflows/publish.yml` (reutilizable, `workflow_call`) publica `ghcr.io/kumelemuel/kumenity-backend-rust`. Lo llama el job `publish` de `ci.yml`, con `needs: [rust, rust-containers, docker]` y un `if` que exige un push a `main` o de un tag `v*`: en un PR queda omitido, como muestra el PR de prueba (la evidencia está en la descripción de #PR). El CI corre también en los tags `v*`. Solo usa el `GITHUB_TOKEN`, con `packages: write` únicamente en ese job, sin credenciales nuevas. **Etiquetas:** en `main`, el SHA completo del commit y `main`; en un tag, el SHA y el nombre del tag tal cual (`v1.2.0`). Un tag que apunta a un commit fuera de `main`, o cuyo nombre no es una etiqueta de imagen válida, hace fallar el job sin publicar. No hay `latest`. Solo `linux/amd64` (arm64 queda diferido). La procedencia (`provenance: mode=max`) y el SBOM (`sbom: true`) los genera BuildKit y van adjuntos a la imagen como atestaciones, sin acciones externas. Etiquetas OCI `source`, `revision`, `version`, `created` y `title`. | #PR |
 
 CI hoy: los jobs `rust` (fmt, clippy y tests), `rust-containers` (baterías
 contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
-(imagen y `HEALTHCHECK`).
+(imagen y `HEALTHCHECK`), y `publish`, que solo corre en `main` y en los tags `v*`
+(publicación en GHCR, `publish.yml`).
 
 ## Pendiente, en orden
 
@@ -80,7 +82,7 @@ contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
 ### 3. Antes del primer despliegue con usuarios (D20)
 
 Seis trabajos. El 1 (#97), el 2 (2a en #98, 2b en #99), el 3 (#100) y el 4
-(#101) ya están hechos, en «Hecho». Queda el 5; el 6 no depende de los otros y
+(#101) y el 5 (#PR) ya están hechos, en «Hecho». Queda el 6, que no depende de los otros y
 va en cualquier momento antes del despliegue. Cada uno va en su propio PR (o en
 varios, si pasa de M). Tamaños como en la adopción: XS (<50 líneas), S (<200), M (<500)
 y L (>500).
@@ -91,7 +93,7 @@ y L (>500).
 | 2 | ~~Entrega del código y reenvío~~ **Hecho (2a #98, 2b #99)** | D23, D31 | #13 | L (dos PRs de M) | **Agregó** el endpoint de reenvío (2b) |
 | 3 | ~~Código con HMAC, vencimiento e intentos~~ **Hecho (#100)** | D24, D25, D29 | #12 | M | **Modificó** `/auth/verify` (D29, deliberado) |
 | 4 | ~~Límite de frecuencia~~ **Hecho (#101)** | D27, D30, D31 | #11 | M | **Agregó** el 429 a cuatro endpoints existentes |
-| 5 | Publicación de la imagen en GHCR | D28 | — | S | No cambia |
+| 5 | ~~Publicación de la imagen en GHCR~~ **Hecho (#PR)** | D28 | — | S | No cambia |
 | 6 | Usernames con caracteres latinos explícitos y clave plegada solo con std | D33 | — | S | **Modifica** `register`, `identify` y `authenticate` (D33, deliberado; ver abajo) |
 
 #### 1. Concurrencia optimista en `save` (D26). Hecho en #97
@@ -148,12 +150,19 @@ Lo que quedó está en «Hecho». Para los trabajos siguientes:
 - `RATE_LIMIT_TRUSTED_PROXY_HOPS` se fija cuando se elija el destino del
   despliegue.
 
-#### 5. Publicación de la imagen en GHCR (D28). Tamaño S
+#### 5. Publicación de la imagen en GHCR (D28). Hecho en #PR
 
-- Un job de Actions publica la imagen en GitHub Container Registry con el
-  `GITHUB_TOKEN` del workflow (`packages: write`), después de que pase el job
-  `docker`. Las etiquetas (SHA, `latest`, versiones) se fijan en ese PR.
-- No cubre el destino del despliegue, que sigue abierto.
+Lo que quedó está en «Hecho». Para lo que sigue:
+
+- **Visibilidad del paquete.** El primer push crea el paquete en GHCR, y GitHub
+  lo deja privado aunque el repo sea público. Si la imagen se quiere pública,
+  lo cambia el usuario en la configuración del paquete. El enlace al repo lo
+  da la etiqueta `org.opencontainers.image.source`.
+- **arm64** se decide con el destino del despliegue (ver «Decisiones
+  diferidas»).
+- **El camino de los tags `v*` no se probó todavía**: corre la primera vez que
+  se cree uno.
+- No cubre el destino del despliegue, que sigue diferido.
 - **Contrato HTTP: no cambia.**
 
 #### 6. Usernames con caracteres latinos explícitos y clave plegada solo con std (D33). Tamaño S
@@ -359,7 +368,8 @@ D22.
   `identify`, `register`, `authenticate` y `verify`.
 - **D28. La imagen se publica en GHCR.** Desde Actions, con el
   `GITHUB_TOKEN` del workflow. Cierra la mitad «registro» de la decisión
-  sobre imágenes y despliegue; el destino queda diferido. Trabajo 5.
+  sobre imágenes y despliegue; el destino queda diferido. Trabajo 5, hecho
+  en #PR: etiquetas SHA, `main` y el nombre del tag `v*`, solo amd64.
 - **D29. Código vencido o agotado: 400 `IAM_VERIFICATION_CODE_EXPIRED`.**
   `/auth/verify` responde el mismo `code` para los dos casos. El quinto
   intento fallido, el que agota el código, responde directamente
@@ -449,9 +459,10 @@ Estas quedan diferidas, cada una con la condición que la reabre.
 
 | Decisión | Dónde nace | Se toma cuando |
 |---|---|---|
-| Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y el valor de `RATE_LIMIT_TRUSTED_PROXY_HOPS` (la IP detrás de un proxy, configurable desde 2b) | Este roadmap | Con el trabajo 5, al publicar la imagen |
+| Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y el valor de `RATE_LIMIT_TRUSTED_PROXY_HOPS` (la IP detrás de un proxy, configurable desde 2b) | Este roadmap | Al elegir dónde corre la imagen (ya se publica en GHCR desde #PR) |
 | El contador de miembros: en el agregado, consultado o garantizado por la base | ADR 0002, T2 | Cuando exista `Membership` |
 | Dónde vive el contrato de los eventos entre contextos | ADR 0002, PER-2 | Con el primer flujo entre contextos |
 | Admitir Latin Extended-A en el username («č», «ł», «ő») | D33 | Con su disparador: usuarios de idiomas que necesiten letras de ese bloque |
 | Dónde vive un almacén compartido de los límites (D31): hoy el limitador está en `edge-http` como desviación aceptada, y ni `infrastructure/*` ni `apps/server` son lugares válidos | 2b (#99), revisor de arquitectura | Con la respuesta de ai-harness a la propuesta, o con el disparador de D31 (más de una instancia) |
+| Publicar también `linux/arm64` | Trabajo 5 (#PR) | Con el destino del despliegue, si corre en arm64 |
 | Retomar el caso de estudio políglota | ADR 0002, DR8 | Con su disparador: el proyecto vuelve a pedir un contexto en otra familia de base |

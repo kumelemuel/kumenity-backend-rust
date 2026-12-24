@@ -1,0 +1,101 @@
+name: Publish image
+
+# Publica la imagen del servidor en GitHub Container Registry (D28):
+# ghcr.io/kumelemuel/kumenity-backend-rust.
+#
+# No tiene disparadores propios: la llama el job `publish` de ci.yml, que
+# corre solo en un push a `main` o de un tag `v*`, y solo después de que los
+# jobs `rust`, `rust-containers` y `docker` pasen en verde. Desde un PR no
+# corre nunca.
+#
+# Etiquetas:
+# - push a `main`: el SHA completo del commit y `main`;
+# - tag `v*` (sobre un commit que está en `main`): el SHA y el nombre del tag
+#   tal cual (`v1.2.0`).
+#
+# Credenciales: solo el GITHUB_TOKEN del workflow, con `packages: write`.
+# Solo linux/amd64; arm64 queda diferido hasta elegir el destino del
+# despliegue. La procedencia (provenance, SLSA) y el SBOM los genera BuildKit
+# y van adjuntos a la imagen como atestaciones.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # El nombre del tag llega por variable de entorno, nunca interpolado en
+      # el script.
+      - name: Tags
+        id: tags
+        env:
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          image=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
+          tags="$image:$SHA"
+          case "$REF" in
+            refs/heads/main)
+              tags="$tags,$image:main"
+              version=""
+              ;;
+            refs/tags/v*)
+              # Un nombre de etiqueta de Docker: hasta 128 caracteres de
+              # [A-Za-z0-9_.-], sin empezar por punto ni guion.
+              [[ "$REF_NAME" =~ ^v[A-Za-z0-9_.-]{1,127}$ ]] \
+                || { echo "::error::el tag $REF_NAME no es una etiqueta de imagen válida"; exit 1; }
+              git fetch --no-tags origin main
+              git merge-base --is-ancestor "$SHA" origin/main \
+                || { echo "::error::el tag $REF_NAME apunta a un commit que no está en main"; exit 1; }
+              tags="$tags,$image:$REF_NAME"
+              version="$REF_NAME"
+              ;;
+            *)
+              echo "::error::publish solo corre en main o en un tag v*, no en $REF"
+              exit 1
+              ;;
+          esac
+          {
+            echo "tags=$tags"
+            echo "version=$version"
+            echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.tags.outputs.version }}
+            org.opencontainers.image.created=${{ steps.tags.outputs.created }}
+            org.opencontainers.image.title=kumenity-backend-rust
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
