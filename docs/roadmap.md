@@ -5,7 +5,7 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-23, con el trabajo 5 (publicación de la imagen en GHCR, #102) hecho.
+Última revisión: 2026-12-23, con el trabajo 6 (usernames con caracteres latinos explícitos, #PR) hecho: los seis trabajos antes del primer despliegue están hechos.
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -37,6 +37,7 @@ después de la adopción van en «Decisiones cerradas», en este documento.
 | Código con HMAC, vencimiento e intentos (D24, D25, D29, trabajo 3; cierra «se hace» #12) | El código ya no se guarda: `Account` guarda un `PendingCode` con el digest (`CodeDigest`, 32 bytes opacos, `PartialEq` en tiempo constante escrito con std, `Debug` oculto), el momento de emisión y los intentos fallidos. `Account::confirm(digest, now)` decide: vencido (más de 30 minutos, `CODE_LIFETIME`) o agotado, `CodeExpired` aunque sea el código correcto; incorrecto, suma un intento y responde `Confirmation::WrongCode`, o `Exhausted` si llegó a 5 (`MAX_FAILED_ATTEMPTS`); correcto y vigente, `Confirmed`. `create` y `renew_code` reciben el digest y `now`, con los intentos en 0 (el reenvío trae 5 intentos y 30 minutos nuevos). Puerto `VerificationCodeHashingService`, con su batería, el doble `SpyVerificationCodeHashingAdapter` y `HmacVerificationCodeHashingAdapter` (`hmac` y `sha2`, HMAC-SHA256 de un prefijo de dominio, el largo del id de la cuenta en 8 bytes, el id y el código, fijado con un vector calculado con `openssl`: el mismo código en dos cuentas da digests distintos). `IssueVerificationCodeWorkflow` (genera, hashea y sella con el `Clock` del kernel) lo comparten el alta y el reenvío. `VerifyAccountHandler` guarda también el intento fallido antes de responder, con el reintento ante `Stale` de D26: un intento no se pierde ni se cuenta dos veces. `VERIFICATION_CODE_KEY` es obligatoria, de 32 bytes o más y distinta de `JWT_SECRET`; sin ella, el servidor no arranca. `IamAdapters` suma `code_hasher` y `clock`, y el limitador de frecuencia usa ese mismo reloj. Migración `hash_verification_code`: `verification_code` pasa a `code_digest` (`BYTEA`, 32 bytes), `code_issued_at` (`TIMESTAMPTZ`) y `code_failed_attempts` (`SMALLINT`, 0 a 5). Los códigos que ya estaban guardados en claro quedan vencidos y agotados, y hace falta pedir un reenvío. Sin usuarios reales, vaciar las bases de desarrollo también sirve. **Contrato HTTP de `/auth/verify` (D29, deliberado):** el quinto intento fallido, y un código vencido o agotado aunque sea el correcto, responden 400 `IAM_VERIFICATION_CODE_EXPIRED`. Los intentos 1 a 4 siguen respondiendo 400 `IAM_ACCOUNT_INVALID_VERIFICATION`, y la cuenta ya verificada, 409. | #100 |
 | Límites de frecuencia en cuatro endpoints (D27, D30, D31, trabajo 4; cierra «se hace» #11 como aceptado) | Por IP en `identify` (20 por minuto), `register` (5 por hora), `authenticate` (10 por minuto) y `verify` (20 por minuto), y por identificador más IP en `authenticate` (5 por minuto: el mismo username desde otra IP tiene su propio contador; ver D31). Al superarlos, 429 `IAM_RATE_LIMITED` con `Retry-After`, como el reenvío. Cada ruta tiene su propio contador por IP (`iam:{ruta}:ip:…`), y lo fija un test. Se aplican en `iam-api`, antes del caso de uso, con `RateLimiting::refuse` (`contexts/iam/api/src/rate_limits.rs`), que también usa el reenvío, sin cambiar su comportamiento: primero la IP y después las demás claves, en orden. Un intento limitado por IP no cuenta para el identificador. Las claves que siguen a la de la IP la reciben (`iam:authenticate:identifier:{ip}:{digest}`). **Clave del identificador:** `Username::lookup_key` en el dominio (la `key()` del username, o, si no es un username válido, el texto recortado y en minúsculas), expuesta por `AuthenticateAccountCommand::lookup_key` porque `iam-api` no ve el dominio. Así, otras mayúsculas o espacios alrededor del mismo username comparten el límite desde una IP, y lo fija un test HTTP. Otro test fija que agotarlo desde una IP no bloquea la cuenta desde otra. **Claves acotadas:** la parte de la clave que viene del texto del cliente (ese identificador y el email del reenvío) es un digest de 64 bits (`text_key`, `DefaultHasher` de std), así que un texto de 2 MB ocupa lo mismo que uno corto. Lo señaló el revisor de arquitectura. Umbrales opcionales, con los valores de D31: `RATE_LIMIT_IDENTIFY_PER_IP_PER_MINUTE`, `RATE_LIMIT_REGISTER_PER_IP_PER_HOUR`, `RATE_LIMIT_AUTHENTICATE_PER_IP_PER_MINUTE`, `RATE_LIMIT_AUTHENTICATE_PER_IDENTIFIER_PER_MINUTE` y `RATE_LIMIT_VERIFY_PER_IP_PER_MINUTE`. Un 0, o algo que no es un número, detiene el arranque. `ConnectionAddress` lee la dirección por el extractor `ConnectInfo` de axum, que también toma la de un `MockConnectInfo`. Sin ninguna de las dos, el endpoint sigue respondiendo 500 (falla cerrado). `build_app_with` recibe el `RateLimitConfig`. El helper de `apps/server/tests/common` aplica `MockConnectInfo` y umbrales altos en los cuatro endpoints (el reenvío queda con D31), y `app_with_d31_limits()` tiene los de D31, sobre un reloj fijo. Ningún test existente de `apps/server/tests/` cambió. **Contrato HTTP: agrega** el 429 a los cuatro endpoints, y sus respuestas de hoy no cambian. | #101 |
 | Publicación de la imagen en GHCR (D28, trabajo 5) | `.github/workflows/publish.yml` (reutilizable, `workflow_call`) publica `ghcr.io/kumelemuel/kumenity-backend-rust`. Lo llama el job `publish` de `ci.yml`, con `needs: [rust, rust-containers, docker]` y un `if` que exige un push a `main` o de un tag `v*`: en un PR queda omitido, como muestra el PR de prueba (la evidencia está en la descripción de #102). El CI corre también en los tags `v*`. Solo usa el `GITHUB_TOKEN`, con `packages: write` únicamente en ese job, sin credenciales nuevas. **Etiquetas:** en `main`, el SHA completo del commit y `main`; en un tag, el SHA y el nombre del tag tal cual (`v1.2.0`). Un tag que apunta a un commit fuera de `main`, o cuyo nombre no es una etiqueta de imagen válida, hace fallar el job sin publicar. No hay `latest`. Solo `linux/amd64` (arm64 queda diferido). La procedencia (`provenance: mode=max`) y el SBOM (`sbom: true`) los genera BuildKit y van adjuntos a la imagen como atestaciones, sin acciones externas. Etiquetas OCI `source`, `revision`, `version`, `created` y `title`. | #102 |
+| Usernames con caracteres latinos explícitos y clave plegada solo con std (D33, trabajo 6; reemplaza lo aceptado sobre los homoglifos, R31) | `Username::new` compone las formas descompuestas de Latin-1 con una tabla (`COMPOSITIONS`: base más grave, agudo, circunflejo, tilde, diéresis, anillo o cedilla), valida la forma compuesta contra el conjunto explícito (`A`–`Z`, `a`–`z`, U+00C0–U+00FF sin `×` ni `÷`, dígitos, `.`, `_` y `-`) y cuenta el largo (3..=32) sobre ella. `key()` compone, pasa a minúsculas y pliega «ß» en «ss»: equivale a NFKC_Casefold dentro del conjunto, solo con std. `value()` conserva la forma escrita (D13), también la descompuesta. `lookup_key` no cambia: un identificador inválido cuenta por su texto recortado y en minúsculas, sin componer. Lo fija `every_allowed_character_has_the_expected_key`: recorre los 127 caracteres del conjunto, en mayúscula y minúscula y en forma compuesta y descompuesta, contra claves literales sacadas de NFKC + casefold de Python (Unicode 16), y comprueba que cualquier otro carácter de Unicode se rechaza. **Contrato HTTP:** cambio deliberado en `register` (400 fuera del conjunto; 409 por la forma descompuesta o por «ss» frente a «ß»), `identify` (200 con esas formas) y `authenticate` (verifica contra la cuenta con esas formas, y las formas compuesta y descompuesta comparten el límite por identificador más IP, el test anotado en #101). **Filas guardadas:** la clave de una fila cambia si el username tiene «ß» o un acento descompuesto, y una fila fuera del conjunto deja de ser válida; en los dos casos la fila pasa a ser `Fault` al leerla. Sin usuarios reales, alcanza con vaciar las bases de desarrollo. | #PR |
 
 CI hoy: los jobs `rust` (fmt, clippy y tests), `rust-containers` (baterías
 contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
@@ -81,9 +82,9 @@ contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
 
 ### 3. Antes del primer despliegue con usuarios (D20)
 
-Seis trabajos. El 1 (#97), el 2 (2a en #98, 2b en #99), el 3 (#100) y el 4
-(#101) y el 5 (#102) ya están hechos, en «Hecho». Queda el 6, que no depende de los otros y
-va en cualquier momento antes del despliegue. Cada uno va en su propio PR (o en
+Seis trabajos, todos hechos y en «Hecho»: el 1 (#97), el 2 (2a en #98, 2b
+en #99), el 3 (#100), el 4 (#101), el 5 (#102) y el 6 (#PR). Antes del primer
+despliegue queda elegir su destino (ver «Decisiones diferidas»). Cada uno va en su propio PR (o en
 varios, si pasa de M). Tamaños como en la adopción: XS (<50 líneas), S (<200), M (<500)
 y L (>500).
 
@@ -94,7 +95,7 @@ y L (>500).
 | 3 | ~~Código con HMAC, vencimiento e intentos~~ **Hecho (#100)** | D24, D25, D29 | #12 | M | **Modificó** `/auth/verify` (D29, deliberado) |
 | 4 | ~~Límite de frecuencia~~ **Hecho (#101)** | D27, D30, D31 | #11 | M | **Agregó** el 429 a cuatro endpoints existentes |
 | 5 | ~~Publicación de la imagen en GHCR~~ **Hecho (#102)** | D28 | — | S | No cambia |
-| 6 | Usernames con caracteres latinos explícitos y clave plegada solo con std | D33 | — | S | **Modifica** `register`, `identify` y `authenticate` (D33, deliberado; ver abajo) |
+| 6 | ~~Usernames con caracteres latinos explícitos y clave plegada solo con std~~ **Hecho (#PR)** | D33 | — | S | **Modificó** `register`, `identify` y `authenticate` (D33, deliberado; ver abajo) |
 
 #### 1. Concurrencia optimista en `save` (D26). Hecho en #97
 
@@ -134,12 +135,13 @@ Lo que quedó está en «Hecho». Para los trabajos siguientes:
 
 Lo que quedó está en «Hecho». Para los trabajos siguientes:
 
-- **El trabajo 6 (D33)** cambia `Username::key()`, y la clave del límite por
-  identificador de `authenticate` la sigue sola, porque `Username::lookup_key`
-  usa `key()`. Así, las formas descompuestas del mismo username compartirán
-  el límite. Ese PR suma el test HTTP: «Ana» con la «a» acentuada compuesta y
-  descompuesta agotan el mismo límite. Un identificador que no es un username
-  válido sigue contando por su texto recortado y en minúsculas, sin componer.
+- **El trabajo 6 (D33, #PR)** cambió `Username::key()`, y la clave del
+  límite por identificador de `authenticate` la siguió sola, porque
+  `Username::lookup_key` usa `key()`. Lo fija
+  `the_sixth_authenticate_for_the_composed_and_decomposed_forms_of_a_username_returns_429`:
+  «Ána» compuesta y descompuesta agotan el mismo límite. Un identificador
+  que no es un username válido sigue contando por su texto recortado y en
+  minúsculas, sin componer.
 - **La clave por cuenta del reenvío** sigue normalizando el email en
   `iam-api` (desviación aceptada en #99). Ahora guarda su digest.
 - **El límite por identificador cuenta por identificador más IP** (decisión
@@ -165,73 +167,31 @@ Lo que quedó está en «Hecho». Para lo que sigue:
 - No cubre el destino del despliegue, que sigue diferido.
 - **Contrato HTTP: no cambia.**
 
-#### 6. Usernames con caracteres latinos explícitos y clave plegada solo con std (D33). Tamaño S
+#### 6. Usernames con caracteres latinos explícitos y clave plegada solo con std (D33). Hecho en #PR
 
-- **Conjunto permitido explícito, por rangos de Unicode.** No se usa la
-  propiedad de alfabeto latino (`Script=Latin`), que incluye las formas de
-  ancho completo, las ligaduras y otras letras que no se quieren.
+Lo que quedó está en «Hecho». Para lo que sigue:
 
-  | Qué | Rango |
-  |---|---|
-  | Letras latinas básicas | U+0041–U+005A (`A`–`Z`), U+0061–U+007A (`a`–`z`) |
-  | Letras con tildes y eñes | U+00C0–U+00FF (Latin-1 Supplement), sin U+00D7 (`×`) ni U+00F7 (`÷`) |
-  | Dígitos | U+0030–U+0039 (`0`–`9`) |
-  | Separadores | U+002E (`.`), U+005F (`_`), U+002D (`-`) |
-
-  Quedan fuera, entre otras, las formas de ancho completo («Ａｎａ»,
-  U+FF21–U+FF5A), las ligaduras («ﬁ», U+FB01; «ĳ», U+0133), los superíndices
-  («²», «ª», «º», que están en Latin-1 pero fuera de U+00C0–U+00FF), los
-  dígitos de otros sistemas, cualquier otro alfabeto, los símbolos y los
-  emojis.
-- **Sin dependencias.** La clave se calcula en el dominio, y
-  `hex_2_core_depends_only_on_std_and_the_kernel` (`tools/architecture`) solo
-  admite std y el kernel. Con el conjunto explícito alcanza con std.
-  `Username::new` y `key()` siguen estos pasos, después del `trim` de hoy:
-  1. **Componer** las formas descompuestas de Latin-1 con una tabla: una
-     letra base seguida de un acento grave (U+0300), agudo (U+0301),
-     circunflejo (U+0302), tilde (U+0303), diéresis (U+0308), anillo
-     (U+030A) o cedilla (U+0327) se reemplaza por la letra compuesta del
-     rango U+00C0–U+00FF, si existe («e» más U+0301 → «é»). Un acento que no
-     compone (otra letra base, otro acento, o un segundo acento) queda suelto.
-  2. **Validar** la forma compuesta contra el conjunto. Un acento suelto, o
-     cualquier carácter fuera de los rangos, la rechaza. El largo (3..=32,
-     punto 1 de «se hace») se cuenta sobre la forma compuesta, así que la «é»
-     descompuesta vale un carácter.
-  3. **Plegar las mayúsculas:** `to_lowercase` y después «ß» → «ss».
-- **Equivale a NFKC_Casefold dentro del conjunto permitido.** En
-  U+00C0–U+00FF no hay formas de compatibilidad, así que NFKC solo compone,
-  y la única letra que el plegado de Unicode trata distinto de
-  `to_lowercase` es «ß». Fuera del conjunto no hace falta equivaler, porque
-  la validación rechaza antes de calcular la clave (por ejemplo «Ÿ»,
-  U+0178, la mayúscula de «ÿ», o «ẞ», U+1E9E).
-- `value()` conserva la forma escrita (D13). La clave se vuelve a calcular
-  desde ella al restaurar la fila.
-- **Sin skeleton de UTS #39.** Con un solo alfabeto no hay confusables entre
-  alfabetos, y el skeleton produce falsos choques como «rn» contra «m».
-- **Los nombres en otros alfabetos** irían en un nombre para mostrar aparte,
-  sin uso como identidad: ni unicidad, ni búsqueda, ni login. No es parte de
-  este trabajo.
-- Reemplaza lo aceptado en la adopción sobre los homoglifos (R31), que se
-  reevaluaba con D20.
 - **Migración de los datos guardados.** La clave se calcula en el dominio,
   nunca en la base, así que una migración SQL no puede recalcularla. Una
-  fila con un username fuera del conjunto, o con una clave que no es la que
-  calculan los pasos de arriba, pasa a ser `Fault`. Lo fijan `an_invalid_username_is_a_fault`
-  y `a_username_key_that_no_longer_matches_the_username_is_a_fault`
-  (`contexts/iam/infrastructure-postgres/tests/corrupt_data.rs`). Sin
-  usuarios reales alcanza con vaciar las bases de desarrollo, pero el PR
-  tiene que decirlo.
-- **Latin Extended-A (U+0100–U+017F) queda fuera**, así que se rechazan
-  letras como «č», «ł» u «ő». **Disparador de reevaluación:** usuarios de
-  idiomas que necesiten «č», «ł», «ő» u otras letras de ese bloque.
-  Agregarlas pide listarlas una a una (sin las ligaduras ni las formas
-  especiales del bloque: «ĳ», «ŀ», «ŉ», «ſ»), sumar sus acentos a la tabla
-  de composición (carón, ogonek, doble agudo, macrón, breve) y revisar que la
-  equivalencia con NFKC_Casefold se siga cumpliendo.
+  fila con «ß» o con un acento descompuesto queda con una clave vieja
+  (`straße` frente a `strasse`), y una fila con un carácter fuera del
+  conjunto ya no es un username válido: las dos pasan a ser `Fault` al
+  leerlas (`an_invalid_username_is_a_fault` y
+  `a_username_key_that_no_longer_matches_the_username_is_a_fault`). Una fila
+  compuesta, dentro del conjunto y sin «ß», conserva su clave. Sin usuarios
+  reales, alcanza con vaciar las bases de desarrollo
+  (`docker compose down -v`).
+- **Latin Extended-A (U+0100–U+017F) queda fuera** («č», «ł», «ő»), en
+  «Decisiones diferidas». Agregarlo pide listar sus letras una a una (sin
+  «ĳ», «ŀ», «ŉ» ni «ſ»), sumar sus acentos a `COMPOSITIONS` (carón, ogonek,
+  doble agudo, macrón, breve), ampliar la tabla del test exhaustivo y
+  revisar que la equivalencia con NFKC_Casefold se siga cumpliendo.
+- **Los nombres en otros alfabetos** irían en un nombre para mostrar aparte,
+  sin uso como identidad. No está planificado.
 
-**Cambios de contrato HTTP (deliberados):**
+**Cambios de contrato HTTP (deliberados), como quedaron:**
 
-| Endpoint | Caso | Hoy | Con D33 |
+| Endpoint | Caso | Antes | Con D33 |
 |---|---|---|---|
 | `register` | Username con caracteres fuera del conjunto: otro alfabeto, mezclado, ancho completo, ligaduras, superíndices, símbolos fuera de `.`, `_` y `-` | 201 | 400 `IAM_INVALID_USERNAME` (el `code` de hoy para un username inválido) |
 | `register` | La forma descompuesta de un username registrado con la compuesta, o al revés | 201 | 409 `IAM_ACCOUNT_USERNAME_ALREADY_EXISTS` |
@@ -243,57 +203,6 @@ Lo que quedó está en «Hecho». Para lo que sigue:
 
 Un identificador fuera del conjunto no se puede construir y, en `identify` y
 `authenticate`, responde como una cuenta inexistente (D10), como hoy.
-
-**Tests nuevos (en rojo primero):**
-
-| Capa | Archivo | Test |
-|---|---|---|
-| Dominio | `contexts/iam/domain/src/model/account/username.rs` | `accepts_latin_letters_with_accents_digits_and_separators` («José.Peña_2-b», «Straße») |
-| Dominio | ídem | `rejects_fullwidth_letters` («Ａｎａ») |
-| Dominio | ídem | `rejects_ligatures_and_superscripts` («ﬁna», «ĳsel», «ana²», «ana.ª») |
-| Dominio | ídem | `rejects_username_in_another_script` («Анна», en cirílico) |
-| Dominio | ídem | `rejects_username_that_mixes_scripts` («Аna», con la «А» cirílica) |
-| Dominio | ídem | `rejects_symbols_outside_dot_underscore_and_hyphen` («ana!», «ana+b», «ana@b», «a×b», un emoji) |
-| Dominio | ídem | `composed_and_decomposed_e_have_the_same_key` («José» con U+00E9 y con «e» más U+0301) |
-| Dominio | ídem | `eszett_and_double_s_have_the_same_key` («Straße» y «STRASSE») |
-| Dominio | ídem | `counts_length_on_the_composed_form` (32 «é» descompuestas se aceptan) |
-| Dominio | ídem | `rejects_a_combining_accent_that_does_not_compose` («x» más U+0301, «e» más U+0304, «é» más U+0300) |
-| Dominio | ídem | **`every_allowed_character_has_the_expected_key`** (exhaustivo, ver abajo) |
-| Aplicación | `contexts/iam/application/src/commands/register_account/handler.rs` | `fails_with_conflict_when_username_differs_only_in_normalization` (forma descompuesta) |
-| Aplicación | ídem | `fails_with_conflict_when_username_differs_only_in_case_folding` («Strasse» con «Straße» registrado) |
-| HTTP | `apps/server/tests/auth_api.rs` | `register_rejects_username_outside_the_allowed_characters_with_400` (otro alfabeto, mezclado, «Ａｎａ», símbolo) |
-| HTTP | ídem | `register_rejects_the_decomposed_form_of_a_taken_username_with_409` |
-| HTTP | ídem | `register_rejects_strasse_when_the_eszett_form_is_taken_with_409` |
-| HTTP | ídem | `identify_with_the_decomposed_form_returns_the_registered_username` |
-| HTTP | ídem | `identify_with_double_s_returns_the_eszett_username` |
-| HTTP | ídem | `authenticate_finds_the_account_with_the_decomposed_form` |
-| HTTP | ídem | `authenticate_finds_the_account_with_double_s` |
-
-**El test exhaustivo** recorre cada carácter del conjunto permitido (las 26
-letras básicas en mayúscula y minúscula, las 62 letras de U+00C0–U+00FF, los
-10 dígitos y los 3 separadores). Para cada uno arma un username válido, en
-mayúscula y en minúscula cuando tiene las dos dentro del rango («ß» y «ÿ» no
-tienen mayúscula en él), y en forma compuesta y descompuesta cuando la tiene,
-y afirma la clave esperada. La clave esperada sale de una tabla literal en el
-test (por ejemplo «À», «à» y «a» más U+0300 → «à»; «ß» → «ss»), no de la
-función que se prueba.
-
-Sin caso nuevo en la batería del repositorio: la clave llega calculada desde
-el dominio, y el adaptador ya la compara literalmente
-(`compares_the_username_key_by_unicode_lowercase_and_literally`).
-
-**Tests existentes que se tocan o tienen que seguir en verde:**
-
-| Archivo | Test | Qué pasa |
-|---|---|---|
-| `apps/server/tests/auth_api.rs` | `register_rejects_invalid_usernames` | Su lista suma un username en otro alfabeto, uno de ancho completo y uno con símbolos |
-| `contexts/iam/domain/src/model/account/username.rs` | `usernames_that_differ_only_in_casing_have_the_same_key` | Sigue en verde: la clave de «Ana» es «ana» |
-| `contexts/iam/domain/src/model/account/username.rs` y `apps/server/tests/auth_api.rs` | `accepts_username_of_32_accented_characters`, `register_accepts_username_of_32_accented_characters` | Siguen en verde: la «é» (U+00E9) está en el conjunto |
-| `contexts/iam/application/src/testing/contracts/account_repository.rs` | `compares_the_username_key_by_unicode_lowercase_and_literally` | Sigue en verde: «Ñandú» y «ana_b» son válidos, y `_` no es comodín. Su comentario suma la composición y «ß» → «ss» |
-| `contexts/iam/infrastructure-postgres/tests/corrupt_data.rs` | `an_invalid_username_is_a_fault`, `a_username_key_that_no_longer_matches_the_username_is_a_fault` | Siguen en verde. Son el motivo de la migración |
-| `apps/server/tests/auth_api.rs`, handlers de `identify` y `authenticate` | Los de mayúsculas y espacios (`…_in_another_casing`, `…_surrounding_spaces_…`) | Siguen en verde: el plegado sigue usando `to_lowercase` |
-| Baterías de altas concurrentes | `concurrent_inserts_of_a_key_keep_one` (usernames `race-{round}`) | Siguen en verde: el guion está admitido |
-| `contexts/iam/domain/src/model/account/username.rs` | El comentario de `Username` y de `key()` (D13 b) | Se actualiza: la clave compone y pliega «ß», además de pasar a minúsculas |
 
 ### 4. Limpieza, en cualquier momento
 
@@ -444,7 +353,7 @@ D22.
   aparte, sin uso como identidad. Es un cambio de contrato deliberado en
   `register`, `identify` y `authenticate`. Reemplaza lo aceptado sobre los
   homoglifos en la adopción (R31). Trabajo 6, tamaño S, antes del
-  despliegue. *(Rehecha tres veces el 2026-12-22: en #95 rechazaba los
+  despliegue. Hecho en #PR. *(Rehecha tres veces el 2026-12-22: en #95 rechazaba los
   alfabetos mezclados y agregaba el skeleton a la clave; en #96 admitía
   primero `Script=Latin` con clave NFC en minúsculas, y después la clave era
   NFKC_Casefold con una dependencia.)*
