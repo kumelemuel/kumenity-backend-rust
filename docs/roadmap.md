@@ -5,7 +5,7 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-23, con el trabajo 6 (usernames con caracteres latinos explícitos, #104) hecho: los seis trabajos antes del primer despliegue están hechos.
+Última revisión: 2026-12-24, con ADR 0003 (arquitectura federada: hub de identidad y servidores de comunidad). Suma lo que sirve en cualquier escenario (punto 5) y la reestructuración (punto 6), y `Membership` pasa a después de la reestructuración.
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -38,6 +38,7 @@ después de la adopción van en «Decisiones cerradas», en este documento.
 | Límites de frecuencia en cuatro endpoints (D27, D30, D31, trabajo 4; cierra «se hace» #11 como aceptado) | Por IP en `identify` (20 por minuto), `register` (5 por hora), `authenticate` (10 por minuto) y `verify` (20 por minuto), y por identificador más IP en `authenticate` (5 por minuto: el mismo username desde otra IP tiene su propio contador; ver D31). Al superarlos, 429 `IAM_RATE_LIMITED` con `Retry-After`, como el reenvío. Cada ruta tiene su propio contador por IP (`iam:{ruta}:ip:…`), y lo fija un test. Se aplican en `iam-api`, antes del caso de uso, con `RateLimiting::refuse` (`contexts/iam/api/src/rate_limits.rs`), que también usa el reenvío, sin cambiar su comportamiento: primero la IP y después las demás claves, en orden. Un intento limitado por IP no cuenta para el identificador. Las claves que siguen a la de la IP la reciben (`iam:authenticate:identifier:{ip}:{digest}`). **Clave del identificador:** `Username::lookup_key` en el dominio (la `key()` del username, o, si no es un username válido, el texto recortado y en minúsculas), expuesta por `AuthenticateAccountCommand::lookup_key` porque `iam-api` no ve el dominio. Así, otras mayúsculas o espacios alrededor del mismo username comparten el límite desde una IP, y lo fija un test HTTP. Otro test fija que agotarlo desde una IP no bloquea la cuenta desde otra. **Claves acotadas:** la parte de la clave que viene del texto del cliente (ese identificador y el email del reenvío) es un digest de 64 bits (`text_key`, `DefaultHasher` de std), así que un texto de 2 MB ocupa lo mismo que uno corto. Lo señaló el revisor de arquitectura. Umbrales opcionales, con los valores de D31: `RATE_LIMIT_IDENTIFY_PER_IP_PER_MINUTE`, `RATE_LIMIT_REGISTER_PER_IP_PER_HOUR`, `RATE_LIMIT_AUTHENTICATE_PER_IP_PER_MINUTE`, `RATE_LIMIT_AUTHENTICATE_PER_IDENTIFIER_PER_MINUTE` y `RATE_LIMIT_VERIFY_PER_IP_PER_MINUTE`. Un 0, o algo que no es un número, detiene el arranque. `ConnectionAddress` lee la dirección por el extractor `ConnectInfo` de axum, que también toma la de un `MockConnectInfo`. Sin ninguna de las dos, el endpoint sigue respondiendo 500 (falla cerrado). `build_app_with` recibe el `RateLimitConfig`. El helper de `apps/server/tests/common` aplica `MockConnectInfo` y umbrales altos en los cuatro endpoints (el reenvío queda con D31), y `app_with_d31_limits()` tiene los de D31, sobre un reloj fijo. Ningún test existente de `apps/server/tests/` cambió. **Contrato HTTP: agrega** el 429 a los cuatro endpoints, y sus respuestas de hoy no cambian. | #101 |
 | Publicación de la imagen en GHCR (D28, trabajo 5) | `.github/workflows/publish.yml` (reutilizable, `workflow_call`) publica `ghcr.io/kumelemuel/kumenity-backend-rust`. Lo llama el job `publish` de `ci.yml`, con `needs: [rust, rust-containers, docker]` y un `if` que exige un push a `main` o de un tag `v*`: en un PR queda omitido, como muestra el PR de prueba (la evidencia está en la descripción de #102). El CI corre también en los tags `v*`. Solo usa el `GITHUB_TOKEN`, con `packages: write` únicamente en ese job, sin credenciales nuevas. **Etiquetas:** en `main`, el SHA completo del commit y `main`; en un tag, el SHA y el nombre del tag tal cual (`v1.2.0`). Un tag que apunta a un commit fuera de `main`, o cuyo nombre no es una etiqueta de imagen válida, hace fallar el job sin publicar. No hay `latest`. Solo `linux/amd64` (arm64 queda diferido). La procedencia (`provenance: mode=max`) y el SBOM (`sbom: true`) los genera BuildKit y van adjuntos a la imagen como atestaciones, sin acciones externas. Etiquetas OCI `source`, `revision`, `version`, `created` y `title`. | #102 |
 | Usernames con caracteres latinos explícitos y clave plegada solo con std (D33, trabajo 6; reemplaza lo aceptado sobre los homoglifos, R31) | `Username::new` compone las formas descompuestas de Latin-1 con una tabla (`COMPOSITIONS`: base más grave, agudo, circunflejo, tilde, diéresis, anillo o cedilla), valida la forma compuesta contra el conjunto explícito (`A`–`Z`, `a`–`z`, U+00C0–U+00FF sin `×` ni `÷`, dígitos, `.`, `_` y `-`) y cuenta el largo (3..=32) sobre ella. `key()` compone, pasa a minúsculas y pliega «ß» en «ss»: equivale a NFKC_Casefold dentro del conjunto, solo con std. `value()` conserva la forma escrita (D13), también la descompuesta. `lookup_key` no cambia: un identificador inválido cuenta por su texto recortado y en minúsculas, sin componer. Lo fija `every_allowed_character_has_the_expected_key`: recorre los 127 caracteres del conjunto, en mayúscula y minúscula y en forma compuesta y descompuesta, contra claves literales sacadas de NFKC + casefold de Python (Unicode 16), y comprueba que cualquier otro carácter de Unicode se rechaza. **Contrato HTTP:** cambio deliberado en `register` (400 fuera del conjunto; 409 por la forma descompuesta o por «ss» frente a «ß»), `identify` (200 con esas formas) y `authenticate` (verifica contra la cuenta con esas formas, y las formas compuesta y descompuesta comparten el límite por identificador más IP, el test anotado en #101). **Filas guardadas:** la clave de una fila cambia si el username tiene «ß» o un acento descompuesto, y una fila fuera del conjunto deja de ser válida; en los dos casos la fila pasa a ser `Fault` al leerla. Sin usuarios reales, alcanza con vaciar las bases de desarrollo. | #104 |
+| ADR 0003: arquitectura federada | Se eligió M2: un hub con la identidad global (proveedor OIDC sobre `iam`, solo código de autorización con PKCE, firma asimétrica con `kid` y audiencia por comunidad, suite de conformidad antes de abrir a terceros), los consentimientos y el directorio de comunidades, y servidores de comunidad independientes, instalados por terceros, con cliente OIDC, sesión local, membresía y acceso de emergencia. Se descartaron M1, M3, M4 y M5, con la tabla de criterios y el motivo frente a M5. Marca en ADR 0001 y 0002 las partes que cambian: `communities` pasa a ser `directory` en el hub, y `Membership`, al servidor de comunidad. Activa el disparador de D32 (el outbox deja de ser opcional). Solo documentación. | #106 |
 
 CI hoy: los jobs `rust` (fmt, clippy y tests), `rust-containers` (baterías
 contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
@@ -210,13 +211,37 @@ Valen para cualquier destino. Salen de `docs/project-overview.md` (§4, §5 y
 | Trabajo | Por qué | Tamaño | Contrato HTTP |
 |---|---|---|---|
 | Largo máximo de la contraseña | Argon2 procesa la contraseña entera. Sin tope, una contraseña de megabytes cuesta CPU en `register` y en `authenticate`,. Los límites de frecuencia acotan cuántos intentos llegan, no cuánto cuesta cada uno | XS | **Modifica** `register` (400 sobre el tope). En `authenticate`, una contraseña sobre el tope tiene que responder como una incorrecta (D6) |
-| Rechazar `VERIFICATION_CODE_KEY` igual a `JWT_SECRET` | Las docs piden claves distintas, pero el servidor arranca con las dos iguales. Que la configuración falle al arrancar | XS | No cambia |
+| Rechazar `VERIFICATION_CODE_KEY` igual a `JWT_SECRET` | Las docs piden claves distintas, pero el servidor arranca con las dos iguales. Que la configuración falle al arrancar. Deja de hacer falta cuando los tokens sean asimétricos (punto 5): `JWT_SECRET` desaparece | XS | No cambia |
 | Límite de frecuencia en `POST /communities/create` | Es la única ruta que escribe sin límite. Por cuenta autenticada, con el limitador de D31 | S | **Agrega** el 429 |
 | Apagado ordenado con SIGTERM | El binario es PID 1 y no maneja la señal: `docker stop` espera el plazo y lo mata con SIGKILL, cortando las peticiones en curso (deducido, sin probar). `with_graceful_shutdown` con SIGTERM y SIGINT | S | No cambia |
 | Chequeos de vida y de disponibilidad separados | `/health` responde 200 aunque la base esté caída. Vida sin dependencias (el `HEALTHCHECK` de la imagen) y disponibilidad que consulte las dos bases, para que el balanceador deje de mandar tráfico sin reiniciar el proceso | S | **Agrega** la ruta de disponibilidad |
 | Registro de peticiones estructurado | `TraceLayer` está montado, pero falta `tracing-subscriber` en el workspace: no hay registro de peticiones y los fallos salen como texto en stderr. Un subscriber JSON con método, ruta, estado y duración, sin datos personales (ERR-4) | S | No cambia |
 
-### 5. Dependiente del despliegue
+### 5. Lo que sirve en cualquier escenario (ADR 0003, decisión 8)
+
+Valen con cualquier modelo (M1, M2 o M5) y van antes de la reestructuración,
+junto con los puntos 2 y 4. Todavía sin desglosar ni estimar.
+
+| Trabajo | Por qué | Contrato HTTP |
+|---|---|---|
+| Tokens asimétricos con `kid` y audiencia | Reemplazan al HS256 con `JWT_SECRET`: rotar la clave sin cortar sesiones y que un tercero verifique sin poder emitir. Pide decidir EdDSA o RS256 («Decisiones abiertas») | **Modifica** el token de `authenticate` y su verificación en las rutas protegidas |
+| Eventos de dominio y outbox | Con ADR 0003 el outbox deja de ser opcional: la propagación de cambios de contacto y de bajas a las comunidades tiene que llegar aunque la comunidad esté caída. Activa el disparador de D32: la entrega del código pasa a un suscriptor del outbox y se cierra esa desviación | No cambia, salvo que la entrega del código deja de ocurrir dentro de la petición |
+| La comunidad como frontera explícita de los datos | Todo dato que pertenece a una comunidad se guarda bajo su identificador y fuera de `iam`, y ninguna consulta cruza comunidades | No cambia: es una regla para los datos nuevos |
+
+### 6. Reestructuración en hub y servidor de comunidad (ADR 0003). Trabajo grande, sin desglosar
+
+Divide el servidor actual en dos productos, como decide ADR 0003: el hub
+(`iam` como proveedor OIDC, consentimientos y `directory`, que reemplaza a
+`communities`) y el servidor de comunidad (cliente OIDC, sesión local,
+`membership` y acceso de emergencia), con el protocolo versionado entre los
+dos y dos imágenes. La forma propuesta del monorepo está en la decisión 7 de
+ADR 0003. Se desglosa en un PR propio, con las decisiones abiertas de ADR
+0003, y antes de abrir el hub a terceros tiene que aprobar la suite de
+conformidad de OpenID. Incluye escribir los ADR de persistencia de
+`directory` y de `membership` y pasar ADR 0002 a «Reemplazado». Tamaño: L,
+en muchos PRs. Va después del punto 5.
+
+### 7. Dependiente del despliegue
 
 Se resuelven después de elegir el destino (ver «Decisiones diferidas»),
 porque la respuesta depende de él.
@@ -229,7 +254,7 @@ porque la respuesta depende de él.
 | Métricas | Los disparadores de los ADRs suponen métricas que hoy no existen | Qué recolector ofrece el destino (Prometheus, OpenTelemetry) | M |
 | Alta disponibilidad de Postgres | Una sola instancia aloja las dos bases: es el punto único de falla de los dos contextos. Respaldos, réplica y conmutación | Base administrada o propia | Sin código; operación |
 
-### 6. Limpieza, en cualquier momento
+### 8. Limpieza, en cualquier momento
 
 | # «se hace» | Trabajo | Tamaño |
 |---|---|---|
@@ -240,13 +265,17 @@ porque la respuesta depende de él.
 | 6 | Renombrar el paquete `app` a `server`. | XS |
 | 7 | Las features de `tokio` en `iam-infrastructure`, `communities-api` y `apps/server` (hoy `full`). | S |
 
-### 7. Siguiente funcionalidad del dominio
+### 9. Siguiente funcionalidad del dominio
 
-- **`Membership`** en `communities`, con su propia tabla según ADR 0002. Al
-  diseñarlo se resuelve la tensión T2 (el contador de miembros contra la
-  contención).
-- **Sesiones o tokens de refresco** en `iam`, en la misma base según ADR 0001
-  (tensión T1).
+- **`Membership`, después de la reestructuración (punto 6).** Ya no va en
+  `communities` (ADR 0003, decisión 4): es el primer contexto del servidor de
+  comunidad (`membership`), con su propio ADR de persistencia. Al diseñarlo
+  se resuelve la tensión T2 de ADR 0002 (el contador de miembros contra la
+  contención), que pasa al servidor de comunidad.
+- **Sesiones o tokens de refresco** en `iam`. *(2026-12-24)* Se revisan con
+  ADR 0003: el hub necesita su propia sesión de SSO y los códigos de
+  autorización, y la sesión de cada comunidad vive en su servidor. Entran en
+  el desglose de la reestructuración.
 
 ### Sincronizaciones con ai-harness
 
@@ -359,7 +388,9 @@ D22.
   **Disparador de reevaluación: los eventos de dominio y el outbox.** Con
   ellos, el alta registra el evento, la entrega pasa a un suscriptor que la
   reintenta desde el outbox, y el handler deja de reportar: la desviación se
-  cierra.
+  cierra. *(2026-12-24)* **Disparador activado por ADR 0003:** el outbox deja
+  de ser opcional, y el cierre de esta desviación entra en el trabajo del
+  outbox (punto 5 de «Pendiente»).
 - **D33. Usernames con un conjunto explícito de caracteres latinos.** El
   conjunto se define por rangos de Unicode, sin usar la propiedad de
   alfabeto latino: letras latinas básicas, letras con tildes y eñes
@@ -385,7 +416,25 @@ D22.
 
 ## Decisiones abiertas
 
-No hay.
+Las deja abiertas ADR 0003 («Lo que este ADR deja abierto»). Se deciden al
+desglosar la reestructuración (punto 6), salvo la primera, que pide el
+punto 5:
+
+- EdDSA o RS256 para firmar los tokens.
+- Cómo se autentica el servidor de comunidad ante el hub
+  (`private_key_jwt` o secreto de cliente). PKCE es obligatorio en los dos
+  casos.
+- Cómo se verifica el dominio de una comunidad (registro DNS TXT o un
+  archivo en `/.well-known/`).
+- Cómo se versiona el protocolo y cuánto dura la compatibilidad hacia atrás.
+- Cómo detecta la comunidad que el hub está caído, para entrar en modo
+  emergencia.
+- El modelo de sesión del hub (la sesión de SSO).
+- Si los consentimientos y el cliente OIDC van en contextos propios, y si el
+  acceso del servidor de comunidad va en `membership` o en `access`.
+- Cómo se exige que `apps/hub` y `apps/community` no compartan contextos, y
+  dónde vive el crate del protocolo: los dos quedan fuera de la copia fiel de
+  `tools/architecture` (propuesta a ai-harness o test aparte).
 
 ## Decisiones diferidas
 
@@ -393,9 +442,9 @@ Estas quedan diferidas, cada una con la condición que la reabre.
 
 | Decisión | Dónde nace | Se toma cuando |
 |---|---|---|
-| Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y el valor de `RATE_LIMIT_TRUSTED_PROXY_HOPS` (la IP detrás de un proxy, configurable desde 2b) | Este roadmap | Al elegir dónde corre la imagen (ya se publica en GHCR desde #102) |
-| El contador de miembros: en el agregado, consultado o garantizado por la base | ADR 0002, T2 | Cuando exista `Membership` |
-| Dónde vive el contrato de los eventos entre contextos | ADR 0002, PER-2 | Con el primer flujo entre contextos |
+| Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y el valor de `RATE_LIMIT_TRUSTED_PROXY_HOPS` (la IP detrás de un proxy, configurable desde 2b). Con ADR 0003, es el destino del hub: los servidores de comunidad los despliegan sus comunidades | Este roadmap | Al elegir dónde corre la imagen (ya se publica en GHCR desde #102) |
+| El contador de miembros: en el agregado, consultado o garantizado por la base. Con ADR 0003, en el servidor de comunidad | ADR 0002, T2 | Cuando exista `Membership`, después de la reestructuración |
+| Dónde vive el contrato de los eventos entre contextos. Con ADR 0003, entre el hub y una comunidad lo lleva el protocolo versionado; queda abierto para los contextos de un mismo producto | ADR 0002, PER-2 | Con el primer flujo entre contextos de un mismo producto, o con el outbox (punto 5) |
 | Admitir Latin Extended-A en el username («č», «ł», «ő») | D33 | Con su disparador: usuarios de idiomas que necesiten letras de ese bloque |
 | Dónde vive un almacén compartido de los límites (D31): hoy el limitador está en `edge-http` como desviación aceptada, y ni `infrastructure/*` ni `apps/server` son lugares válidos | 2b (#99), revisor de arquitectura | Con la respuesta de ai-harness a la propuesta, o con el disparador de D31 (más de una instancia) |
 | Publicar también `linux/arm64` | Trabajo 5 (#102) | Con el destino del despliegue, si corre en arm64 |
