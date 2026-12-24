@@ -3,11 +3,14 @@ name: CI
 # fmt, clippy y tests (incluidos los de arquitectura de tools/architecture,
 # con su trinquete sobre baseline.txt). La toolchain sale de rust-toolchain.toml.
 # El job docker construye la imagen, sin publicarla, y comprueba su HEALTHCHECK.
+# El job publish la publica en GHCR (publish.yml), solo en un push a main o de
+# un tag v* y con los otros tres jobs en verde. En un PR queda omitido.
 
 on:
   pull_request:
   push:
     branches: [main, development]
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -148,3 +151,15 @@ jobs:
           docker inspect --format '{{json .State.Health}}' app
           docker logs app
           exit 1
+
+  # Publica la imagen en GHCR (D28). Nunca desde un PR: el `if` exige un push
+  # a main o de un tag v*. El permiso packages: write solo lo tiene este job.
+  publish:
+    needs: [rust, rust-containers, docker]
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish.yml
