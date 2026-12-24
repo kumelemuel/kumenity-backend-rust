@@ -1197,22 +1197,16 @@ async fn the_eleventh_authenticate_from_an_ip_within_a_minute_returns_429() {
     assert_eq!(from_another_ip.status, StatusCode::UNAUTHORIZED);
 }
 
-/// D31: 5 per minute per username, from any IP. The username counts by its
-/// canonical key (D13 b): another casing or surrounding spaces is the same
-/// username and shares the limit. Another username is not limited.
+/// D31: 5 per minute per username from each IP (#101). The username counts
+/// by its canonical key (D13 b): another casing or surrounding spaces is the
+/// same username and shares the limit. Another username is not limited.
 #[tokio::test]
-async fn the_sixth_authenticate_for_a_username_in_any_casing_returns_429() {
+async fn the_sixth_authenticate_for_a_username_in_any_casing_from_an_ip_returns_429() {
     let app = app_with_d31_limits().await;
     register(&app, "Ana", "ana@example.com", PASSWORD).await;
     let attempt = |username: &str| json!({ "username": username, "password": "wrong-password" });
-    for (n, username) in ["ana", "ANA", "Ana", "aNa", "anA"].into_iter().enumerate() {
-        let response = post_from(
-            &app,
-            "/auth/authenticate",
-            attempt(username),
-            &format!("192.0.2.{}", 10 + n),
-        )
-        .await;
+    for username in ["ana", "ANA", "Ana", "aNa", "anA"] {
+        let response = post_from(&app, "/auth/authenticate", attempt(username), "192.0.2.7").await;
         assert_eq!(
             response.status,
             StatusCode::UNAUTHORIZED,
@@ -1221,12 +1215,36 @@ async fn the_sixth_authenticate_for_a_username_in_any_casing_returns_429() {
         );
     }
 
-    let sixth = post_from(&app, "/auth/authenticate", attempt("  ANA "), "192.0.2.20").await;
-    let another_username =
-        post_from(&app, "/auth/authenticate", attempt("bob"), "192.0.2.20").await;
+    let sixth = post_from(&app, "/auth/authenticate", attempt("  ANA "), "192.0.2.7").await;
+    let another_username = post_from(&app, "/auth/authenticate", attempt("bob"), "192.0.2.7").await;
 
     assert_rate_limited(&sixth, "60");
     assert_eq!(another_username.status, StatusCode::UNAUTHORIZED);
+}
+
+/// The same username from two IPs has two counters (#101): spending the 5
+/// attempts from one IP does not lock the account out from the other one.
+#[tokio::test]
+async fn spending_the_limit_of_a_username_from_one_ip_does_not_lock_out_another_ip() {
+    let app = app_with_d31_limits().await;
+    register(&app, "ana", "ana@example.com", PASSWORD).await;
+    let wrong = json!({ "username": "ana", "password": "wrong-password" });
+    for _ in 0..5 {
+        post_from(&app, "/auth/authenticate", wrong.clone(), "192.0.2.7").await;
+    }
+    assert_rate_limited(
+        &post_from(&app, "/auth/authenticate", wrong.clone(), "192.0.2.7").await,
+        "60",
+    );
+
+    let from_another_ip = post_from(&app, "/auth/authenticate", wrong, "192.0.2.8").await;
+
+    assert_eq!(
+        from_another_ip.status,
+        StatusCode::UNAUTHORIZED,
+        "{}",
+        from_another_ip.raw_body
+    );
 }
 
 /// D30, D31: 20 per minute per IP. Another IP is not limited.

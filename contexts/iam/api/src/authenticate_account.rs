@@ -19,7 +19,7 @@ use iam_application::{
 use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
-/// The limits of authenticate (D31): by IP, and by identifier from any IP.
+/// The limits of authenticate (D31): by IP, and by identifier from each IP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AuthenticateAccountLimits {
     pub per_ip: RateLimit,
@@ -38,9 +38,11 @@ pub struct AuthenticateAccountState {
 
 /// `POST /auth/authenticate`.
 ///
-/// The limits go first: by IP, then by identifier. The identifier counts as
-/// the lookup compares it (`lookup_key`, D10, D13 b), so another casing of
-/// the same username does not get a fresh limit.
+/// The limits go first: by IP, then by identifier from that IP (#101: the
+/// same username from another IP has its own counter, so nobody can lock an
+/// account out from elsewhere). The identifier counts as the lookup compares
+/// it (`lookup_key`, D10, D13 b), so another casing of the same username
+/// does not get a fresh limit.
 pub async fn authenticate(
     State(state): State<AuthenticateAccountState>,
     connection: ConnectionAddress,
@@ -54,13 +56,15 @@ pub async fn authenticate(
             "authenticate",
             (&headers, connection),
             state.limits.per_ip,
-            vec![(
-                format!(
-                    "iam:authenticate:identifier:{}",
-                    text_key(&command.lookup_key())
-                ),
-                state.limits.per_identifier,
-            )],
+            |ip| {
+                vec![(
+                    format!(
+                        "iam:authenticate:identifier:{ip}:{}",
+                        text_key(&command.lookup_key())
+                    ),
+                    state.limits.per_identifier,
+                )]
+            },
             state.faults.as_ref(),
         )
         .await
@@ -217,10 +221,30 @@ mod tests {
         assert_eq!(from_another_ip.status(), StatusCode::UNAUTHORIZED);
     }
 
-    /// D31: 5 per minute per identifier, from any IP. Another casing or
-    /// surrounding spaces is the same username, so it shares the limit.
+    /// D31, with the key of #101: 5 per minute per identifier from each IP.
+    /// Another casing or surrounding spaces is the same username, so it
+    /// shares the limit. Another username is not limited.
     #[test]
-    fn authenticate_is_limited_per_identifier_across_ips_and_casings() {
+    fn authenticate_is_limited_per_identifier_and_ip_across_casings() {
+        let endpoint = endpoint(
+            login_failed,
+            AuthenticateAccountLimits {
+                per_identifier: RateLimit::per_minute(max(2)),
+                ..generous()
+            },
+        );
+        endpoint.post("ana");
+        endpoint.post("ANA");
+
+        assert_rate_limited(endpoint.post(" Ana "), "60");
+        assert_eq!(endpoint.calls(), 2);
+        assert_eq!(endpoint.post("bob").status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// The same username from two IPs has two counters: spending the limit
+    /// from one IP does not lock the other one out.
+    #[test]
+    fn the_same_identifier_from_another_ip_has_its_own_limit() {
         let endpoint = endpoint(
             login_failed,
             AuthenticateAccountLimits {
@@ -229,12 +253,13 @@ mod tests {
             },
         );
         endpoint.post_from(peer(1), "ana");
-        endpoint.post_from(peer(2), "ANA");
+        endpoint.post_from(peer(1), "ana");
+        assert_rate_limited(endpoint.post_from(peer(1), "ana"), "60");
 
-        assert_rate_limited(endpoint.post_from(peer(3), " Ana "), "60");
-        assert_eq!(endpoint.calls(), 2);
-        let another_identifier = endpoint.post_from(peer(3), "bob");
-        assert_eq!(another_identifier.status(), StatusCode::UNAUTHORIZED);
+        let from_another_ip = endpoint.post_from(peer(2), "ana");
+
+        assert_eq!(from_another_ip.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(endpoint.calls(), 3);
     }
 
     /// An identifier that is not a valid username counts by its trimmed
@@ -249,9 +274,9 @@ mod tests {
                 ..generous()
             },
         );
-        endpoint.post_from(peer(1), "Ana Doe");
+        endpoint.post("Ana Doe");
 
-        assert_rate_limited(endpoint.post_from(peer(2), "  ana doe "), "60");
+        assert_rate_limited(endpoint.post("  ana doe "), "60");
         assert_eq!(endpoint.calls(), 1);
     }
 

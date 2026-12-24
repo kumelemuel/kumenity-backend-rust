@@ -41,8 +41,8 @@ pub struct RateLimiting {
 }
 
 impl RateLimiting {
-    /// Counts the request against its limit by IP and then against `others`,
-    /// in order, and stops at the first one it is over. `None` lets the
+    /// Counts the request against its limit by IP and then against the
+    /// limits `others` builds from the key of that IP, in order, and stops at the first one it is over. `None` lets the
     /// request through. An attempt that passes one limit and hits the next
     /// one still counts in the first.
     ///
@@ -54,7 +54,7 @@ impl RateLimiting {
         route: &'static str,
         request: (&HeaderMap, ConnectionAddress),
         per_ip: RateLimit,
-        others: Vec<(String, RateLimit)>,
+        others: impl FnOnce(&str) -> Vec<(String, RateLimit)>,
         faults: &dyn FaultReporter,
     ) -> Option<Response> {
         let (headers, connection) = request;
@@ -66,8 +66,8 @@ impl RateLimiting {
                 faults,
             ));
         };
-        let limits =
-            std::iter::once((format!("iam:{route}:ip:{}", ip_key(ip)), per_ip)).chain(others);
+        let ip = ip_key(ip);
+        let limits = std::iter::once((format!("iam:{route}:ip:{ip}"), per_ip)).chain(others(&ip));
         for (key, limit) in limits {
             match self.rate_limiter.attempt(&key, limit).await {
                 Ok(RateDecision::Allowed) => {}

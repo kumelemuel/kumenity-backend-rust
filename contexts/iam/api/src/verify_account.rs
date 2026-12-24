@@ -54,7 +54,7 @@ pub async fn verify(
             "verify",
             (&headers, connection),
             state.limits.per_ip,
-            Vec::new(),
+            |_| Vec::new(),
             state.faults.as_ref(),
         )
         .await

@@ -59,16 +59,18 @@ pub async fn resend(
             "resend",
             (&headers, connection),
             state.limits.per_ip,
-            vec![
-                (
-                    format!("iam:resend:account:minute:{account}"),
-                    state.limits.per_account_per_minute,
-                ),
-                (
-                    format!("iam:resend:account:hour:{account}"),
-                    state.limits.per_account_per_hour,
-                ),
-            ],
+            |_| {
+                vec![
+                    (
+                        format!("iam:resend:account:minute:{account}"),
+                        state.limits.per_account_per_minute,
+                    ),
+                    (
+                        format!("iam:resend:account:hour:{account}"),
+                        state.limits.per_account_per_hour,
+                    ),
+                ]
+            },
             state.faults.as_ref(),
         )
         .await
