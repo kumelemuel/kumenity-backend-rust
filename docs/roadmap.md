@@ -5,7 +5,7 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-23, con el trabajo 3 (código con HMAC, vencimiento e intentos, #100) hecho.
+Última revisión: 2026-12-23, con el trabajo 4 (límites de frecuencia en `identify`, `register`, `authenticate` y `verify`, #101) hecho.
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -32,9 +32,10 @@ después de la adopción van en «Decisiones cerradas», en este documento.
 | Concurrencia optimista en `save` (D26, trabajo 1 de «Antes del primer despliegue») | `Account` y `Community` llevan la versión con la que se cargaron (alta en 0; `restore` recibe la guardada). `save` responde `AccountSave` y `CommunitySave::{Saved, Stale}`: actualiza solo si la versión sigue siendo la guardada y la sube en 1. Un id desconocido es `Fault` (`save` solo actualiza). En memoria y en los Fake, comparar y escribir bajo el mismo `Mutex`; en Postgres, un solo `UPDATE … WHERE id AND version` y, sin filas afectadas, una lectura que distingue el id desconocido y la clave cambiada (`Fault`) de otra versión (`Stale`). Migración con la columna `version` (`BIGINT`, 0 por defecto, `CHECK >= 0`) en `accounts` y `communities`. Las baterías de los dos contextos suman cuatro casos, entre ellos `concurrent_saves_of_a_version_keep_one` (8 hilos reales por ronda). `verify_account` recarga la cuenta y reaplica el caso de uso ante `Stale`, hasta 3 intentos; después, `Fault` (el 500 que ya existía: el contrato HTTP no cambia). Los Fake ganan `stale_saves(n)` y, en iam, `overtaken_on_save_by(cuenta)`. | #97 |
 | Entrega del código de verificación (D23, trabajo 2a; parte de «se hace» #13) | Puerto `VerificationCodeDeliveryGateway` en iam (`Gateway` porque `hex_5_outbound_ports_are_named_by_role` no admite `VerificationCodeDelivery` a secas), con `SpyVerificationCodeDeliveryAdapter` y su batería. Crate `iam-infrastructure-smtp` con `lettre` 0.11 (tokio y rustls): `SmtpVerificationCodeDeliveryAdapter`, y de un error de SMTP queda solo la clase y el código de respuesta, nunca el texto (ni el código de verificación ni la contraseña SMTP, fijado por `tests/fault_detail.rs`). `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` y `SMTP_TLS` (`none`, `starttls`, `tls`) son obligatorias; `SMTP_USERNAME` y `SMTP_PASSWORD`, juntas o ninguna. `register` entrega el código después de un `insert` `Inserted`; si la entrega falla, responde igual y el `Fault` se reporta con el `FaultReporter` (D32, desviación aceptada de ERR-4: ver «Aceptado» en `docs/harness-adoption.md`). Mailpit en compose (`axllent/mailpit:v1.35.1`, interfaz en `MAILPIT_UI_PORT`) y como servicio de `rust-containers`, que corre las pruebas del adaptador contra Mailpit real (`TEST_SMTP_URL`, `TEST_MAILPIT_API_URL`). `LOG_VERIFICATION_CODES` se retiró en 2b (#99). | #98 |
 | Reenvío del código (D23, trabajo 2b; cierra «se hace» #13) | `POST /auth/verification-code/resend` con `{ "email" }`. Caso de uso `ResendVerificationCode`: `Account::renew_code` reemplaza el código pendiente (el anterior deja de confirmar), se guarda con `save` y el mismo reintento ante `Stale` que `verify_account` (D26, 3 intentos) y, solo si se guardó, se entrega. 202 sin cuerpo. Cuenta inexistente o email malformado: 404 `IAM_ACCOUNT_NOT_FOUND` (D27, como verify). Cuenta ya verificada: 409 `IAM_ACCOUNT_ALREADY_VERIFIED`. Una entrega que falla es un `Fault` devuelto, el 500 de `unexpected`: a diferencia del alta (D32), aquí la entrega es el propósito y el cliente reintenta. Doble nuevo `FakeVerificationCodeAdapter` (una secuencia de códigos) para el flujo HTTP. | #99 |
-| Límites de frecuencia (D31), reutilizables en el trabajo 4 | En `edge-http`: el trait `RateLimiter` (`attempt(key, limit)` consulta y registra en un paso; asíncrono y con `Fault`, para que quepa un almacén compartido), `RateLimit` (máximo por ventana), `RateDecision::{Allowed, Limited { retry_after }}` e `InMemoryRateLimiterAdapter`: ventana fija que empieza con el primer intento de la clave, sobre `kernel::Clock`. Un intento limitado no se registra. Un barrido periódico (como mucho uno por segundo del reloj) descarta las ventanas vencidas, y el mapa tiene un tope de claves, `RATE_LIMIT_MAX_ENTRIES` (100000 por defecto). Al llegar al tope, una clave nueva falla cerrado: un `Fault`, el mismo 500 de `unexpected` que si el limitador falla; las claves que ya están siguen respondiendo. La batería `rate_limiter_contract!` (feature `testing` de `edge-http`) la pasan el adaptador y `FakeRateLimiterAdapter`, con `failing()`; si el limitador falla, el endpoint responde el 500 de `unexpected` y no atiende sin límite. Vivir en `edge-http` es una desviación de RS-1 que aceptó el usuario (`docs/harness-adoption.md`, «Aceptado»). `kernel::Clock` e `infrastructure/system` (`SystemClockAdapter`) son copias de la plantilla. `Problem::too_many_requests` lleva `Retry-After` en segundos redondeados hacia arriba (mínimo 1). La IP sale de `ConnectInfo`: `app::serve`, que usa `main`, sirve con `into_make_service_with_connect_info`, y lo fija `apps/server/tests/serve_api.rs` sobre un socket real por el extractor `ConnectionAddress`, en `Option`: sin ella, `unexpected`. `ClientIpSource` lee `X-Forwarded-For` solo con `RATE_LIMIT_TRUSTED_PROXY_HOPS` > 0 (0 por defecto): toma la entrada a esa distancia desde la derecha y, si no está, usa la de la conexión. `ip_key` agrupa una IPv6 por su /64. En el reenvío se aplican en `iam-api`, antes del caso de uso: por IP, después por cuenta por minuto y por hora. Un intento que pasa un límite y choca con el siguiente cuenta en el primero. Por cuenta, la clave es el email en minúsculas y sin espacios, como lo guarda el alta. 429 Problem con `code` `IAM_RATE_LIMITED`. Umbrales por variable de entorno, opcionales, con los valores de D31: `RATE_LIMIT_RESEND_PER_IP_PER_HOUR` (10), `RATE_LIMIT_RESEND_PER_ACCOUNT_PER_MINUTE` (1) y `RATE_LIMIT_RESEND_PER_ACCOUNT_PER_HOUR` (5). Un 0, o algo que no es un número, detiene el arranque. | #99 |
+| Límites de frecuencia (D31), reutilizables en el trabajo 4 | En `edge-http`: el trait `RateLimiter` (`attempt(key, limit)` consulta y registra en un paso; asíncrono y con `Fault`, para que quepa un almacén compartido), `RateLimit` (máximo por ventana), `RateDecision::{Allowed, Limited { retry_after }}` e `InMemoryRateLimiterAdapter`: ventana fija que empieza con el primer intento de la clave, sobre `kernel::Clock`. Un intento limitado no se registra. Un barrido periódico (como mucho uno por segundo del reloj) descarta las ventanas vencidas, y el mapa tiene un tope de claves, `RATE_LIMIT_MAX_ENTRIES` (100000 por defecto). Al llegar al tope, una clave nueva falla cerrado: un `Fault`, el mismo 500 de `unexpected` que si el limitador falla; las claves que ya están siguen respondiendo. La batería `rate_limiter_contract!` (feature `testing` de `edge-http`) la pasan el adaptador y `FakeRateLimiterAdapter`, con `failing()`; si el limitador falla, el endpoint responde el 500 de `unexpected` y no atiende sin límite. Vivir en `edge-http` es una desviación de RS-1 que aceptó el usuario (`docs/harness-adoption.md`, «Aceptado»). `kernel::Clock` e `infrastructure/system` (`SystemClockAdapter`) son copias de la plantilla. `Problem::too_many_requests` lleva `Retry-After` en segundos redondeados hacia arriba (mínimo 1). La IP sale de `ConnectInfo`: `app::serve`, que usa `main`, sirve con `into_make_service_with_connect_info`, y lo fija `apps/server/tests/serve_api.rs` sobre un socket real por el extractor `ConnectionAddress`, en `Option`: sin ella, `unexpected`. `ClientIpSource` lee `X-Forwarded-For` solo con `RATE_LIMIT_TRUSTED_PROXY_HOPS` > 0 (0 por defecto): toma la entrada a esa distancia desde la derecha y, si no está, usa la de la conexión. `ip_key` agrupa una IPv6 por su /64. En el reenvío se aplican en `iam-api`, antes del caso de uso: por IP, después por cuenta por minuto y por hora. Un intento que pasa un límite y choca con el siguiente cuenta en el primero. Por cuenta, la clave es el email en minúsculas y sin espacios, como lo guarda el alta (desde #101, su digest). 429 Problem con `code` `IAM_RATE_LIMITED`. Umbrales por variable de entorno, opcionales, con los valores de D31: `RATE_LIMIT_RESEND_PER_IP_PER_HOUR` (10), `RATE_LIMIT_RESEND_PER_ACCOUNT_PER_MINUTE` (1) y `RATE_LIMIT_RESEND_PER_ACCOUNT_PER_HOUR` (5). Un 0, o algo que no es un número, detiene el arranque. | #99 |
 
 | Código con HMAC, vencimiento e intentos (D24, D25, D29, trabajo 3; cierra «se hace» #12) | El código ya no se guarda: `Account` guarda un `PendingCode` con el digest (`CodeDigest`, 32 bytes opacos, `PartialEq` en tiempo constante escrito con std, `Debug` oculto), el momento de emisión y los intentos fallidos. `Account::confirm(digest, now)` decide: vencido (más de 30 minutos, `CODE_LIFETIME`) o agotado, `CodeExpired` aunque sea el código correcto; incorrecto, suma un intento y responde `Confirmation::WrongCode`, o `Exhausted` si llegó a 5 (`MAX_FAILED_ATTEMPTS`); correcto y vigente, `Confirmed`. `create` y `renew_code` reciben el digest y `now`, con los intentos en 0 (el reenvío trae 5 intentos y 30 minutos nuevos). Puerto `VerificationCodeHashingService`, con su batería, el doble `SpyVerificationCodeHashingAdapter` y `HmacVerificationCodeHashingAdapter` (`hmac` y `sha2`, HMAC-SHA256 de un prefijo de dominio, el largo del id de la cuenta en 8 bytes, el id y el código, fijado con un vector calculado con `openssl`: el mismo código en dos cuentas da digests distintos). `IssueVerificationCodeWorkflow` (genera, hashea y sella con el `Clock` del kernel) lo comparten el alta y el reenvío. `VerifyAccountHandler` guarda también el intento fallido antes de responder, con el reintento ante `Stale` de D26: un intento no se pierde ni se cuenta dos veces. `VERIFICATION_CODE_KEY` es obligatoria, de 32 bytes o más y distinta de `JWT_SECRET`; sin ella, el servidor no arranca. `IamAdapters` suma `code_hasher` y `clock`, y el limitador de frecuencia usa ese mismo reloj. Migración `hash_verification_code`: `verification_code` pasa a `code_digest` (`BYTEA`, 32 bytes), `code_issued_at` (`TIMESTAMPTZ`) y `code_failed_attempts` (`SMALLINT`, 0 a 5). Los códigos que ya estaban guardados en claro quedan vencidos y agotados, y hace falta pedir un reenvío. Sin usuarios reales, vaciar las bases de desarrollo también sirve. **Contrato HTTP de `/auth/verify` (D29, deliberado):** el quinto intento fallido, y un código vencido o agotado aunque sea el correcto, responden 400 `IAM_VERIFICATION_CODE_EXPIRED`. Los intentos 1 a 4 siguen respondiendo 400 `IAM_ACCOUNT_INVALID_VERIFICATION`, y la cuenta ya verificada, 409. | #100 |
+| Límites de frecuencia en cuatro endpoints (D27, D30, D31, trabajo 4; cierra «se hace» #11 como aceptado) | Por IP en `identify` (20 por minuto), `register` (5 por hora), `authenticate` (10 por minuto) y `verify` (20 por minuto), y por identificador en `authenticate` (5 por minuto, desde cualquier IP). Al superarlos, 429 `IAM_RATE_LIMITED` con `Retry-After`, como el reenvío. Cada ruta tiene su propio contador por IP (`iam:{ruta}:ip:…`), y lo fija un test. Se aplican en `iam-api`, antes del caso de uso, con `RateLimiting::refuse` (`contexts/iam/api/src/rate_limits.rs`), que también usa el reenvío, sin cambiar su comportamiento: primero la IP y después las demás claves, en orden. Un intento limitado por IP no cuenta para el identificador. **Clave del identificador:** `Username::lookup_key` en el dominio (la `key()` del username, o, si no es un username válido, el texto recortado y en minúsculas), expuesta por `AuthenticateAccountCommand::lookup_key` porque `iam-api` no ve el dominio. Así, otras mayúsculas o espacios alrededor del mismo username comparten el límite, y lo fija un test HTTP. **Claves acotadas:** la parte de la clave que viene del texto del cliente (ese identificador y el email del reenvío) es un digest de 64 bits (`text_key`, `DefaultHasher` de std), así que un texto de 2 MB ocupa lo mismo que uno corto. Lo señaló el revisor de arquitectura. Umbrales opcionales, con los valores de D31: `RATE_LIMIT_IDENTIFY_PER_IP_PER_MINUTE`, `RATE_LIMIT_REGISTER_PER_IP_PER_HOUR`, `RATE_LIMIT_AUTHENTICATE_PER_IP_PER_MINUTE`, `RATE_LIMIT_AUTHENTICATE_PER_IDENTIFIER_PER_MINUTE` y `RATE_LIMIT_VERIFY_PER_IP_PER_MINUTE`. Un 0, o algo que no es un número, detiene el arranque. `ConnectionAddress` lee la dirección por el extractor `ConnectInfo` de axum, que también toma la de un `MockConnectInfo`. Sin ninguna de las dos, el endpoint sigue respondiendo 500 (falla cerrado). `build_app_with` recibe el `RateLimitConfig`. El helper de `apps/server/tests/common` aplica `MockConnectInfo` y umbrales altos en los cuatro endpoints (el reenvío queda con D31), y `app_with_d31_limits()` tiene los de D31, sobre un reloj fijo. Ningún test existente de `apps/server/tests/` cambió. **Contrato HTTP: agrega** el 429 a los cuatro endpoints, y sus respuestas de hoy no cambian. | #101 |
 
 CI hoy: los jobs `rust` (fmt, clippy y tests), `rust-containers` (baterías
 contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
@@ -78,8 +79,8 @@ contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
 
 ### 3. Antes del primer despliegue con usuarios (D20)
 
-Seis trabajos. El 1 (#97), el 2 (2a en #98, 2b en #99) y el 3 (#100) ya están
-hechos, en «Hecho». El 4 y el 5, en este orden; el 6 no depende de los otros y
+Seis trabajos. El 1 (#97), el 2 (2a en #98, 2b en #99), el 3 (#100) y el 4
+(#101) ya están hechos, en «Hecho». Queda el 5; el 6 no depende de los otros y
 va en cualquier momento antes del despliegue. Cada uno va en su propio PR (o en
 varios, si pasa de M). Tamaños como en la adopción: XS (<50 líneas), S (<200), M (<500)
 y L (>500).
@@ -89,7 +90,7 @@ y L (>500).
 | 1 | ~~Concurrencia optimista en `save`~~ **Hecho (#97)** | D26 | parte de #12 | M | No cambia |
 | 2 | ~~Entrega del código y reenvío~~ **Hecho (2a #98, 2b #99)** | D23, D31 | #13 | L (dos PRs de M) | **Agregó** el endpoint de reenvío (2b) |
 | 3 | ~~Código con HMAC, vencimiento e intentos~~ **Hecho (#100)** | D24, D25, D29 | #12 | M | **Modificó** `/auth/verify` (D29, deliberado) |
-| 4 | Límite de frecuencia | D27, D30, D31 | #11 | M | **Agrega** el 429 a cuatro endpoints existentes |
+| 4 | ~~Límite de frecuencia~~ **Hecho (#101)** | D27, D30, D31 | #11 | M | **Agregó** el 429 a cuatro endpoints existentes |
 | 5 | Publicación de la imagen en GHCR | D28 | — | S | No cambia |
 | 6 | Usernames con caracteres latinos explícitos y clave plegada solo con std | D33 | — | S | **Modifica** `register`, `identify` y `authenticate` (D33, deliberado; ver abajo) |
 
@@ -110,13 +111,13 @@ Para los trabajos siguientes:
   emitido ahora y con los intentos en 0. Lo fijan
   `renewing_resets_the_failed_attempts` y `renewing_restarts_the_expiry` en
   el dominio, y `resets_the_failed_attempts_and_the_expiry` en el handler.
-- **El trabajo 4** reutiliza los límites de 2b (ver abajo).
+- **El trabajo 4** (#101) reutilizó los límites de 2b.
 
 #### 3. Código con HMAC, vencimiento e intentos (D24, D25, D29, «se hace» #12). Hecho en #100
 
 Lo que quedó está en «Hecho». Para los trabajos siguientes:
 
-- **El trabajo 4** suma el límite por IP a `verify` (D30). Por cuenta ya
+- **El trabajo 4** (#101) sumó el límite por IP a `verify` (D30). Por cuenta
   rigen los 5 intentos por código (D25).
 - **`VERIFICATION_CODE_KEY` en el despliegue.** Es obligatoria, como
   `JWT_SECRET`. Cambiarla invalida los códigos pendientes: hay que pedir un
@@ -127,43 +128,25 @@ Lo que quedó está en «Hecho». Para los trabajos siguientes:
   sin columnas de código. No hay usuarios reales, así que no se agregó un
   test que aplique las migraciones por partes.
 
-#### 4. Límite de frecuencia (D27). Tamaño M
+#### 4. Límite de frecuencia (D27, D30, D31, «se hace» #11). Hecho en #101
 
-- Por IP en `identify`, `register`, `authenticate` y `verify` (D30), y
-  además por identificador en `authenticate`, con los umbrales de D31. Al
-  superarlo, 429 Problem con `code` `IAM_RATE_LIMITED`, el mismo del reenvío
-  (fijado en 2b), y `Retry-After`.
-- **Reutiliza lo de 2b (#99):** `RateLimiter` e `InMemoryRateLimiterAdapter`
-  de `edge-http`, el mismo limitador por instancia que ya recibe `IamApi`
-  (`rate_limiter`), `ClientIpSource` y `ConnectionAddress` para la IP,
-  `ip_key`, y `Problem::too_many_requests`. Cada endpoint nombra sus claves
-  (`iam:{endpoint}:ip:…`, como `iam:resend:…`) y suma sus variables
-  `RATE_LIMIT_{ENDPOINT}_…` a `apps/server/src/config/rate_limit.rs`, con
-  los valores de D31 por defecto. El límite por identificador de
-  `authenticate` normaliza el identificador como la búsqueda (D10, D13), no
-  el email del reenvío.
-- **Cuidado con los tests HTTP existentes.** Los pedidos de
-  `apps/server/tests` no llevan `ConnectInfo`: con un límite por IP en los
-  cuatro endpoints existentes, responderían 500. Hay dos salidas, y se
-  decide en ese PR: que el helper `send` de `common/mod.rs` inserte una
-  dirección (cambia la ayuda común, no los tests), o un `MockConnectInfo` en
-  `build_app_with`. Los umbrales de D31 tampoco deben cortar los tests que
-  hacen muchos pedidos desde una misma IP (por ejemplo, `register` admite 5
-  por hora).
-- Los contadores viven en memoria por instancia, detrás de la interfaz de
-  2b (D31). Dónde iría un almacén compartido (disparador: más de una
-  instancia) es una decisión diferida (ver abajo): hoy no hay un lugar
-  válido, y el limitador en `edge-http` es una desviación aceptada
-  (`docs/harness-adoption.md`, «Aceptado»).
-- La IP detrás de un proxy ya es configurable
-  (`RATE_LIMIT_TRUSTED_PROXY_HOPS`, 0 por defecto). Se fija su valor cuando
-  se elija el destino del despliegue.
-- Es la mitigación de la enumeración aceptada en D27. Cierra «se hace» #11
-  como aceptado, con esa mitigación.
-- **Contrato HTTP: agrega, no modifica.** El 429 es una respuesta nueva en
-  cuatro endpoints existentes (`identify`, `register`, `authenticate` y
-  `verify`). Sus respuestas de hoy no cambian. Los clientes tienen que
-  conocerla.
+Lo que quedó está en «Hecho». Para los trabajos siguientes:
+
+- **El trabajo 6 (D33)** cambia `Username::key()`, y la clave del límite por
+  identificador de `authenticate` la sigue sola, porque `Username::lookup_key`
+  usa `key()`. Así, las formas descompuestas del mismo username compartirán
+  el límite. Ese PR suma el test HTTP: «Ana» con la «a» acentuada compuesta y
+  descompuesta agotan el mismo límite. Un identificador que no es un username
+  válido sigue contando por su texto recortado y en minúsculas, sin componer.
+- **La clave por cuenta del reenvío** sigue normalizando el email en
+  `iam-api` (desviación aceptada en #99). Ahora guarda su digest.
+- **El límite por identificador puede bloquear el login de otra persona.**
+  Cuenta desde cualquier IP, así que un tercero puede gastar los 5 intentos
+  por minuto de un username y dejarlo sin entrar durante ese minuto. Es lo
+  mismo que D31 aceptó para el reenvío, pero D31 no lo dice para
+  `authenticate`. Queda como decisión abierta (ver «Decisiones abiertas»).
+- `RATE_LIMIT_TRUSTED_PROXY_HOPS` se fija cuando se elija el destino del
+  despliegue.
 
 #### 5. Publicación de la imagen en GHCR (D28). Tamaño S
 
@@ -372,7 +355,8 @@ D22.
   otros motivos. El
   señuelo de `authenticate` (D6) se mantiene. **Disparadores de
   reevaluación:** que estar registrado pase a ser un dato sensible, o que se
-  detecte abuso de `identify`. Trabajo 4.
+  detecte abuso de `identify`. Trabajo 4, hecho en #101: el 429 se agregó a
+  `identify`, `register`, `authenticate` y `verify`.
 - **D28. La imagen se publica en GHCR.** Desde Actions, con el
   `GITHUB_TOKEN` del workflow. Cierra la mitad «registro» de la decisión
   sobre imágenes y despliegue; el destino queda diferido. Trabajo 5.
@@ -382,7 +366,8 @@ D22.
   `IAM_VERIFICATION_CODE_EXPIRED`, y lo fija el test rojo del trabajo 3. Es
   un cambio de contrato deliberado en `/auth/verify`, dentro del trabajo 3.
   Hecho en #100.
-- **D30. `verify` también lleva límite por IP.** Se suma al trabajo 4.
+- **D30. `verify` también lleva límite por IP.** Se suma al trabajo 4. Hecho
+  en #101.
 - **D31. Contadores de los límites en memoria por instancia.** Detrás de una
   interfaz que permite moverlos a un almacén compartido. **Disparador:** más
   de una instancia. Los umbrales se configuran por variable de entorno, con
@@ -409,7 +394,7 @@ D22.
   borde entre dos ventanas pasen hasta el doble del umbral. Si eso molesta,
   se cambia a ventana deslizante detrás de la misma interfaz.
 
-  Trabajos 2 (reenvío) y 4.
+  Trabajos 2 (reenvío) y 4 (#101).
 - **D32. Un fallo de SMTP en el alta no cambia la respuesta de `register`.**
   El `Fault` se reporta, y el usuario pide un reenvío. Trabajo 2. Hecho en 2a
   (#98): lo reporta el handler con el `FaultReporter`, una desviación de
@@ -442,10 +427,22 @@ D22.
   primero `Script=Latin` con clave NFC en minúsculas, y después la clave era
   NFKC_Casefold con una dependencia.)*
 
+## Decisiones abiertas
+
+- **El bloqueo del login por el límite por identificador (#101).** El límite
+  de `authenticate` por identificador (5 por minuto, D31) cuenta desde
+  cualquier IP. Un tercero que conozca un username puede gastar sus 5
+  intentos y dejar a esa persona un minuto sin entrar, y repetirlo cada
+  minuto desde varias IPs. Cada IP tiene su límite de 10 por minuto, que lo
+  frena pero no lo impide. Es el efecto que D31 aceptó para el reenvío, por
+  cuenta. Lo decide el usuario: aceptarlo con un disparador de reevaluación
+  (por ejemplo, que se detecte abuso), o cambiar la clave, por ejemplo
+  identificador más IP, que protege menos contra el ataque distribuido a una
+  cuenta.
+
 ## Decisiones diferidas
 
-No hay decisiones abiertas. Estas quedan diferidas, cada una con la condición
-que la reabre.
+Estas quedan diferidas, cada una con la condición que la reabre.
 
 | Decisión | Dónde nace | Se toma cuando |
 |---|---|---|
