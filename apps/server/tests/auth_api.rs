@@ -1117,3 +1117,136 @@ async fn the_eleventh_resend_from_an_ip_within_an_hour_returns_429() {
     assert_rate_limited(&eleventh, "3600");
     assert_eq!(from_another_ip.status, StatusCode::ACCEPTED);
 }
+
+// ---------- rate limits of identify, register, authenticate and verify (D30, D31) ----------
+
+/// `POST path` with `body` from the connection of `ip`.
+async fn post_from(
+    app: &axum::Router,
+    path: &str,
+    body: serde_json::Value,
+    ip: &str,
+) -> TestResponse {
+    send(app, post_json_from(path, body, client(ip))).await
+}
+
+/// D31: 5 per hour per IP. Another IP is not limited.
+#[tokio::test]
+async fn the_sixth_register_from_an_ip_within_an_hour_returns_429() {
+    let app = app_with_d31_limits().await;
+    let account = |n: u32| json!({ "username": format!("user{n}"), "email": format!("user{n}@example.com"), "password": PASSWORD });
+    for n in 0..5 {
+        let response = post_from(&app, "/auth/register", account(n), "192.0.2.7").await;
+        assert_eq!(
+            response.status,
+            StatusCode::CREATED,
+            "{n}: {}",
+            response.raw_body
+        );
+    }
+
+    let sixth = post_from(&app, "/auth/register", account(5), "192.0.2.7").await;
+    let from_another_ip = post_from(&app, "/auth/register", account(5), "192.0.2.8").await;
+
+    assert_rate_limited(&sixth, "3600");
+    assert_eq!(from_another_ip.status, StatusCode::CREATED);
+}
+
+/// D27, D31: 20 per minute per IP. Another IP is not limited.
+#[tokio::test]
+async fn the_twenty_first_identify_from_an_ip_within_a_minute_returns_429() {
+    let app = app_with_d31_limits().await;
+    let body = || json!({ "identify": "nobody" });
+    for n in 0..20 {
+        let response = post_from(&app, "/auth/identify", body(), "192.0.2.7").await;
+        assert_eq!(
+            response.status,
+            StatusCode::NOT_FOUND,
+            "{n}: {}",
+            response.raw_body
+        );
+    }
+
+    let twenty_first = post_from(&app, "/auth/identify", body(), "192.0.2.7").await;
+    let from_another_ip = post_from(&app, "/auth/identify", body(), "192.0.2.8").await;
+
+    assert_rate_limited(&twenty_first, "60");
+    assert_eq!(from_another_ip.status, StatusCode::NOT_FOUND);
+}
+
+/// D31: 10 per minute per IP, whatever the username. Another IP is not
+/// limited.
+#[tokio::test]
+async fn the_eleventh_authenticate_from_an_ip_within_a_minute_returns_429() {
+    let app = app_with_d31_limits().await;
+    let body = |n: u32| json!({ "username": format!("user{n}"), "password": PASSWORD });
+    for n in 0..10 {
+        let response = post_from(&app, "/auth/authenticate", body(n), "192.0.2.7").await;
+        assert_eq!(
+            response.status,
+            StatusCode::UNAUTHORIZED,
+            "{n}: {}",
+            response.raw_body
+        );
+    }
+
+    let eleventh = post_from(&app, "/auth/authenticate", body(10), "192.0.2.7").await;
+    let from_another_ip = post_from(&app, "/auth/authenticate", body(10), "192.0.2.8").await;
+
+    assert_rate_limited(&eleventh, "60");
+    assert_eq!(from_another_ip.status, StatusCode::UNAUTHORIZED);
+}
+
+/// D31: 5 per minute per username, from any IP. The username counts by its
+/// canonical key (D13 b): another casing or surrounding spaces is the same
+/// username and shares the limit. Another username is not limited.
+#[tokio::test]
+async fn the_sixth_authenticate_for_a_username_in_any_casing_returns_429() {
+    let app = app_with_d31_limits().await;
+    register(&app, "Ana", "ana@example.com", PASSWORD).await;
+    let attempt = |username: &str| json!({ "username": username, "password": "wrong-password" });
+    for (n, username) in ["ana", "ANA", "Ana", "aNa", "anA"].into_iter().enumerate() {
+        let response = post_from(
+            &app,
+            "/auth/authenticate",
+            attempt(username),
+            &format!("192.0.2.{}", 10 + n),
+        )
+        .await;
+        assert_eq!(
+            response.status,
+            StatusCode::UNAUTHORIZED,
+            "{username}: {}",
+            response.raw_body
+        );
+    }
+
+    let sixth = post_from(&app, "/auth/authenticate", attempt("  ANA "), "192.0.2.20").await;
+    let another_username =
+        post_from(&app, "/auth/authenticate", attempt("bob"), "192.0.2.20").await;
+
+    assert_rate_limited(&sixth, "60");
+    assert_eq!(another_username.status, StatusCode::UNAUTHORIZED);
+}
+
+/// D30, D31: 20 per minute per IP. Another IP is not limited.
+#[tokio::test]
+async fn the_twenty_first_verify_from_an_ip_within_a_minute_returns_429() {
+    let app = app_with_d31_limits().await;
+    let body = || json!({ "email": "nobody@example.com", "validation_code": VERIFICATION_CODE });
+    for n in 0..20 {
+        let response = post_from(&app, "/auth/verify", body(), "192.0.2.7").await;
+        assert_eq!(
+            response.status,
+            StatusCode::NOT_FOUND,
+            "{n}: {}",
+            response.raw_body
+        );
+    }
+
+    let twenty_first = post_from(&app, "/auth/verify", body(), "192.0.2.7").await;
+    let from_another_ip = post_from(&app, "/auth/verify", body(), "192.0.2.8").await;
+
+    assert_rate_limited(&twenty_first, "60");
+    assert_eq!(from_another_ip.status, StatusCode::NOT_FOUND);
+}

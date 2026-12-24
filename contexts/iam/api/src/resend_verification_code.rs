@@ -1,14 +1,15 @@
-use super::{codes, requests::resend::ResendVerificationCodeHttpRequest};
+use super::{
+    codes,
+    rate_limits::{RateLimiting, fault},
+    requests::resend::ResendVerificationCodeHttpRequest,
+};
 use axum::{
     Json,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use edge_http::{
-    ClientIpSource, ConnectionAddress, Problem, RateDecision, RateLimit, RateLimiter, ip_key,
-    unexpected,
-};
+use edge_http::{ConnectionAddress, Problem, RateLimit};
 use iam_application::{
     commands::resend_verification_code::{
         ResendVerificationCodeCommand, ResendVerificationCodeError, ResendVerificationCodeResource,
@@ -17,7 +18,7 @@ use iam_application::{
     errors::{already_verified::AlreadyVerified, not_found::NotFound},
     ports::inbound::resend_verification_code_use_case::ResendVerificationCodeUseCase,
 };
-use kernel::{Failure, Fault, FaultReporter};
+use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
 /// The limits of resend (D31): by IP, and by account in two windows. The
@@ -34,9 +35,8 @@ pub struct ResendVerificationCodeLimits {
 pub struct ResendVerificationCodeState {
     pub use_case: Arc<dyn ResendVerificationCodeUseCase>,
     pub faults: Arc<dyn FaultReporter>,
-    pub rate_limiter: Arc<dyn RateLimiter>,
+    pub rate_limiting: RateLimiting,
     pub limits: ResendVerificationCodeLimits,
-    pub client_ip: ClientIpSource,
 }
 
 /// `POST /auth/verification-code/resend`.
@@ -50,34 +50,30 @@ pub async fn resend(
     headers: HeaderMap,
     Json(request): Json<ResendVerificationCodeHttpRequest>,
 ) -> Response {
-    let Some(ip) = state.client_ip.resolve(&headers, connection) else {
-        // A wiring error (the server without `ConnectInfo`): never a request
-        // without its limit by IP.
-        return fault(
-            &Fault::new("resend: sin la dirección de la conexión, no hay IP que limitar"),
-            &state,
-        );
-    };
     // The account as the registration stores its email (D10), so another
     // casing or spaces do not get a fresh limit.
     let account = request.email.trim().to_lowercase();
-    let limits = [
-        (format!("iam:resend:ip:{}", ip_key(ip)), state.limits.per_ip),
-        (
-            format!("iam:resend:account:minute:{account}"),
-            state.limits.per_account_per_minute,
-        ),
-        (
-            format!("iam:resend:account:hour:{account}"),
-            state.limits.per_account_per_hour,
-        ),
-    ];
-    for (key, limit) in limits {
-        match state.rate_limiter.attempt(&key, limit).await {
-            Ok(RateDecision::Allowed) => {}
-            Ok(RateDecision::Limited { retry_after }) => return rate_limited(retry_after),
-            Err(error) => return fault(&error, &state),
-        }
+    if let Some(refused) = state
+        .rate_limiting
+        .refuse(
+            "resend",
+            (&headers, connection),
+            state.limits.per_ip,
+            vec![
+                (
+                    format!("iam:resend:account:minute:{account}"),
+                    state.limits.per_account_per_minute,
+                ),
+                (
+                    format!("iam:resend:account:hour:{account}"),
+                    state.limits.per_account_per_hour,
+                ),
+            ],
+            state.faults.as_ref(),
+        )
+        .await
+    {
+        return refused;
     }
 
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
@@ -93,21 +89,8 @@ pub async fn resend(
             ResendVerificationCodeError::AlreadyVerified(leaf) => already_verified(leaf),
         },
         // Also a failed delivery: the client has to retry (D23).
-        Err(Failure::Unexpected(error)) => fault(&error, &state),
+        Err(Failure::Unexpected(error)) => fault(&error, state.faults.as_ref()),
     }
-}
-
-fn fault(error: &Fault, state: &ResendVerificationCodeState) -> Response {
-    unexpected(error, state.faults.as_ref())
-        .with_code(codes::INTERNAL_ERROR)
-        .into_response()
-}
-
-/// D31: 429 with `Retry-After`.
-fn rate_limited(retry_after: std::time::Duration) -> Response {
-    Problem::too_many_requests(codes::IAM_RATE_LIMITED_MESSAGE, retry_after)
-        .with_code(codes::IAM_RATE_LIMITED)
-        .into_response()
 }
 
 /// One helper per leaf (ERR-4), naming every variant, with no wildcard. The
@@ -132,18 +115,18 @@ fn already_verified(_leaf: AlreadyVerified) -> Response {
 mod tests {
     use super::{
         super::testing::{
-            SpyFaultReporterAdapter, assert_problem, assert_unexpected_problem, body_of,
+            SpyFaultReporterAdapter, assert_problem, assert_rate_limited,
+            assert_unexpected_problem, body_of, failing_limiting, max, peer,
         },
         *,
     };
-    use axum::http::{HeaderValue, header::RETRY_AFTER};
-    use edge_http::{InMemoryRateLimiterAdapter, testing::FakeRateLimiterAdapter};
+    use axum::http::HeaderValue;
+    use edge_http::{ClientIpSource, InMemoryRateLimiterAdapter};
     use iam_application::testing::block_on;
-    use kernel::{BoxFuture, Clock};
+    use kernel::{BoxFuture, Clock, Fault};
     use std::{
         future::ready,
-        net::{IpAddr, Ipv4Addr, SocketAddr},
-        num::{NonZeroU32, NonZeroUsize},
+        num::NonZeroUsize,
         sync::Mutex,
         time::{Duration, SystemTime},
     };
@@ -191,10 +174,6 @@ mod tests {
         }
     }
 
-    fn max(n: u32) -> NonZeroU32 {
-        NonZeroU32::new(n).expect("invariante: límite de prueba > 0")
-    }
-
     /// The values of D31.
     fn d31() -> ResendVerificationCodeLimits {
         ResendVerificationCodeLimits {
@@ -234,12 +213,14 @@ mod tests {
             state: ResendVerificationCodeState {
                 use_case: use_case.clone(),
                 faults: faults.clone(),
-                rate_limiter: Arc::new(InMemoryRateLimiterAdapter::new(
-                    Arc::new(FixedClockAdapter),
-                    NonZeroUsize::new(1000).expect("invariante: 1000 > 0"),
-                )),
+                rate_limiting: RateLimiting {
+                    rate_limiter: Arc::new(InMemoryRateLimiterAdapter::new(
+                        Arc::new(FixedClockAdapter),
+                        NonZeroUsize::new(1000).expect("invariante: 1000 > 0"),
+                    )),
+                    client_ip,
+                },
                 limits,
-                client_ip,
             },
             use_case,
             faults,
@@ -248,13 +229,6 @@ mod tests {
 
     fn resent() -> Outcome {
         Ok(ResendVerificationCodeResponse)
-    }
-
-    fn peer(last: u8) -> ConnectionAddress {
-        ConnectionAddress(Some(SocketAddr::new(
-            IpAddr::V4(Ipv4Addr::new(192, 0, 2, last)),
-            40_000,
-        )))
     }
 
     impl Endpoint {
@@ -277,15 +251,6 @@ mod tests {
                 }),
             ))
         }
-    }
-
-    fn assert_rate_limited(response: Response, retry_after: &str) {
-        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(response.headers()[RETRY_AFTER], retry_after);
-        assert_eq!(
-            body_of(response),
-            r#"{"type":"/problems/too-many-requests","title":"Too many requests","status":429,"detail":"Too many requests. Please try again later.","code":"IAM_RATE_LIMITED"}"#
-        );
     }
 
     #[test]
@@ -411,7 +376,7 @@ mod tests {
     #[test]
     fn a_failing_rate_limiter_returns_500_and_reports_it() {
         let mut endpoint = endpoint(resent, d31());
-        endpoint.state.rate_limiter = Arc::new(FakeRateLimiterAdapter::failing());
+        endpoint.state.rate_limiting = failing_limiting();
 
         let response = endpoint.post("ana@example.com");
 
@@ -430,7 +395,7 @@ mod tests {
     #[test]
     fn at_the_cap_of_the_limiter_returns_the_answer_of_a_failing_limiter() {
         let mut endpoint = endpoint(resent, d31());
-        endpoint.state.rate_limiter = Arc::new(InMemoryRateLimiterAdapter::new(
+        endpoint.state.rate_limiting.rate_limiter = Arc::new(InMemoryRateLimiterAdapter::new(
             Arc::new(FixedClockAdapter),
             NonZeroUsize::new(3).expect("invariante: 3 > 0"),
         ));

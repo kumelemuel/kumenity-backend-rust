@@ -1,14 +1,16 @@
 use super::{
-    codes, requests::sign_in::AuthenticateAccountHttpRequest,
+    codes,
+    rate_limits::{RateLimiting, fault},
+    requests::sign_in::AuthenticateAccountHttpRequest,
     responses::signed_in::AuthenticateAccountHttpResponse,
 };
 use axum::{
     Json,
     extract::State,
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use edge_http::{Problem, unexpected};
+use edge_http::{ConnectionAddress, Problem, RateLimit};
 use iam_application::{
     commands::authenticate_account::{AuthenticateAccountCommand, AuthenticateAccountError},
     errors::{cannot_authenticate::CannotAuthenticate, login_failed::LoginFailed},
@@ -17,16 +19,54 @@ use iam_application::{
 use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
+/// The limits of authenticate (D31): by IP, and by identifier from any IP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuthenticateAccountLimits {
+    pub per_ip: RateLimit,
+    pub per_identifier: RateLimit,
+}
+
+/// What `authenticate` needs: its use case, the reporter of tree B and its
+/// limits.
+#[derive(Clone)]
+pub struct AuthenticateAccountState {
+    pub use_case: Arc<dyn AuthenticateAccountUseCase>,
+    pub faults: Arc<dyn FaultReporter>,
+    pub rate_limiting: RateLimiting,
+    pub limits: AuthenticateAccountLimits,
+}
+
 /// `POST /auth/authenticate`.
+///
+/// The limits go first: by IP, then by identifier. The identifier counts as
+/// the lookup compares it (`lookup_key`, D10, D13 b), so another casing of
+/// the same username does not get a fresh limit.
 pub async fn authenticate(
-    State((use_case, faults)): State<(Arc<dyn AuthenticateAccountUseCase>, Arc<dyn FaultReporter>)>,
+    State(state): State<AuthenticateAccountState>,
+    connection: ConnectionAddress,
+    headers: HeaderMap,
     Json(request): Json<AuthenticateAccountHttpRequest>,
 ) -> Response {
-    // Exhaustive `fold` of the contract into the transport (ERR-4.5).
-    match use_case
-        .execute(AuthenticateAccountCommand::from(request))
+    let command = AuthenticateAccountCommand::from(request);
+    if let Some(refused) = state
+        .rate_limiting
+        .refuse(
+            "authenticate",
+            (&headers, connection),
+            state.limits.per_ip,
+            vec![(
+                format!("iam:authenticate:identifier:{}", command.lookup_key()),
+                state.limits.per_identifier,
+            )],
+            state.faults.as_ref(),
+        )
         .await
     {
+        return refused;
+    }
+
+    // Exhaustive `fold` of the contract into the transport (ERR-4.5).
+    match state.use_case.execute(command).await {
         Ok(response) => (
             StatusCode::OK,
             Json(AuthenticateAccountHttpResponse::from(response)),
@@ -36,9 +76,7 @@ pub async fn authenticate(
             AuthenticateAccountError::LoginFailed(leaf) => login_failed(leaf),
             AuthenticateAccountError::CannotAuthenticate(leaf) => cannot_authenticate(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref())
-            .with_code(codes::INTERNAL_ERROR)
-            .into_response(),
+        Err(Failure::Unexpected(error)) => fault(&error, state.faults.as_ref()),
     }
 }
 
@@ -61,7 +99,8 @@ fn cannot_authenticate(_leaf: CannotAuthenticate) -> Response {
 mod tests {
     use super::{
         super::testing::{
-            SpyFaultReporterAdapter, assert_problem, assert_unexpected_problem, body_of,
+            SpyFaultReporterAdapter, assert_problem, assert_rate_limited,
+            assert_unexpected_problem, body_of, failing_limiting, limiting, max, peer,
         },
         *,
     };
@@ -69,34 +108,191 @@ mod tests {
         commands::authenticate_account::AuthenticateAccountResponse, testing::block_on,
     };
     use kernel::{BoxFuture, Fault};
-    use std::future::ready;
+    use std::{
+        future::ready,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
 
     type Outcome = Result<AuthenticateAccountResponse, Failure<AuthenticateAccountError>>;
 
-    /// Always answers the same outcome.
-    struct StubAuthenticateAccountUseCase(fn() -> Outcome);
+    /// Always answers the same outcome, and counts its calls.
+    struct StubAuthenticateAccountUseCase(fn() -> Outcome, AtomicUsize);
 
     impl AuthenticateAccountUseCase for StubAuthenticateAccountUseCase {
         fn execute(&self, _command: AuthenticateAccountCommand) -> BoxFuture<'_, Outcome> {
+            self.1.fetch_add(1, Ordering::SeqCst);
             Box::pin(ready((self.0)()))
         }
     }
 
+    struct Endpoint {
+        state: AuthenticateAccountState,
+        use_case: Arc<StubAuthenticateAccountUseCase>,
+        faults: Arc<SpyFaultReporterAdapter>,
+    }
+
+    /// Only the limit under test bites.
+    fn generous() -> AuthenticateAccountLimits {
+        AuthenticateAccountLimits {
+            per_ip: RateLimit::per_minute(max(1000)),
+            per_identifier: RateLimit::per_minute(max(1000)),
+        }
+    }
+
+    fn endpoint(outcome: fn() -> Outcome, limits: AuthenticateAccountLimits) -> Endpoint {
+        let use_case = Arc::new(StubAuthenticateAccountUseCase(outcome, AtomicUsize::new(0)));
+        let faults = Arc::new(SpyFaultReporterAdapter::default());
+        Endpoint {
+            state: AuthenticateAccountState {
+                use_case: use_case.clone(),
+                faults: faults.clone(),
+                rate_limiting: limiting(),
+                limits,
+            },
+            use_case,
+            faults,
+        }
+    }
+
+    impl Endpoint {
+        fn post(&self, username: &str) -> Response {
+            self.post_from(peer(1), username)
+        }
+
+        fn post_from(&self, connection: ConnectionAddress, username: &str) -> Response {
+            let request = AuthenticateAccountHttpRequest {
+                username: username.to_string(),
+                password: "s3cret-password".to_string(),
+            };
+            block_on(authenticate(
+                State(self.state.clone()),
+                connection,
+                HeaderMap::new(),
+                Json(request),
+            ))
+        }
+
+        fn calls(&self) -> usize {
+            self.use_case.1.load(Ordering::SeqCst)
+        }
+    }
+
     fn respond(outcome: fn() -> Outcome) -> Response {
-        respond_reporting_to(outcome, Arc::new(SpyFaultReporterAdapter::default()))
+        endpoint(outcome, generous()).post("ana")
     }
 
     fn respond_reporting_to(
         outcome: fn() -> Outcome,
         faults: Arc<SpyFaultReporterAdapter>,
     ) -> Response {
-        let use_case: Arc<dyn AuthenticateAccountUseCase> =
-            Arc::new(StubAuthenticateAccountUseCase(outcome));
-        let request = AuthenticateAccountHttpRequest {
-            username: "ana".to_string(),
-            password: "s3cret-password".to_string(),
-        };
-        block_on(authenticate(State((use_case, faults)), Json(request)))
+        let mut endpoint = endpoint(outcome, generous());
+        endpoint.state.faults = faults;
+        endpoint.post("ana")
+    }
+
+    fn login_failed() -> Outcome {
+        Err(Failure::expected(LoginFailed))
+    }
+
+    /// D31: 10 per minute per IP, whatever the identifier. Over it, 429
+    /// without reaching the use case; another IP has its own limit.
+    #[test]
+    fn authenticate_is_limited_per_ip_across_identifiers() {
+        let endpoint = endpoint(
+            login_failed,
+            AuthenticateAccountLimits {
+                per_ip: RateLimit::per_minute(max(2)),
+                ..generous()
+            },
+        );
+        endpoint.post("ana");
+        endpoint.post("bob");
+
+        assert_rate_limited(endpoint.post("carla"), "60");
+        assert_eq!(endpoint.calls(), 2);
+        let from_another_ip = endpoint.post_from(peer(2), "carla");
+        assert_eq!(from_another_ip.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// D31: 5 per minute per identifier, from any IP. Another casing or
+    /// surrounding spaces is the same username, so it shares the limit.
+    #[test]
+    fn authenticate_is_limited_per_identifier_across_ips_and_casings() {
+        let endpoint = endpoint(
+            login_failed,
+            AuthenticateAccountLimits {
+                per_identifier: RateLimit::per_minute(max(2)),
+                ..generous()
+            },
+        );
+        endpoint.post_from(peer(1), "ana");
+        endpoint.post_from(peer(2), "ANA");
+
+        assert_rate_limited(endpoint.post_from(peer(3), " Ana "), "60");
+        assert_eq!(endpoint.calls(), 2);
+        let another_identifier = endpoint.post_from(peer(3), "bob");
+        assert_eq!(another_identifier.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// An identifier that is not a valid username counts by its trimmed
+    /// text in lowercase: spaces inside it or another casing do not dodge
+    /// the limit.
+    #[test]
+    fn an_invalid_identifier_is_limited_by_its_trimmed_lowercase_text() {
+        let endpoint = endpoint(
+            login_failed,
+            AuthenticateAccountLimits {
+                per_identifier: RateLimit::per_minute(max(1)),
+                ..generous()
+            },
+        );
+        endpoint.post_from(peer(1), "Ana Doe");
+
+        assert_rate_limited(endpoint.post_from(peer(2), "  ana doe "), "60");
+        assert_eq!(endpoint.calls(), 1);
+    }
+
+    /// The IP goes first: a request limited by IP does not touch the
+    /// identifier's counter.
+    #[test]
+    fn a_request_limited_by_ip_does_not_count_for_the_identifier() {
+        let endpoint = endpoint(
+            login_failed,
+            AuthenticateAccountLimits {
+                per_ip: RateLimit::per_minute(max(1)),
+                per_identifier: RateLimit::per_minute(max(1)),
+            },
+        );
+        endpoint.post("ana");
+        endpoint.post("bob");
+
+        let response = endpoint.post_from(peer(9), "bob");
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// A limiter that fails never lets the request through unlimited.
+    #[test]
+    fn a_failing_rate_limiter_returns_500_and_reports_it() {
+        let mut endpoint = endpoint(login_failed, generous());
+        endpoint.state.rate_limiting = failing_limiting();
+
+        assert_unexpected_problem(endpoint.post("ana"));
+        assert_eq!(
+            endpoint.faults.reported(),
+            vec!["fake rate limiter outage".to_string()]
+        );
+        assert_eq!(endpoint.calls(), 0);
+    }
+
+    /// Without the connection address there is no IP to limit: the 500.
+    #[test]
+    fn without_a_connection_address_returns_500_and_reports_it() {
+        let endpoint = endpoint(login_failed, generous());
+
+        assert_unexpected_problem(endpoint.post_from(ConnectionAddress(None), "ana"));
+        assert_eq!(endpoint.faults.reported().len(), 1);
+        assert_eq!(endpoint.calls(), 0);
     }
 
     #[test]
@@ -127,7 +323,7 @@ mod tests {
     #[test]
     fn a_login_failed_returns_401_iam_login_failed() {
         assert_problem(
-            respond(|| Err(Failure::expected(LoginFailed))),
+            respond(login_failed),
             StatusCode::UNAUTHORIZED,
             "IAM_LOGIN_FAILED",
             "The username or password is incorrect.",

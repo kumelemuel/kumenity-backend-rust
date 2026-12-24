@@ -40,19 +40,18 @@ pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
     Ok(Server::build(container))
 }
 
-/// The path of `build_app` with the outbound adapters of `iam` given: the
-/// HTTP tests hand in a fixed verification code, a spy of the delivery and
-/// a clock they move here. The rate limits are the defaults (D31), with the IP of the
-/// connection.
+/// The path of `build_app` with the outbound adapters of `iam` and the rate
+/// limits given: the HTTP tests hand in a fixed verification code, a spy of
+/// the delivery and a clock they move here, and thresholds that do not cut
+/// their requests (D31).
 ///
 /// Fails like `build_app`.
-pub async fn build_app_with(iam: IamAdapters) -> Result<Router, Fault> {
-    let container = AppContainer::build(
-        iam,
-        containers::communities::in_memory(),
-        RateLimitConfig::default(),
-    )
-    .await?;
+pub async fn build_app_with(
+    iam: IamAdapters,
+    rate_limits: RateLimitConfig,
+) -> Result<Router, Fault> {
+    let container =
+        AppContainer::build(iam, containers::communities::in_memory(), rate_limits).await?;
     Ok(Server::build(container))
 }
 

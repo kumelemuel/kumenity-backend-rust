@@ -21,12 +21,14 @@ pub struct ConnectionAddress(pub Option<SocketAddr>);
 impl<S: Send + Sync> FromRequestParts<S> for ConnectionAddress {
     type Rejection = Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+    /// Through axum's `ConnectInfo`, which also takes the address of a
+    /// `MockConnectInfo` layer (the HTTP tests, without a socket).
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         Ok(Self(
-            parts
-                .extensions
-                .get::<ConnectInfo<SocketAddr>>()
-                .map(|ConnectInfo(address)| *address),
+            ConnectInfo::<SocketAddr>::from_request_parts(parts, state)
+                .await
+                .ok()
+                .map(|ConnectInfo(address)| address),
         ))
     }
 }
@@ -208,5 +210,56 @@ mod tests {
         let mapped = Ipv4Addr::new(203, 0, 113, 7).to_ipv6_mapped();
 
         assert_eq!(ip_key(IpAddr::V6(mapped)), "203.0.113.7");
+    }
+
+    fn extract(request: axum::http::Request<()>) -> ConnectionAddress {
+        let (mut parts, ()) = request.into_parts();
+        let outcome = ready_now(ConnectionAddress::from_request_parts(&mut parts, &()));
+        match outcome {
+            Ok(address) => address,
+            Err(never) => match never {},
+        }
+    }
+
+    /// The extractor has no I/O: it is ready on the first poll.
+    fn ready_now<F: std::future::Future>(future: F) -> F::Output {
+        use std::task::{Context, Poll, Waker};
+        let mut future = std::pin::pin!(future);
+        match future
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Ready(output) => output,
+            Poll::Pending => panic!("invariante: el extractor no espera"),
+        }
+    }
+
+    #[test]
+    fn the_connection_address_is_the_one_the_server_recorded() {
+        let mut request = axum::http::Request::new(());
+        request.extensions_mut().insert(ConnectInfo(PEER));
+
+        assert_eq!(extract(request), peer());
+    }
+
+    #[test]
+    fn without_a_recorded_address_the_connection_address_is_none() {
+        assert_eq!(
+            extract(axum::http::Request::new(())),
+            ConnectionAddress(None)
+        );
+    }
+
+    /// The HTTP tests serve through `oneshot`, without a socket: axum's
+    /// `MockConnectInfo` layer stands in for the server's address. A server
+    /// without either still has none (above).
+    #[test]
+    fn a_mock_connect_info_stands_in_for_the_recorded_address() {
+        let mut request = axum::http::Request::new(());
+        request
+            .extensions_mut()
+            .insert(axum::extract::connect_info::MockConnectInfo(PEER));
+
+        assert_eq!(extract(request), peer());
     }
 }

@@ -5,6 +5,7 @@ mod authenticate;
 pub mod authenticate_account;
 pub mod codes;
 pub mod identify_account;
+pub mod rate_limits;
 pub mod register_account;
 pub mod requests;
 pub mod resend_verification_code;
@@ -13,8 +14,8 @@ pub mod responses;
 mod testing;
 pub mod verify_account;
 
+use authenticate_account::AuthenticateAccountState;
 use axum::{Router, middleware::from_fn_with_state, routing::post};
-use edge_http::{ClientIpSource, RateLimiter};
 use iam_application::ports::inbound::{
     authenticate_account_use_case::AuthenticateAccountUseCase,
     identify_account_use_case::IdentifyAccountUseCase,
@@ -23,9 +24,13 @@ use iam_application::ports::inbound::{
     verify_access_token_use_case::VerifyAccessTokenUseCase,
     verify_account_use_case::VerifyAccountUseCase,
 };
+use identify_account::IdentifyAccountState;
 use kernel::FaultReporter;
-use resend_verification_code::{ResendVerificationCodeLimits, ResendVerificationCodeState};
+use rate_limits::{IamRateLimits, RateLimiting};
+use register_account::RegisterAccountState;
+use resend_verification_code::ResendVerificationCodeState;
 use std::sync::Arc;
+use verify_account::VerifyAccountState;
 
 /// Lo que este adaptador necesita: contratos (`UseCase`), el `FaultReporter`
 /// del árbol B y los límites de frecuencia (D31), nunca implementaciones
@@ -39,12 +44,11 @@ pub struct IamApi {
     pub verify_access_token: Arc<dyn VerifyAccessTokenUseCase>,
     pub resend_verification_code: Arc<dyn ResendVerificationCodeUseCase>,
     pub faults: Arc<dyn FaultReporter>,
-    /// Los contadores de los límites (D31): uno por instancia, compartido
-    /// por todas las rutas que limitan.
-    pub rate_limiter: Arc<dyn RateLimiter>,
-    pub resend_limits: ResendVerificationCodeLimits,
-    /// De dónde sale la IP de los límites por IP.
-    pub client_ip: ClientIpSource,
+    /// Los contadores de los límites (D31), uno por instancia y compartido
+    /// por todas las rutas que limitan, y de dónde sale la IP.
+    pub rate_limiting: RateLimiting,
+    /// Los umbrales de cada ruta (D30, D31).
+    pub rate_limits: IamRateLimits,
 }
 
 impl IamApi {
@@ -54,35 +58,51 @@ impl IamApi {
         Router::new()
             .route(
                 "/auth/register",
-                post(register_account::register)
-                    .with_state((self.register_account.clone(), self.faults.clone())),
+                post(register_account::register).with_state(RegisterAccountState {
+                    use_case: self.register_account.clone(),
+                    faults: self.faults.clone(),
+                    rate_limiting: self.rate_limiting.clone(),
+                    limits: self.rate_limits.register,
+                }),
             )
             .route(
                 "/auth/authenticate",
-                post(authenticate_account::authenticate)
-                    .with_state((self.authenticate_account.clone(), self.faults.clone())),
+                post(authenticate_account::authenticate).with_state(AuthenticateAccountState {
+                    use_case: self.authenticate_account.clone(),
+                    faults: self.faults.clone(),
+                    rate_limiting: self.rate_limiting.clone(),
+                    limits: self.rate_limits.authenticate,
+                }),
             )
             .route(
                 "/auth/verify",
-                post(verify_account::verify)
-                    .with_state((self.verify_account.clone(), self.faults.clone())),
+                post(verify_account::verify).with_state(VerifyAccountState {
+                    use_case: self.verify_account.clone(),
+                    faults: self.faults.clone(),
+                    rate_limiting: self.rate_limiting.clone(),
+                    limits: self.rate_limits.verify,
+                }),
             )
             .route(
                 "/auth/verification-code/resend",
                 post(resend_verification_code::resend).with_state(ResendVerificationCodeState {
                     use_case: self.resend_verification_code.clone(),
                     faults: self.faults.clone(),
-                    rate_limiter: self.rate_limiter.clone(),
-                    limits: self.resend_limits,
-                    client_ip: self.client_ip,
+                    rate_limiting: self.rate_limiting.clone(),
+                    limits: self.rate_limits.resend,
                 }),
             )
             .route(
                 "/auth/identify",
-                post(identify_account::identify)
-                    .with_state((self.identify_account.clone(), self.faults.clone())),
+                post(identify_account::identify).with_state(IdentifyAccountState {
+                    use_case: self.identify_account.clone(),
+                    faults: self.faults.clone(),
+                    rate_limiting: self.rate_limiting.clone(),
+                    limits: self.rate_limits.identify,
+                }),
             )
     }
+
     /// Protege las rutas de cualquier contexto: exige `Authorization: Bearer
     /// <token>`, lo verifica y entrega la cuenta como
     /// `edge_http::AuthenticatedAccount`. Sin token válido, responde 401 sin

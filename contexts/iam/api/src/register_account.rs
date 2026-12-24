@@ -1,14 +1,16 @@
 use super::{
-    codes, requests::sign_up::RegisterAccountHttpRequest,
+    codes,
+    rate_limits::{RateLimiting, fault},
+    requests::sign_up::RegisterAccountHttpRequest,
     responses::signed_up::RegisterAccountHttpResponse,
 };
 use axum::{
     Json,
     extract::State,
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use edge_http::{Problem, unexpected};
+use edge_http::{ConnectionAddress, Problem, RateLimit};
 use iam_application::{
     commands::register_account::{
         PasswordRejection, RegisterAccountCommand, RegisterAccountError, RegisterAccountField,
@@ -20,13 +22,45 @@ use iam_application::{
 use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
-/// `POST /auth/register`.
+/// The limit of register (D31): by IP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegisterAccountLimits {
+    pub per_ip: RateLimit,
+}
+
+/// What `register` needs: its use case, the reporter of tree B and its limit.
+#[derive(Clone)]
+pub struct RegisterAccountState {
+    pub use_case: Arc<dyn RegisterAccountUseCase>,
+    pub faults: Arc<dyn FaultReporter>,
+    pub rate_limiting: RateLimiting,
+    pub limits: RegisterAccountLimits,
+}
+
+/// `POST /auth/register`. The limit by IP goes first.
 pub async fn register(
-    State((use_case, faults)): State<(Arc<dyn RegisterAccountUseCase>, Arc<dyn FaultReporter>)>,
+    State(state): State<RegisterAccountState>,
+    connection: ConnectionAddress,
+    headers: HeaderMap,
     Json(request): Json<RegisterAccountHttpRequest>,
 ) -> Response {
+    if let Some(refused) = state
+        .rate_limiting
+        .refuse(
+            "register",
+            (&headers, connection),
+            state.limits.per_ip,
+            Vec::new(),
+            state.faults.as_ref(),
+        )
+        .await
+    {
+        return refused;
+    }
+
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
-    match use_case
+    match state
+        .use_case
         .execute(RegisterAccountCommand::from(request))
         .await
     {
@@ -39,9 +73,7 @@ pub async fn register(
             RegisterAccountError::Validation(leaf) => validation(leaf),
             RegisterAccountError::Conflict(leaf) => conflict(leaf),
         },
-        Err(Failure::Unexpected(fault)) => unexpected(&fault, faults.as_ref())
-            .with_code(codes::INTERNAL_ERROR)
-            .into_response(),
+        Err(Failure::Unexpected(error)) => fault(&error, state.faults.as_ref()),
     }
 }
 
@@ -80,41 +112,142 @@ fn conflict(leaf: Conflict<RegisterAccountResource>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::testing::{SpyFaultReporterAdapter, assert_problem, assert_unexpected_problem},
+        super::testing::{
+            SpyFaultReporterAdapter, assert_problem, assert_rate_limited,
+            assert_unexpected_problem, failing_limiting, limiting, max, peer,
+        },
         *,
     };
     use iam_application::{commands::register_account::RegisterAccountResponse, testing::block_on};
     use kernel::{BoxFuture, Fault};
-    use std::future::ready;
+    use std::{
+        future::ready,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
 
-    /// Always answers the same outcome.
-    struct StubRegisterAccountUseCase(fn() -> Failure<RegisterAccountError>);
+    /// Always answers the same failure, and counts its calls.
+    struct StubRegisterAccountUseCase(fn() -> Failure<RegisterAccountError>, AtomicUsize);
 
     impl RegisterAccountUseCase for StubRegisterAccountUseCase {
         fn execute(
             &self,
             _command: RegisterAccountCommand,
         ) -> BoxFuture<'_, Result<RegisterAccountResponse, Failure<RegisterAccountError>>> {
+            self.1.fetch_add(1, Ordering::SeqCst);
             Box::pin(ready(Err((self.0)())))
         }
     }
 
+    struct Endpoint {
+        state: RegisterAccountState,
+        use_case: Arc<StubRegisterAccountUseCase>,
+        faults: Arc<SpyFaultReporterAdapter>,
+    }
+
+    /// Only the limit under test bites.
+    fn generous() -> RegisterAccountLimits {
+        RegisterAccountLimits {
+            per_ip: RateLimit::per_hour(max(1000)),
+        }
+    }
+
+    fn endpoint(
+        outcome: fn() -> Failure<RegisterAccountError>,
+        limits: RegisterAccountLimits,
+    ) -> Endpoint {
+        let use_case = Arc::new(StubRegisterAccountUseCase(outcome, AtomicUsize::new(0)));
+        let faults = Arc::new(SpyFaultReporterAdapter::default());
+        Endpoint {
+            state: RegisterAccountState {
+                use_case: use_case.clone(),
+                faults: faults.clone(),
+                rate_limiting: limiting(),
+                limits,
+            },
+            use_case,
+            faults,
+        }
+    }
+
+    impl Endpoint {
+        fn post_from(&self, connection: ConnectionAddress) -> Response {
+            let request = RegisterAccountHttpRequest {
+                username: "ana".to_string(),
+                email: "ana@example.com".to_string(),
+                password: "s3cret-password".to_string(),
+            };
+            block_on(register(
+                State(self.state.clone()),
+                connection,
+                HeaderMap::new(),
+                Json(request),
+            ))
+        }
+
+        fn calls(&self) -> usize {
+            self.use_case.1.load(Ordering::SeqCst)
+        }
+    }
+
     fn respond(outcome: fn() -> Failure<RegisterAccountError>) -> Response {
-        respond_reporting_to(outcome, Arc::new(SpyFaultReporterAdapter::default()))
+        endpoint(outcome, generous()).post_from(peer(1))
     }
 
     fn respond_reporting_to(
         outcome: fn() -> Failure<RegisterAccountError>,
         faults: Arc<SpyFaultReporterAdapter>,
     ) -> Response {
-        let use_case: Arc<dyn RegisterAccountUseCase> =
-            Arc::new(StubRegisterAccountUseCase(outcome));
-        let request = RegisterAccountHttpRequest {
-            username: "ana".to_string(),
-            email: "ana@example.com".to_string(),
-            password: "s3cret-password".to_string(),
-        };
-        block_on(register(State((use_case, faults)), Json(request)))
+        let mut endpoint = endpoint(outcome, generous());
+        endpoint.state.faults = faults;
+        endpoint.post_from(peer(1))
+    }
+
+    fn taken() -> Failure<RegisterAccountError> {
+        Failure::expected(Conflict {
+            resource: RegisterAccountResource::Email,
+        })
+    }
+
+    /// D31: 5 per hour per IP. Over it, 429 without reaching the use case;
+    /// another IP has its own limit.
+    #[test]
+    fn register_is_limited_per_ip() {
+        let endpoint = endpoint(
+            taken,
+            RegisterAccountLimits {
+                per_ip: RateLimit::per_hour(max(2)),
+            },
+        );
+        endpoint.post_from(peer(1));
+        endpoint.post_from(peer(1));
+
+        assert_rate_limited(endpoint.post_from(peer(1)), "3600");
+        assert_eq!(endpoint.calls(), 2);
+        assert_eq!(endpoint.post_from(peer(2)).status(), StatusCode::CONFLICT);
+    }
+
+    /// A limiter that fails never lets the request through unlimited.
+    #[test]
+    fn a_failing_rate_limiter_returns_500_and_reports_it() {
+        let mut endpoint = endpoint(taken, generous());
+        endpoint.state.rate_limiting = failing_limiting();
+
+        assert_unexpected_problem(endpoint.post_from(peer(1)));
+        assert_eq!(
+            endpoint.faults.reported(),
+            vec!["fake rate limiter outage".to_string()]
+        );
+        assert_eq!(endpoint.calls(), 0);
+    }
+
+    /// Without the connection address there is no IP to limit: the 500.
+    #[test]
+    fn without_a_connection_address_returns_500_and_reports_it() {
+        let endpoint = endpoint(taken, generous());
+
+        assert_unexpected_problem(endpoint.post_from(ConnectionAddress(None)));
+        assert_eq!(endpoint.faults.reported().len(), 1);
+        assert_eq!(endpoint.calls(), 0);
     }
 
     #[test]
