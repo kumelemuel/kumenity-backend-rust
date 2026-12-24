@@ -105,10 +105,10 @@ mod tests {
 
     type Outcome = Result<IdentifyAccountResponse, Failure<IdentifyAccountError>>;
 
-    /// Always answers the same outcome, and counts its calls.
-    struct StubIdentifyAccountUseCase(fn() -> Outcome, AtomicUsize);
+    /// Answers the same outcome and counts its calls.
+    struct SpyIdentifyAccountUseCase(fn() -> Outcome, AtomicUsize);
 
-    impl IdentifyAccountUseCase for StubIdentifyAccountUseCase {
+    impl IdentifyAccountUseCase for SpyIdentifyAccountUseCase {
         fn execute(&self, _query: IdentifyAccountQuery) -> BoxFuture<'_, Outcome> {
             self.1.fetch_add(1, Ordering::SeqCst);
             Box::pin(ready((self.0)()))
@@ -117,7 +117,7 @@ mod tests {
 
     struct Endpoint {
         state: IdentifyAccountState,
-        use_case: Arc<StubIdentifyAccountUseCase>,
+        use_case: Arc<SpyIdentifyAccountUseCase>,
         faults: Arc<SpyFaultReporterAdapter>,
     }
 
@@ -129,7 +129,7 @@ mod tests {
     }
 
     fn endpoint(outcome: fn() -> Outcome, limits: IdentifyAccountLimits) -> Endpoint {
-        let use_case = Arc::new(StubIdentifyAccountUseCase(outcome, AtomicUsize::new(0)));
+        let use_case = Arc::new(SpyIdentifyAccountUseCase(outcome, AtomicUsize::new(0)));
         let faults = Arc::new(SpyFaultReporterAdapter::default());
         Endpoint {
             state: IdentifyAccountState {

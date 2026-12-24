@@ -1,6 +1,6 @@
 use super::{
     codes,
-    rate_limits::{RateLimiting, fault},
+    rate_limits::{RateLimiting, fault, text_key},
     requests::resend::ResendVerificationCodeHttpRequest,
 };
 use axum::{
@@ -52,7 +52,7 @@ pub async fn resend(
 ) -> Response {
     // The account as the registration stores its email (D10), so another
     // casing or spaces do not get a fresh limit.
-    let account = request.email.trim().to_lowercase();
+    let account = text_key(&request.email.trim().to_lowercase());
     if let Some(refused) = state
         .rate_limiting
         .refuse(

@@ -38,11 +38,38 @@ impl Username {
     pub fn key(&self) -> String {
         self.0.to_lowercase()
     }
+
+    /// The key a lookup by `raw` compares: the `key()` of the username, or,
+    /// if `raw` is not a valid username (it names no account), the trimmed
+    /// text in lowercase. Two ways of writing the same username share it.
+    pub fn lookup_key(raw: &str) -> String {
+        match Self::new(raw.to_string()) {
+            Ok(username) => username.key(),
+            Err(UsernameError::Invalid) => raw.trim().to_lowercase(),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lookup_key_of_a_valid_username_is_its_key() {
+        let username = Username::new("  Ana_Doe ".to_string()).unwrap();
+
+        assert_eq!(Username::lookup_key("  Ana_Doe "), username.key());
+        assert_eq!(
+            Username::lookup_key("ANA_DOE"),
+            Username::lookup_key("ana_doe")
+        );
+    }
+
+    #[test]
+    fn the_lookup_key_of_an_invalid_username_is_the_trimmed_text_in_lowercase() {
+        assert_eq!(Username::lookup_key("  AB "), "ab");
+        assert_eq!(Username::lookup_key(" Ana Doe "), "ana doe");
+    }
 
     #[test]
     fn creates_valid_username() {

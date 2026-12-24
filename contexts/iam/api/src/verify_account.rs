@@ -138,10 +138,10 @@ mod tests {
 
     type Outcome = Result<VerifyAccountResponse, Failure<VerifyAccountError>>;
 
-    /// Always answers the same outcome, and counts its calls.
-    struct StubVerifyAccountUseCase(fn() -> Outcome, AtomicUsize);
+    /// Answers the same outcome and counts its calls.
+    struct SpyVerifyAccountUseCase(fn() -> Outcome, AtomicUsize);
 
-    impl VerifyAccountUseCase for StubVerifyAccountUseCase {
+    impl VerifyAccountUseCase for SpyVerifyAccountUseCase {
         fn execute(&self, _command: VerifyAccountCommand) -> BoxFuture<'_, Outcome> {
             self.1.fetch_add(1, Ordering::SeqCst);
             Box::pin(ready((self.0)()))
@@ -150,7 +150,7 @@ mod tests {
 
     struct Endpoint {
         state: VerifyAccountState,
-        use_case: Arc<StubVerifyAccountUseCase>,
+        use_case: Arc<SpyVerifyAccountUseCase>,
         faults: Arc<SpyFaultReporterAdapter>,
     }
 
@@ -162,7 +162,7 @@ mod tests {
     }
 
     fn endpoint(outcome: fn() -> Outcome, limits: VerifyAccountLimits) -> Endpoint {
-        let use_case = Arc::new(StubVerifyAccountUseCase(outcome, AtomicUsize::new(0)));
+        let use_case = Arc::new(SpyVerifyAccountUseCase(outcome, AtomicUsize::new(0)));
         let faults = Arc::new(SpyFaultReporterAdapter::default());
         Endpoint {
             state: VerifyAccountState {

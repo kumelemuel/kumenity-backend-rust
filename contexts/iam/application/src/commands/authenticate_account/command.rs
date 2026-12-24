@@ -1,4 +1,4 @@
-use iam_domain::{errors::UsernameError, model::account::username::Username};
+use iam_domain::model::account::username::Username;
 
 pub struct AuthenticateAccountCommand {
     pub username: String,
@@ -7,15 +7,10 @@ pub struct AuthenticateAccountCommand {
 
 impl AuthenticateAccountCommand {
     /// The username as the lookup compares it (D10, D13 b):
-    /// `Username::key()`, so another casing of the same username is the same
-    /// key. A username that is not valid names no account; its key is the
-    /// trimmed text in lowercase. The limit by identifier of `authenticate`
-    /// (D31) counts by it.
+    /// `Username::lookup_key`, the rule of the domain. The limit by
+    /// identifier of `authenticate` (D31) counts by it.
     pub fn lookup_key(&self) -> String {
-        match Username::new(self.username.clone()) {
-            Ok(username) => username.key(),
-            Err(UsernameError::Invalid) => self.username.trim().to_lowercase(),
-        }
+        Username::lookup_key(&self.username)
     }
 }
 

@@ -125,10 +125,10 @@ mod tests {
         sync::atomic::{AtomicUsize, Ordering},
     };
 
-    /// Always answers the same failure, and counts its calls.
-    struct StubRegisterAccountUseCase(fn() -> Failure<RegisterAccountError>, AtomicUsize);
+    /// Answers the same failure and counts its calls.
+    struct SpyRegisterAccountUseCase(fn() -> Failure<RegisterAccountError>, AtomicUsize);
 
-    impl RegisterAccountUseCase for StubRegisterAccountUseCase {
+    impl RegisterAccountUseCase for SpyRegisterAccountUseCase {
         fn execute(
             &self,
             _command: RegisterAccountCommand,
@@ -140,7 +140,7 @@ mod tests {
 
     struct Endpoint {
         state: RegisterAccountState,
-        use_case: Arc<StubRegisterAccountUseCase>,
+        use_case: Arc<SpyRegisterAccountUseCase>,
         faults: Arc<SpyFaultReporterAdapter>,
     }
 
@@ -155,7 +155,7 @@ mod tests {
         outcome: fn() -> Failure<RegisterAccountError>,
         limits: RegisterAccountLimits,
     ) -> Endpoint {
-        let use_case = Arc::new(StubRegisterAccountUseCase(outcome, AtomicUsize::new(0)));
+        let use_case = Arc::new(SpyRegisterAccountUseCase(outcome, AtomicUsize::new(0)));
         let faults = Arc::new(SpyFaultReporterAdapter::default());
         Endpoint {
             state: RegisterAccountState {

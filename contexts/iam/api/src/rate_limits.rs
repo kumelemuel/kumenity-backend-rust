@@ -15,7 +15,11 @@ use edge_http::{
     unexpected,
 };
 use kernel::{Fault, FaultReporter};
-use std::{sync::Arc, time::Duration};
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::Arc,
+    time::Duration,
+};
 
 /// The limits of every route that has them (D31). The composition root
 /// reads them from the environment.
@@ -89,4 +93,32 @@ fn rate_limited(retry_after: Duration) -> Response {
     Problem::too_many_requests(codes::IAM_RATE_LIMITED_MESSAGE, retry_after)
         .with_code(codes::IAM_RATE_LIMITED)
         .into_response()
+}
+
+/// The part of a key that comes from the client's text (an identifier, an
+/// email): a digest of fixed size, so a long text does not take more memory
+/// in the limiter (`RATE_LIMIT_MAX_ENTRIES` counts keys, not bytes). The
+/// same text has the same key. The digest is 64 bits, enough to keep apart
+/// the keys that fit in the limiter.
+pub(crate) fn text_key(text: &str) -> String {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_key_has_a_fixed_size_however_long_the_text() {
+        assert_eq!(text_key("ana").len(), 16);
+        assert_eq!(text_key(&"a".repeat(2 * 1024 * 1024)).len(), 16);
+    }
+
+    #[test]
+    fn the_same_text_has_the_same_key_and_another_text_another_one() {
+        assert_eq!(text_key("ana"), text_key("ana"));
+        assert_ne!(text_key("ana"), text_key("bob"));
+    }
 }

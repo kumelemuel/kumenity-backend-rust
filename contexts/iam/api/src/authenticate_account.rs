@@ -1,6 +1,6 @@
 use super::{
     codes,
-    rate_limits::{RateLimiting, fault},
+    rate_limits::{RateLimiting, fault, text_key},
     requests::sign_in::AuthenticateAccountHttpRequest,
     responses::signed_in::AuthenticateAccountHttpResponse,
 };
@@ -55,7 +55,10 @@ pub async fn authenticate(
             (&headers, connection),
             state.limits.per_ip,
             vec![(
-                format!("iam:authenticate:identifier:{}", command.lookup_key()),
+                format!(
+                    "iam:authenticate:identifier:{}",
+                    text_key(&command.lookup_key())
+                ),
                 state.limits.per_identifier,
             )],
             state.faults.as_ref(),
@@ -115,10 +118,10 @@ mod tests {
 
     type Outcome = Result<AuthenticateAccountResponse, Failure<AuthenticateAccountError>>;
 
-    /// Always answers the same outcome, and counts its calls.
-    struct StubAuthenticateAccountUseCase(fn() -> Outcome, AtomicUsize);
+    /// Answers the same outcome and counts its calls.
+    struct SpyAuthenticateAccountUseCase(fn() -> Outcome, AtomicUsize);
 
-    impl AuthenticateAccountUseCase for StubAuthenticateAccountUseCase {
+    impl AuthenticateAccountUseCase for SpyAuthenticateAccountUseCase {
         fn execute(&self, _command: AuthenticateAccountCommand) -> BoxFuture<'_, Outcome> {
             self.1.fetch_add(1, Ordering::SeqCst);
             Box::pin(ready((self.0)()))
@@ -127,7 +130,7 @@ mod tests {
 
     struct Endpoint {
         state: AuthenticateAccountState,
-        use_case: Arc<StubAuthenticateAccountUseCase>,
+        use_case: Arc<SpyAuthenticateAccountUseCase>,
         faults: Arc<SpyFaultReporterAdapter>,
     }
 
@@ -140,7 +143,7 @@ mod tests {
     }
 
     fn endpoint(outcome: fn() -> Outcome, limits: AuthenticateAccountLimits) -> Endpoint {
-        let use_case = Arc::new(StubAuthenticateAccountUseCase(outcome, AtomicUsize::new(0)));
+        let use_case = Arc::new(SpyAuthenticateAccountUseCase(outcome, AtomicUsize::new(0)));
         let faults = Arc::new(SpyFaultReporterAdapter::default());
         Endpoint {
             state: AuthenticateAccountState {

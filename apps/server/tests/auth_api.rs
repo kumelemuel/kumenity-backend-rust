@@ -1250,3 +1250,52 @@ async fn the_twenty_first_verify_from_an_ip_within_a_minute_returns_429() {
     assert_rate_limited(&twenty_first, "60");
     assert_eq!(from_another_ip.status, StatusCode::NOT_FOUND);
 }
+
+/// Each route has its own counter by IP: spending the 20 identifies of a
+/// minute does not limit register, authenticate or verify from that IP.
+#[tokio::test]
+async fn the_limit_of_one_route_does_not_limit_the_others_from_the_same_ip() {
+    let app = app_with_d31_limits().await;
+    let ip = "192.0.2.7";
+    for _ in 0..20 {
+        post_from(&app, "/auth/identify", json!({ "identify": "nobody" }), ip).await;
+    }
+    let limited = post_from(&app, "/auth/identify", json!({ "identify": "nobody" }), ip).await;
+    assert_rate_limited(&limited, "60");
+
+    let registered = post_from(
+        &app,
+        "/auth/register",
+        json!({ "username": "ana", "email": "ana@example.com", "password": PASSWORD }),
+        ip,
+    )
+    .await;
+    let authenticated = post_from(
+        &app,
+        "/auth/authenticate",
+        json!({ "username": "ana", "password": "wrong-password" }),
+        ip,
+    )
+    .await;
+    let verified = post_from(
+        &app,
+        "/auth/verify",
+        json!({ "email": "ana@example.com", "validation_code": VERIFICATION_CODE }),
+        ip,
+    )
+    .await;
+
+    assert_eq!(
+        registered.status,
+        StatusCode::CREATED,
+        "{}",
+        registered.raw_body
+    );
+    assert_eq!(
+        authenticated.status,
+        StatusCode::UNAUTHORIZED,
+        "{}",
+        authenticated.raw_body
+    );
+    assert_eq!(verified.status, StatusCode::OK, "{}", verified.raw_body);
+}
