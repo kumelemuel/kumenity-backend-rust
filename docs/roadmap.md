@@ -1,5 +1,8 @@
 # Roadmap de kumenity-backend
 
+La visión de producto (propósito, principios, modelo y glosario) está en
+[`docs/vision.md`](vision.md).
+
 Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 **Cada PR de funcionalidad o de infraestructura actualiza este documento** en
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
