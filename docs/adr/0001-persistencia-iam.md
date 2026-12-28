@@ -9,6 +9,13 @@
 | Reemplaza | ninguno |
 | Reemplazado por | ninguno |
 
+> *(2026-12-24)* **ADR 0003 (arquitectura federada) cambia partes de este
+> ADR.** La decisión se mantiene: `iam` persiste en PostgreSQL, ahora como
+> contexto del hub. Necesitan revisión las sesiones o tokens de refresco
+> (T1), el hecho sobre las consideraciones legales y lo que PER-2 dice de
+> `communities`. Cada parte lleva su nota. La lista completa está en «Lo que
+> cambia en ADR 0001 y 0002», en ADR 0003.
+
 ## Contexto
 
 `iam` solo tiene hoy el adaptador en memoria (`InMemoryAccountAdapter`). Antes
@@ -31,6 +38,10 @@ Un solo agregado hoy, `Account` (`contexts/iam/domain/src/model/account/`).
 Agregados futuros que nombra el usuario: **sesiones o tokens de refresco**.
 Todavía no hay código. Su forma prevista: muchos por cuenta, de vida corta, con
 expiración, consultados por hash del token y revocados en bloque por cuenta.
+*(2026-12-24)* **Necesita revisión por ADR 0003.** Con el hub como proveedor
+OIDC, `iam` suma códigos de autorización (de un solo uso y vida corta),
+consentimientos, claves de firma y la sesión del propio hub. Las sesiones de
+cada comunidad viven en su servidor, no en `iam`.
 
 ### Criterios
 
@@ -90,7 +101,10 @@ expiración, consultados por hash del token y revocados en bloque por cuenta.
   bases.
 - La plantilla del harness trae la receta PostgreSQL.
 - El usuario confirmó el 2026-12-10 que, por ahora, no hay consideraciones
-  legales de retención ni de borrado de datos personales.
+  legales de retención ni de borrado de datos personales. *(2026-12-24)*
+  **Desactualizado por ADR 0003** (decisión 4): el hub conserva los
+  consentimientos, y las comunidades borran los datos ante una baja o una
+  revocación. Se activa el disparador de obligaciones legales.
 - `communities` también persiste en PostgreSQL (ADR 0002). El caso de estudio
   de persistencia políglota no se aplica a estos dos contextos, y esta
   decisión nunca dependió de él: la sostienen los criterios 2, 4 y 7.
@@ -198,6 +212,9 @@ mucha rotación. Vigilan esta tensión los disparadores D2 y D3.
     `account_id` como `OwnerId`. Lo verifica
     `tests/persistence.rs::per_2_migrations_*` (claves foráneas en las
     migraciones), y `architecture-reviewer` revisa las consultas.
+    *(2026-12-24)* **Necesita revisión por ADR 0003:** en el hub, `directory`
+    reemplaza a `communities` y guarda el dueño de cada entrada. El servidor
+    de comunidad guarda el `sub` del hub como identidad del miembro.
   - **PER-3.** `insert` con `AccountInsertion`, y la batería de contrato con
     altas duplicadas por correo, por username en otra capitalización y
     concurrentes. Lo verifica `tests/contracts.rs::per_3_*`. Su cierre borra la
