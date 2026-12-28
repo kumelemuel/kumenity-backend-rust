@@ -5,6 +5,9 @@ Se escribió el 2026-12-24 sobre `main` en `d6329bf` (merge de #104). Las
 fuentes son el código, `docs/roadmap.md`, `docs/adr/`,
 `docs/harness-adoption.md` y su archivo, y los PRs mergeados (#18 a #104).
 
+La visión de producto, con el modelo de hub y servidores de comunidad de
+ADR 0003 y el glosario, está en [`docs/vision.md`](vision.md).
+
 Convenciones:
 
 - **Sin confirmar**: el dato no se pudo verificar en el código, o depende de
