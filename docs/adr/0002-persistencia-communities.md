@@ -172,6 +172,15 @@ la plantilla. Detalles que este ADR fija:
 | PostgreSQL en la misma base que `iam`, con esquemas separados | Una conexión menos que configurar. | Una clave foránea hacia `iam.accounts` sería posible, y solo la revisión la evitaría. | Una base por contexto hace imposible por estructura lo que PER-2 prohíbe, por el mismo costo. |
 | Seguir solo en memoria | Sin costo. | Se pierde todo al reiniciar. | Inviable para el primer despliegue con usuarios (D20). |
 
+*(2026-12-28)* **ADR 0004 ([pilares y gemas](0004-pilares-y-gemas.md),
+decisión 10) adopta esta forma en el servidor de comunidad:** una base por
+pilar con un esquema por gema, y una base para el núcleo con un esquema por
+contexto. Es una excepción a PER-1, con su razón en ese ADR: las conexiones y
+el borrado de un pilar en una operación. La clave foránea entre esquemas que
+aquí solo evitaba la revisión hoy la detecta
+`per_2_migrations_reference_only_their_own_tables`. En el hub sigue rigiendo
+una base por contexto, como decide este ADR.
+
 ## Tensiones
 
 Con PostgreSQL desaparece la tensión principal de la versión anterior:

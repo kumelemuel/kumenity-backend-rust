@@ -9,6 +9,12 @@
 | Reemplaza | ninguno |
 | Reemplazado por | ninguno |
 
+> *(2026-12-28)* **ADR 0004 ([pilares y gemas](0004-pilares-y-gemas.md))
+> amplía este ADR.** El modelo M2 se mantiene. Cambian el alcance del MVP del
+> servidor de comunidad y del hub, la continuidad ante la caída del hub y la
+> forma del monorepo; se precisan la regla de aislamiento y el protocolo, que
+> se distingue del contrato de pilares. Cada parte lleva su nota.
+
 ## Contexto
 
 La visión del producto se inspira en el fediverso. Hay un servicio central,
@@ -150,6 +156,11 @@ hub ni por otra comunidad. En la práctica:
   comunidad solo valen en esa comunidad, y el protocolo no tiene ningún
   endpoint del hub que los reciba.
 
+*(2026-12-28)* **Se precisa con ADR 0004, decisión 15:** lo que llegue de
+otra comunidad es una solicitud, nunca una autorización, y se evalúa
+localmente. Los pilares nunca hablan con el exterior: lo hace el núcleo del
+servidor de comunidad.
+
 ### 4. Membresía y datos personales
 
 - **La membresía vive en el servidor de comunidad.** El hub no guarda
@@ -190,6 +201,9 @@ hub ni por otra comunidad. En la práctica:
     número limitado de intentos.
 - **Riesgo aceptado:** una suspensión reciente puede no llegar a la
   comunidad durante la caída.
+- *(2026-12-28)* **Pilares, con ADR 0004 (decisión 13):** con el hub o el
+  registro caídos no se instalan ni se actualizan pilares. Lo instalado sigue
+  funcionando, y un pilar nunca se apaga por una caída del hub.
 - **Lo que protege y lo que no.** El código no protege contra una comunidad
   maliciosa, que controla su propio servidor y puede abrir sesiones a
   voluntad. Protege al usuario frente a otros usuarios mientras el hub está
@@ -202,6 +216,19 @@ hub ni por otra comunidad. En la práctica:
 | Hub | Identidad (proveedor OIDC), consentimientos y directorio de comunidades: registro, verificación del dominio y política de privacidad |
 | Servidor de comunidad | Cliente OIDC, sesión local, membresía y acceso de emergencia |
 | Protocolo | OIDC, más el registro en el directorio y la propagación de cambios de la decisión 4. Versionado desde el inicio y compatible hacia atrás: un servidor de comunidad de una versión anterior sigue funcionando con el hub nuevo |
+
+*(2026-12-28)* **Ampliado por ADR 0004 (decisiones 6, 12, 13 y 16):**
+
+- **Servidor de comunidad:** suma el contrato de pilares, el cargador, la
+  elección inicial de pilares, y los pilares Comunicación, Gobernanza y
+  Organización, cada uno con una gema básica. Tiene interfaz: vive en su núcleo y dibuja lo que
+  describe cada gema (decisión 12).
+- **Hub:** suma el catálogo de pilares (el índice firmado), distinto del
+  directorio de comunidades.
+- **Protocolo:** no incluye el contrato de pilares. Los dos se versionan por
+  separado, y los pilares no hablan con el hub (decisión 8).
+- **Páginas web del hub** (login y consentimiento): este ADR no las define, y
+  siguen pendientes («Decisiones abiertas» de `docs/roadmap.md`).
 
 Fuera del MVP, cada uno con su disparador:
 
@@ -249,6 +276,10 @@ tools/architecture/          copia fiel del harness
   `api` de cada lado, con una batería de contrato compartida.
 - **Dos imágenes.** `publish.yml` (D28) publica la del hub y la del servidor
   de comunidad.
+- *(2026-12-28)* **Con ADR 0004 (decisión 13),** este repositorio suma el SDK
+  del contrato de pilares. Los pilares viven en dos repositorios aparte
+  (libres y privados). En el servidor de comunidad, `membership` y la sesión
+  son del núcleo; las gemas son contextos de los pilares.
 
 ### 8. Lo que sirve en cualquier escenario, a implementar primero
 
@@ -274,7 +305,9 @@ de `docs/roadmap.md`:
   o secreto de cliente). PKCE es obligatorio en los dos casos;
 - cómo se verifica el dominio (registro DNS TXT o un archivo en
   `/.well-known/`);
-- cómo se versiona el protocolo y cuánto dura la compatibilidad hacia atrás;
+- cómo se versiona el protocolo y cuánto dura la compatibilidad hacia atrás.
+  *(2026-12-28)* El contrato de pilares se versiona aparte (ADR 0004,
+  decisión 8);
 - cómo detecta la comunidad que el hub está caído para entrar en modo
   emergencia;
 - el modelo de sesión del propio hub (la sesión de SSO);
