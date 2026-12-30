@@ -14,6 +14,14 @@
 > servidor de comunidad y del hub, la continuidad ante la caída del hub y la
 > forma del monorepo; se precisan la regla de aislamiento y el protocolo, que
 > se distingue del contrato de pilares. Cada parte lleva su nota.
+>
+> *(2026-12-30)* **ADR 0005 ([comunicación entre
+> comunidades](0005-comunicacion-entre-comunidades.md)) cambia partes de este
+> ADR.** Sustituye la regla de aislamiento (decisión 3), fija el `sub` por
+> comunidad, la autenticación del cliente OIDC con `private_key_jwt` y las
+> claves y la dirección de entrega del directorio, mete la comunicación entre
+> comunidades en el MVP y suma Rupu al hub. Cada parte lleva su nota, y la
+> lista completa está en «Lo que cambia en ADR 0003 y 0004», en ADR 0005.
 
 ## Contexto
 
@@ -138,6 +146,16 @@ de frecuencia se conservan. Condiciones:
 
 Reemplaza al JWT HS256 con secreto compartido: `JWT_SECRET` desaparece.
 
+*(2026-12-30)* **Con ADR 0005:**
+
+- **El `sub` es distinto por comunidad** (*pairwise*): la misma cuenta tiene
+  un identificador distinto en cada comunidad. Se decide ahora porque
+  cambiarlo después rompe las cuentas de los miembros. No impide que dos
+  comunidades crucen sus listas si ambas tienen el email.
+- **El servidor de comunidad se autentica ante el hub con `private_key_jwt`**,
+  sin secretos compartidos. Autentica a la comunidad como cliente OIDC y no
+  da identidad a ninguna persona (ADR 0005, D10).
+
 ### 2. Emisor fijo
 
 El servidor de comunidad solo acepta como emisor (`iss`) al hub de kumenity.
@@ -147,19 +165,33 @@ identidad (ver la tabla).
 
 ### 3. Regla de aislamiento
 
-Nada que emita una comunidad (sesiones, tokens, códigos) es aceptado por el
-hub ni por otra comunidad. En la práctica:
+*(2026-12-30)* **Sustituida por ADR 0005, D10.** La regla vigente es:
 
-- el hub solo acepta lo que él mismo emitió, firmado con sus claves;
+> Nada que emita una comunidad otorga identidad, sesión ni permisos fuera de
+> ella. Sus mensajes firmados se aceptan solo como declaraciones atribuibles
+> a ella.
+
+En la práctica:
+
+- lo que una comunidad firma y el hub u otra comunidad aceptan (la
+  autenticación de su cliente OIDC con `private_key_jwt`, su JWT ante Rupu y
+  sus sobres) prueba que lo emitió ella, y nada más;
+- la identidad y las sesiones del hub solo las emite el hub, firmadas con sus
+  claves;
 - una comunidad rechaza un token cuyo `aud` no es el suyo;
 - la sesión local, el código de emergencia y cualquier token de una
-  comunidad solo valen en esa comunidad, y el protocolo no tiene ningún
-  endpoint del hub que los reciba.
+  comunidad solo valen en esa comunidad, y ningún endpoint del hub los acepta
+  como identidad ni como sesión.
 
 *(2026-12-28)* **Se precisa con ADR 0004, decisión 15:** lo que llegue de
 otra comunidad es una solicitud, nunca una autorización, y se evalúa
 localmente. Los pilares nunca hablan con el exterior: lo hace el núcleo del
-servidor de comunidad.
+servidor de comunidad. *(2026-12-30)* Ese núcleo es Witral (ADR 0005, D2).
+
+**Redacción anterior, sustituida** (se conserva como historia; no rige):
+«Nada que emita una comunidad (sesiones, tokens, códigos) es aceptado por el
+hub ni por otra comunidad». Impedía que Rupu autenticara a una comunidad por
+su firma y que otra comunidad aceptara un sobre firmado.
 
 ### 4. Membresía y datos personales
 
@@ -181,6 +213,10 @@ servidor de comunidad.
 - **Responsabilidad.** Cada comunidad es responsable de los datos que
   recibe. El hub no puede comprobar que una comunidad los borre: solo
   registra que le notificó la baja o la revocación.
+- *(2026-12-30)* **Con ADR 0005 (D19 y T2):** por el canal entre comunidades
+  no viajan datos de contacto; siguen pasando solo por los consentimientos.
+  La política de privacidad del hub declara los metadatos que ve Rupu: quién
+  habla con quién, cuándo y cuánto, y los bloqueos.
 
 ### 5. Continuidad ante la caída del hub
 
@@ -204,6 +240,11 @@ servidor de comunidad.
 - *(2026-12-28)* **Pilares, con ADR 0004 (decisión 13):** con el hub o el
   registro caídos no se instalan ni se actualizan pilares. Lo instalado sigue
   funcionando, y un pilar nunca se apaga por una caída del hub.
+- *(2026-12-30)* **Caída de Rupu, con ADR 0005 (D5):** siguen el inicio de
+  sesión y la vida interna de cada comunidad, y los mensajes a otras
+  comunidades esperan en el outbox general de Witral, con reintentos, hasta
+  su caducidad. Si cae identidad, los mensajes entre comunidades siguen
+  fluyendo: Rupu no consulta a identidad.
 - **Lo que protege y lo que no.** El código no protege contra una comunidad
   maliciosa, que controla su propio servidor y puede abrir sesiones a
   voluntad. Protege al usuario frente a otros usuarios mientras el hub está
@@ -230,12 +271,30 @@ servidor de comunidad.
 - **Páginas web del hub** (login y consentimiento): este ADR no las define, y
   siguen pendientes («Decisiones abiertas» de `docs/roadmap.md`).
 
+*(2026-12-30)* **Ampliado por ADR 0005:**
+
+- **La comunicación entre comunidades entra al MVP**, en la etapa 5 de
+  `docs/roadmap.md`: claves, relaciones, invitación por enlace, Rupu con
+  mensajes dirigidos y publicaciones. El canal general sigue fuera.
+- **Hub:** pasa a ser un sistema con varios servicios. Suma **Rupu**, el
+  puente cifrado, con binario, contenedor, base y subdominio propios, aislado
+  de identidad (D5).
+- **Servidor de comunidad:** suma **Witral**, el contexto del núcleo que
+  recibe y entrega todo mensaje (D2).
+- **Protocolo:** además de OIDC, el registro en el directorio y la
+  propagación, incluye los sobres, las claves, las relaciones y las versiones
+  de ADR 0005 (D7, D8, D9, D12 y D17).
+- **Abuso del directorio:** sigue pendiente («Decisiones abiertas» de
+  `docs/roadmap.md`). ADR 0005, D15, aporta las causas tasadas por las que
+  interviene el hub, entre ellas la suplantación en el directorio, sin
+  cerrarlo.
+
 Fuera del MVP, cada uno con su disparador:
 
 | Fuera del MVP | Disparador |
 |---|---|
-| Canal general entre comunidades | Comunidades que pidan conversar entre ellas o anunciar en un espacio común |
-| ActivityPub | Demanda de interoperar con el fediverso (ver la tabla) |
+| Canal general entre comunidades | *(2026-12-30)* El de ADR 0005: 10 comunidades con actividad en el último mes. Antes: «comunidades que pidan conversar entre ellas o anunciar en un espacio común» |
+| ActivityPub | *(2026-12-30)* El de ADR 0005: la versión 1.1 es recomendación del W3C, o tres comunidades piden publicar hacia el fediverso |
 | Perfiles públicos federados | Usuarios que pidan un perfil visible fuera de sus comunidades |
 | Teléfono como medio de contacto | Comunidades que lo pidan para el acceso de emergencia o para la membresía |
 | Alojamiento como servicio | Necesidad de un modo alojado (ver la tabla) |
@@ -244,7 +303,7 @@ Fuera del MVP, cada uno con su disparador:
 
 | Producto | Contextos | Notas |
 |---|---|---|
-| Hub | `iam` y `directory` | `directory` reemplaza a `communities`: la entrada del directorio (slug, nombre, visibilidad y dueño, como el `Community` de hoy) suma el dominio verificado, la URL de la política de privacidad y el registro del cliente OIDC. Los consentimientos son de `iam`, o de un contexto propio si se separan al desglosar |
+| Hub | `iam` y `directory` | `directory` reemplaza a `communities`: la entrada del directorio (slug, nombre, visibilidad y dueño, como el `Community` de hoy) suma el dominio verificado, la URL de la política de privacidad y el registro del cliente OIDC. Los consentimientos son de `iam`, o de un contexto propio si se separan al desglosar. *(2026-12-30)* Con ADR 0005, la entrada suma las claves públicas del servidor (firma y cifrado, D9) y la dirección de entrega (D4), y el cliente OIDC se registra con `private_key_jwt`. El hub suma `rupu`, con despliegue propio (D5) |
 | Servidor de comunidad | Los contextos propios de la comunidad, empezando por `membership` | La membresía, los datos de contacto recibidos con el consentimiento y el último estado conocido de cada cuenta. El cliente OIDC, la sesión local y el acceso de emergencia van en `membership` o en un contexto `access` aparte. Se decide al desglosar |
 
 Propuesta de monorepo, sin implementar:
@@ -276,6 +335,9 @@ tools/architecture/          copia fiel del harness
   `api` de cada lado, con una batería de contrato compartida.
 - **Dos imágenes.** `publish.yml` (D28) publica la del hub y la del servidor
   de comunidad.
+- *(2026-12-30)* **Con ADR 0005,** Rupu tiene binario y contenedor propios, y
+  `apps/hub` no lo compone. Dónde vive en el monorepo queda abierto
+  («Preguntas abiertas» de ADR 0005).
 - *(2026-12-28)* **Con ADR 0004 (decisión 13),** este repositorio suma el SDK
   del contrato de pilares. Los pilares viven en dos repositorios aparte
   (libres y privados). En el servidor de comunidad, `membership` y la sesión
@@ -301,13 +363,15 @@ Se decide al desglosar la reestructuración, y está en «Decisiones abiertas»
 de `docs/roadmap.md`:
 
 - EdDSA o RS256;
-- cómo se autentica el servidor de comunidad ante el hub (`private_key_jwt`
-  o secreto de cliente). PKCE es obligatorio en los dos casos;
+- ~~cómo se autentica el servidor de comunidad ante el hub (`private_key_jwt`
+  o secreto de cliente)~~. *(2026-12-30)* **Cerrado por ADR 0005:**
+  `private_key_jwt` (ver la decisión 1). PKCE sigue obligatorio;
 - cómo se verifica el dominio (registro DNS TXT o un archivo en
   `/.well-known/`);
 - cómo se versiona el protocolo y cuánto dura la compatibilidad hacia atrás.
   *(2026-12-28)* El contrato de pilares se versiona aparte (ADR 0004,
-  decisión 8);
+  decisión 8). *(2026-12-30)* Los sobres y los contratos de comunicación
+  siguen ADR 0005, D17;
 - cómo detecta la comunidad que el hub está caído para entrar en modo
   emergencia;
 - el modelo de sesión del propio hub (la sesión de SSO);
@@ -389,7 +453,8 @@ antiguas.
   - **Servidores de terceros no confiables desde el primer usuario.** El hub
     trata cada servidor de comunidad como un cliente hostil posible: valida
     `redirect_uri` contra el dominio verificado, no acepta nada que emita
-    una comunidad (decisión 3) y le entrega solo los datos consentidos.
+    una comunidad como identidad ni como sesión (decisión 3, redactada según
+    ADR 0005, D10) y le entrega solo los datos consentidos.
   - **El outbox deja de ser opcional.** La propagación de cambios de
     contacto y de bajas (decisión 4) tiene que llegar aunque la comunidad
     esté caída en ese momento: se registra en la misma transacción que el
@@ -400,6 +465,8 @@ antiguas.
     el hub a terceros.
   - Documentación de instalación y operación para quien instala un servidor
     de comunidad (S5), con su propio SMTP para el acceso de emergencia.
+    *(2026-12-30)* El respaldo de cada comunidad incluye sus claves de firma
+    y de cifrado (ADR 0005, D9).
   - Datos personales con obligaciones nuevas: los consentimientos se
     conservan, y las comunidades borran ante una baja o una revocación. Esto
     activa el disparador de obligaciones legales de ADR 0001.
@@ -407,8 +474,10 @@ antiguas.
   - Cada token del hub lleva `iss`, `aud` (la comunidad), `kid` y `exp`, y
     está firmado con una clave asimétrica. Lo verifican la batería de
     contrato del servicio de tokens y la suite de conformidad.
-  - Ningún endpoint del hub acepta credenciales emitidas por una comunidad
-    (decisión 3). Lo verifican tests HTTP del hub.
+  - *(2026-12-30, redactada según ADR 0005, D10)* Ningún endpoint del hub
+    acepta como identidad ni como sesión nada que emita una comunidad: lo
+    que ella firma (`private_key_jwt`, el JWT ante Rupu) solo la autentica a
+    ella. Lo verifican tests HTTP del hub y de Rupu.
   - `apps/hub` y `apps/community` no comparten contextos, solo el kernel, el
     borde y la infraestructura compartida. Hasta que haya un test (ver la
     decisión 7), lo revisa `craft-backend:architecture-reviewer`.
@@ -442,7 +511,7 @@ uno lleva notas fechadas que apuntan a este ADR.
 |---|---|---|---|
 | Instancias externas activas (S1, O1, T1) | Directorio del hub: servidores registrados por terceros con logins OIDC recientes, por comunidad | Ninguna instancia de un tercero con 10 o más miembros que hayan entrado en los últimos 30 días, **6 meses después de abrir el hub a terceros** | M2 frente a M5 o M1: un modo alojado, o volver a centralizar |
 | Apertura del hub (S2, O1) | `docs/roadmap.md`: fecha en que se aprueba la suite de conformidad y se abre el hub | El hub no está abierto a terceros el **2027-12-24** (12 meses desde este ADR) | Si el equipo puede sostener M2. Recortar el MVP o pasar a M5 |
-| Demanda de interoperar con el fediverso | Issues y pedidos de comunidades o usuarios (seguir o publicar desde Mastodon u otro servidor ActivityPub) | 3 comunidades distintas lo piden, o una instancia lo pone como condición para adoptar | ActivityPub (M3 parcial) y perfiles públicos federados |
+| Demanda de interoperar con el fediverso | Issues y pedidos de comunidades o usuarios (seguir o publicar desde Mastodon u otro servidor ActivityPub) | *(2026-12-30)* Para ActivityPub rige el disparador de ADR 0005: la versión 1.1 es recomendación del W3C, o tres comunidades piden publicar hacia el fediverso. Antes: «3 comunidades distintas lo piden, o una instancia lo pone como condición para adoptar» | ActivityPub (M3 parcial, como traducción de lo público: ADR 0005, D18) y perfiles públicos federados |
 | Necesidad de un modo alojado (S4, S5) | Pedidos de comunidades que quieren entrar al directorio sin operar un servidor, y servidores registrados que dejan de responder al hub | 3 comunidades lo piden en 6 meses, o la mitad de los servidores registrados deja de responder durante 30 días | Alojamiento como servicio, y con él S4 (varias comunidades por instalación) y la monetización |
 | Otro proveedor de identidad (decisión 2, T4) | Pedidos de comunidades registradas | 2 comunidades piden usar otro proveedor | Aceptar varios emisores, y la regla de aislamiento con más de un emisor |
 | Disponibilidad del hub (S3) | Monitoreo de los endpoints OIDC del hub | Disponibilidad mensual < 99,5 %, o una caída de más de 4 horas | La sesión local y el acceso de emergencia: duración de la sesión, réplicas del hub |

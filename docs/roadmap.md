@@ -8,7 +8,7 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-28, con ADR 0004 (pilares y gemas). Ordena lo pendiente en las cuatro etapas del MVP, suma los pilares (punto 10) y la gobernanza (punto 11), y agrega sus decisiones abiertas y diferidas. La revisión anterior (2026-12-24, ADR 0003) sumó lo que sirve en cualquier escenario (punto 5) y la reestructuración (punto 6).
+Última revisión: 2026-12-30, con ADR 0005 (comunicación entre comunidades). Suma la etapa 5 del MVP y la comunicación entre comunidades (punto 12), pone Witral interno en la etapa 3 y la prueba de JOSE en la etapa 2, cierra la autenticación del servidor de comunidad ante el hub (`private_key_jwt`) y agrega sus decisiones abiertas y diferidas. La revisión anterior (2026-12-28, ADR 0004) ordenó lo pendiente en las etapas del MVP y sumó los pilares (punto 10) y la gobernanza (punto 11).
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -43,6 +43,7 @@ después de la adopción van en «Decisiones cerradas», en este documento.
 | Usernames con caracteres latinos explícitos y clave plegada solo con std (D33, trabajo 6; reemplaza lo aceptado sobre los homoglifos, R31) | `Username::new` compone las formas descompuestas de Latin-1 con una tabla (`COMPOSITIONS`: base más grave, agudo, circunflejo, tilde, diéresis, anillo o cedilla), valida la forma compuesta contra el conjunto explícito (`A`–`Z`, `a`–`z`, U+00C0–U+00FF sin `×` ni `÷`, dígitos, `.`, `_` y `-`) y cuenta el largo (3..=32) sobre ella. `key()` compone, pasa a minúsculas y pliega «ß» en «ss»: equivale a NFKC_Casefold dentro del conjunto, solo con std. `value()` conserva la forma escrita (D13), también la descompuesta. `lookup_key` no cambia: un identificador inválido cuenta por su texto recortado y en minúsculas, sin componer. Lo fija `every_allowed_character_has_the_expected_key`: recorre los 127 caracteres del conjunto, en mayúscula y minúscula y en forma compuesta y descompuesta, contra claves literales sacadas de NFKC + casefold de Python (Unicode 16), y comprueba que cualquier otro carácter de Unicode se rechaza. **Contrato HTTP:** cambio deliberado en `register` (400 fuera del conjunto; 409 por la forma descompuesta o por «ss» frente a «ß»), `identify` (200 con esas formas) y `authenticate` (verifica contra la cuenta con esas formas, y las formas compuesta y descompuesta comparten el límite por identificador más IP, el test anotado en #101). **Filas guardadas:** la clave de una fila cambia si el username tiene «ß» o un acento descompuesto, y una fila fuera del conjunto deja de ser válida; en los dos casos la fila pasa a ser `Fault` al leerla. Sin usuarios reales, alcanza con vaciar las bases de desarrollo. | #104 |
 | ADR 0003: arquitectura federada | Se eligió M2: un hub con la identidad global (proveedor OIDC sobre `iam`, solo código de autorización con PKCE, firma asimétrica con `kid` y audiencia por comunidad, suite de conformidad antes de abrir a terceros), los consentimientos y el directorio de comunidades, y servidores de comunidad independientes, instalados por terceros, con cliente OIDC, sesión local, membresía y acceso de emergencia. Se descartaron M1, M3, M4 y M5, con la tabla de criterios y el motivo frente a M5. Marca en ADR 0001 y 0002 las partes que cambian: `communities` pasa a ser `directory` en el hub, y `Membership`, al servidor de comunidad. Activa el disparador de D32 (el outbox deja de ser opcional). Solo documentación. | #106 |
 | ADR 0004: pilares y gemas | El servidor de comunidad es un núcleo (membresía, sesión, interfaz, carga de pilares y reparto de mensajes) más pilares que se instalan, cada uno con gemas que se activan (gema = contexto = crate = esquema). Un pilar es un `.so` cargado en el proceso, con ABI de C y mensajes versionados; solo nosotros publicamos, firmados en la CI y listados en un índice del hub, con los archivos en GHCR. Sin pilares de base: Comunicación, Gobernanza y Organización son pilares libres, y los tres forman el MVP. Autorización con tres respuestas (permitido, denegado o requiere una decisión). Una base por pilar y un esquema por gema en el servidor de comunidad, como excepción a PER-1. Eventos, consultas y órdenes entre gemas. Interfaz declarativa en el núcleo. Tres repositorios. MVP en cuatro etapas. Notas fechadas en ADR 0002 y 0003, y pilares y gemas en `docs/vision.md`. Solo documentación. | #108 |
+| ADR 0005: comunicación entre comunidades | Sobre genérico en el núcleo y contratos de comunicación versionados en las gemas, con dos primitivas (mensaje dirigido y publicación). **Witral**, contexto del núcleo con base propia, recibe, autoriza, entrega y registra todo mensaje; el resguardo es un buzón técnico en el esquema de cada gema. Entre servidores todo pasa por **Rupu**, un puente del hub aislado de identidad, que la comunidad consulta con espera larga y que guarda hasta 30 días. JWS y JWE, con entrega aplanada por suscriptor; dos pares de claves por servidor, fijadas en la relación; relaciones aprobadas con permisos por contrato; decide la gobernanza de cada comunidad. Canal general y Economía, fuera del MVP. Notas fechadas en ADR 0003 y 0004, la sección y el glosario en `docs/vision.md`. Solo documentación. | #109 |
 
 CI hoy: los jobs `rust` (fmt, clippy y tests), `rust-containers` (baterías
 contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
@@ -51,19 +52,23 @@ contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
 
 ## Pendiente, en orden
 
-**Las cuatro etapas del MVP** (ADR 0004, decisión 16). El criterio de éxito:
-tres pilares (Comunicación, Gobernanza y Organización) interactúan sin que
-ninguno conozca a los otros. Gobernanza cambia cómo se comporta
-Comunicación, y lo decide según las organizaciones que define Organización
-(por ejemplo, en un canal solo publican los miembros de un equipo). Si hay que recortar, la etapa 3 ya es
-utilizable.
+**Las cinco etapas del MVP** (ADR 0004, decisión 16, con la etapa 5 de ADR
+0005). El criterio de éxito: tres pilares (Comunicación, Gobernanza y
+Organización) interactúan sin que ninguno conozca a los otros. Gobernanza
+cambia cómo se comporta Comunicación, y lo decide según las organizaciones
+que define Organización (por ejemplo, en un canal solo publican los miembros
+de un equipo). Se cumple al final de la etapa 4, con Witral interno (etapa
+3) como mecanismo. **Si hay que recortar,** la etapa 3 ya es utilizable, y
+el MVP puede terminar en la etapa 4, sin la etapa 5. Economía y el canal
+general entre comunidades quedan fuera del MVP.
 
 | Etapa | Resultado | Puntos de esta lista |
 |---|---|---|
 | 1 | Lo que ADR 0003 pone primero: tokens asimétricos, eventos con outbox, frontera de datos y preparación para producción | 2, 4 y 5 |
-| 2 | Hub y servidor de comunidad: entrar y ser miembro | 6 y 9 |
-| 3 | Contrato, SDK, cargador, catálogo firmado, elección de pilares al inicializar, y Comunicación con una gema básica | 10 |
+| 2 | Hub y servidor de comunidad: entrar y ser miembro. Suma la prueba corta de JOSE en Rust (ADR 0005, D8) | 6, 9 y 12 (paso 1) |
+| 3 | Contrato, SDK, cargador, catálogo firmado, elección de pilares al inicializar, Witral interno, y Comunicación con una gema básica | 10 y 12 (paso 2) |
 | 4 | Diseño de roles y gobernanza; después, Gobernanza con una gema básica y, al final, Organización con una gema muy básica | 11 |
+| 5 | Comunicación con otras comunidades: claves, relaciones e invitación por enlace; Rupu con mensajes dirigidos; publicaciones (ADR 0005) | 12 (pasos 3 a 5) |
 
 Los puntos 7 (dependiente del despliegue) y 8 (limpieza) no son de una etapa.
 
@@ -308,7 +313,7 @@ Va después del punto 9. Abre los repositorios de pilares libres y privados
 | Propuesta a ai-harness: precisar PER-1 | Una base por contexto se precisa en propiedad (de la gema), motor (lo declara la gema) y ubicación (la decide la plataforma). ADR 0004 la registra como excepción mientras tanto |
 | Contrato de pilar y SDK | Frontera de ABI de C, mensajes versionados, runtime propio en cada pilar y `panic!` atrapado. Eventos, consultas y órdenes; autorización con tres respuestas; políticas gobernables; descripción de la interfaz. Contrato 0.x |
 | Cargador y ciclo de vida | Instalar, desinstalar, activar y desactivar; una base por pilar y un esquema por gema; migraciones del núcleo para las gemas `del_pilar`; dependencias y compatibilidad calculadas de los manifiestos; arrancar sin un pilar incompatible o perdido. `propio` se rechaza con un mensaje claro |
-| Reparto de mensajes en el núcleo | Outbox sobre PostgreSQL, sin otro broker, con receptores que reconocen mensajes repetidos |
+| Reparto de mensajes en el núcleo: Witral interno | Es el paso 2 del punto 12. Va antes de Comunicación, porque sus gemas ya hablan por Witral |
 | Interfaz del núcleo | El catálogo de componentes con significado, versionado con el contrato, y el panel |
 | Catálogo firmado | Firma en la CI, índice en el hub, archivos en GHCR, llave pública en la imagen del servidor, punto de autorización que hoy siempre permite. Carpeta local en desarrollo |
 | Elección inicial de pilares | Al inicializar la comunidad; se puede omitir |
@@ -323,12 +328,39 @@ final, Organización con una gema muy básica, hasta cumplir el criterio de
 decisión 8). Cierra la tensión T9 de ADR 0004: la regla provisional del
 dueño.
 
+### 12. Comunicación entre comunidades (ADR 0005). Sin desglosar
+
+Cinco pasos, en este orden. Todavía sin estimar.
+
+| Paso | Etapa | Trabajo | Qué incluye |
+|---|---|---|---|
+| 1 | 2 | Prueba corta de JOSE en Rust | Firmar con JWS, cifrar con JWE para varios destinatarios, separar una entrada y descifrarla en formato aplanado, con `kid`, `epk` y `alg` en la cabecera por destinatario. Rechazar un `alg` o `enc` fuera del juego fijo. De su resultado sale el juego de algoritmos (D8) |
+| 2 | 3 | Witral interno | `enviar` en el SDK, dentro de la transacción de la gema; buzón técnico en el esquema de cada gema; outbox e inbox generales; mensajes entre gemas locales (publicaciones, mensajes dirigidos y el camino síncrono de las consultas); cuarentena y «capacidad no disponible». Witral tiene base propia: antes de su primer crate con driver, su ADR de persistencia (PER-1) |
+| 3 | 5 | Claves, relaciones e invitación por enlace | Dos pares de claves por servidor, la de cifrado firmada por la de firma, en el respaldo; claves y dirección de entrega en el directorio; relaciones con permisos por contrato; invitación por enlace o QR con la huella; las cuatro autorizaciones de D13 |
+| 4 | 5 | Rupu con mensajes dirigidos | Binario, contenedor, base y subdominio propios, aislado de identidad, con su ADR de persistencia (PER-1); JWT de corta duración firmado por la comunidad; espera larga; retención de 30 días, acuse y caducidad; bloqueos |
+| 5 | 5 | Publicaciones: anuncios a otras comunidades | Subir una vez; guardar el cuerpo una vez y las entradas por separado; entregar a cada suscriptor un JWE aplanado con solo su entrada (D6) |
+
+**El paso 2 es el corte de seguridad.** Es el mecanismo que necesita el
+criterio de éxito del MVP: que Gobernanza cambie cómo se comporta
+Comunicación sin que se conozcan. Si el tiempo aprieta, el MVP termina en la
+etapa 4, y los pasos 3 a 5 quedan para después.
+
+**Primera gema después del MVP:** Acuerdos comerciales, sin movimiento de
+valor (D21).
+
 ### Sincronizaciones con ai-harness
 
 Se hacen cuando aparece un tag nuevo, con
 `/craft-backend:adoption sincronizar <tag>` (ver `CLAUDE.md`). El último tag
 es v1.6.1 y ya está adoptado. `main` de ai-harness tiene commits posteriores
 (#73: la base de prueba como servicio), pero ningún tag los incluye todavía.
+
+**Propuesta a ai-harness: modificar un ADR aceptado sin reemplazarlo
+entero** (decisión del usuario, 2026-12-30). La plantilla
+(`templates/backend/adr.md`) solo admite reemplazar un ADR entero. Este
+proyecto usa notas fechadas en el lugar de cada cambio (ADR 0004 en 0002 y
+0003, ADR 0005 en 0003 y 0004). La propuesta es que la plantilla admita un
+reemplazo parcial con esas notas. Mientras tanto, se siguen usando.
 
 ## Decisiones cerradas
 
@@ -462,15 +494,14 @@ D22.
 
 ## Decisiones abiertas
 
-Las ocho primeras las deja abiertas ADR 0003 («Lo que este ADR deja
+Las siete primeras las deja abiertas ADR 0003 («Lo que este ADR deja
 abierto»). Se deciden al desglosar la reestructuración (punto 6), salvo la
-primera, que pide el punto 5. Las dos últimas salen de las notas de ADR 0004
-en ADR 0003 y de ADR 0004 mismo:
+primera, que pide el punto 5. *(2026-12-30)* ADR 0005 cerró la que seguía a
+la primera: el servidor de comunidad se autentica ante el hub con
+`private_key_jwt`, sin secretos compartidos. Las dos siguientes salen de las
+notas de ADR 0004 en ADR 0003 y de ADR 0004 mismo, y el resto, de ADR 0005:
 
 - EdDSA o RS256 para firmar los tokens.
-- Cómo se autentica el servidor de comunidad ante el hub
-  (`private_key_jwt` o secreto de cliente). PKCE es obligatorio en los dos
-  casos.
 - Cómo se verifica el dominio de una comunidad (registro DNS TXT o un
   archivo en `/.well-known/`).
 - Cómo se versiona el protocolo y cuánto dura la compatibilidad hacia atrás.
@@ -488,6 +519,26 @@ en ADR 0003 y de ADR 0004 mismo:
 - Cómo se verifican las reglas de las decisiones 2 y 3 de ADR 0004: tests
   propuestos a ai-harness o tests fuera de `tools/architecture`, y en qué
   repositorio corren. Se decide al empezar el punto 10.
+- **El abuso del directorio.** No estaba anotado. ADR 0005, D15, aporta las
+  causas tasadas por las que interviene el hub (volumen abusivo, suplantación
+  en el directorio y denuncias comprobadas de contenido ilegal) y la sanción,
+  que suspende Rupu y el directorio y no el inicio de sesión. Falta lo
+  propio del directorio. Se decide al desglosar la reestructuración (punto
+  6).
+- **Preguntas abiertas de ADR 0005**, que se deciden en el punto 12:
+  - límites por comunidad en Rupu, límite diario de solicitudes de relación y
+    largo máximo de su texto;
+  - tamaño máximo del sobre y número de intentos antes de la cuarentena;
+  - el juego concreto de algoritmos JOSE, según el resultado de la prueba
+    (paso 1);
+  - si quien entra por el acceso de emergencia (ADR 0003, decisión 5) puede
+    enviar en nombre de la comunidad;
+  - qué registra Witral de una consulta local, para que el registro no pese;
+  - cada cuánto se actualiza la copia local de claves de Rupu;
+  - el umbral de costo del hub que obliga a revisar la retención, el tamaño
+    del sobre y los algoritmos;
+  - dónde viven en el monorepo el binario de Rupu y el servicio del canal
+    general.
 
 ## Decisiones diferidas
 
@@ -497,14 +548,15 @@ Estas quedan diferidas, cada una con la condición que la reabre.
 |---|---|---|
 | Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y el valor de `RATE_LIMIT_TRUSTED_PROXY_HOPS` (la IP detrás de un proxy, configurable desde 2b). Con ADR 0003, es el destino del hub: los servidores de comunidad los despliegan sus comunidades | Este roadmap | Al elegir dónde corre la imagen (ya se publica en GHCR desde #102) |
 | El contador de miembros: en el agregado, consultado o garantizado por la base. Con ADR 0003, en el servidor de comunidad | ADR 0002, T2 | Cuando exista `Membership`, después de la reestructuración |
-| Dónde vive el contrato de los eventos entre contextos. Con ADR 0003, entre el hub y una comunidad lo lleva el protocolo versionado. Con ADR 0004, entre gemas lo lleva el contrato de pilar (decisión 11). Queda abierto para los contextos del hub y para los del núcleo | ADR 0002, PER-2 | Con el primer flujo entre contextos de un mismo producto, o con el outbox (punto 5) |
+| Dónde vive el contrato de los eventos entre contextos. Con ADR 0003, entre el hub y una comunidad lo lleva el protocolo versionado. *(2026-12-30)* Con ADR 0005, entre gemas, y entre comunidades, lo lleva el contrato de comunicación de cada gema, transportado por Witral (D1). Queda abierto para los contextos del hub y para los del núcleo | ADR 0002, PER-2 | Con el primer flujo entre contextos de un mismo producto, o con el outbox (punto 5) |
 | Admitir Latin Extended-A en el username («č», «ł», «ő») | D33 | Con su disparador: usuarios de idiomas que necesiten letras de ese bloque |
 | Dónde vive un almacén compartido de los límites (D31): hoy el limitador está en `edge-http` como desviación aceptada, y ni `infrastructure/*` ni `apps/server` son lugares válidos | 2b (#99), revisor de arquitectura | Con la respuesta de ai-harness a la propuesta, o con el disparador de D31 (más de una instancia) |
 | Publicar también `linux/arm64` | Trabajo 5 (#102) | Con el destino del despliegue, si corre en arm64 |
 | Retomar el caso de estudio políglota | ADR 0002, DR8 | Con su disparador: el proyecto vuelve a pedir un contexto en otra familia de base |
 | Alcance de Comunicación en el MVP | ADR 0004, decisión 16 | Antes de construir su gema, en la etapa 3 (punto 10) |
 | Roles, permisos, formas de gobierno y poderes iniciales del dueño | ADR 0004, decisiones 5 y 7 | Al iniciar la etapa 4 (punto 11), antes de construir Gobernanza |
-| Qué ocurre con las decisiones pendientes si se desactiva Gobernanza | ADR 0004, decisión 7 | En ese mismo diseño de roles y gobernanza |
+| Qué ocurre con las decisiones pendientes si se desactiva Gobernanza. *(2026-12-30)* Sin Gobernanza, un valor por defecto «requiere una decisión» lo decide el encargado que nombra la política (ADR 0005, D13); falta qué pasa con las decisiones ya abiertas | ADR 0004, decisión 7 | En ese mismo diseño de roles y gobernanza |
+| Quién designa al encargado de decidir de una política sin Gobernanza, y quién es al inicializar la comunidad | ADR 0005, D13 | En ese mismo diseño de roles y gobernanza |
 | Operación del servidor según la forma de gobierno. Dato de entrada: el software no puede limitar a quien controla la máquina | ADR 0004, tensión T9 | En ese mismo diseño |
 | Usar un motor de políticas existente, por ejemplo Cedar | ADR 0004, decisión 7 | En ese mismo diseño |
 | Alcance de Gobernanza en el MVP | ADR 0004, decisión 16 | Después de ese diseño |
@@ -515,4 +567,14 @@ Estas quedan diferidas, cada una con la condición que la reabre.
 | Soporte del almacenamiento `propio` | ADR 0004, decisión 10 | La primera gema que demuestre con mediciones que PostgreSQL y sus extensiones no cumplen un requisito |
 | Mostrar contenido de una gema dentro de otra | ADR 0004, decisión 12 | La primera gema que lo necesite |
 | Importar datos exportados | ADR 0004, decisión 10 | La primera comunidad que necesite migrar o recuperar datos de una gema |
-| Comunicación entre comunidades (ADR 0005, según `docs/vision.md`). ADR 0004 deja preparados los identificadores, el origen de los mensajes y la regla de que lo externo es una solicitud | ADR 0004, decisión 15 | Su propia sesión de análisis |
+| Entrega directa entre servidores, por la dirección de entrega | ADR 0005, D4 | Más del 1 % de indisponibilidad mensual de Rupu |
+| Canal general entre comunidades | ADR 0005, D20 | 10 comunidades con actividad en el último mes |
+| Adjuntos en publicaciones | ADR 0005, D6 | Una gema necesita adjuntos en sus publicaciones |
+| Comparar códigos para verificar una relación | ADR 0005, D9 | La primera gema que exija relación verificada |
+| Listas de bloqueo compartidas | ADR 0005, D12 | 50 comunidades activas |
+| ActivityPub, como traducción de lo público | ADR 0005, D18 (reemplaza el disparador de ADR 0003) | La versión 1.1 es recomendación del W3C, o tres comunidades piden publicar hacia el fediverso |
+| Mensajes entre personas, directorio voluntario por comunidad y prueba de autoría personal | ADR 0005, D11 | Una gema necesita que alguien actúe en nombre propio ante otra comunidad |
+| Movimiento de valor (intercambios económicos) | ADR 0005, D21 | Economía funciona dentro de una comunidad, y dos comunidades con un acuerdo piden ejecutarlo. Si hay dinero real, antes se revisan las obligaciones legales |
+| Registro auditable de claves | ADR 0005, D9 | Se alojan comunidades bajo un dominio nuestro |
+| Aviso de borrado a las comunidades que recibieron los datos de una persona | ADR 0005, D19 | El primer contrato que lleve datos personales |
+| Añadir una primitiva a Witral | ADR 0005, D1 | Una gema real no puede expresarse con mensajes dirigidos y publicaciones |
