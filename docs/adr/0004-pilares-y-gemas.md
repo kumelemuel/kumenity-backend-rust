@@ -9,6 +9,13 @@
 | Reemplaza | ninguno |
 | Reemplazado por | ninguno |
 
+> *(2026-12-30)* **ADR 0005 ([comunicación entre
+> comunidades](0005-comunicacion-entre-comunidades.md)) amplía este ADR.**
+> Los mensajes entre gemas pasan por Witral, un contexto del núcleo con base
+> propia. El contrato de pilar suma `enviar`, los contratos externos y los
+> compromisos vigentes. Un valor por defecto «requiere una decisión» nombra a
+> un encargado. El MVP suma una etapa 5. Cada parte lleva su nota.
+
 ## Contexto
 
 ADR 0003 ([arquitectura federada](0003-arquitectura-federada.md)) divide
@@ -131,6 +138,10 @@ Rigen también entre gemas del mismo pilar:
 - Cada gema declara las capacidades que usa. **Son informativas:** se muestran
   al instalar y no se imponen en ejecución.
 - El contrato no expone tipos de axum ni de sqlx.
+- *(2026-12-30)* **Con ADR 0005 (D1 a D3):** todo mensaje entre gemas pasa por
+  Witral, también entre gemas del mismo pilar. Todo mensaje recibido lleva su
+  origen, y lo que viene de otra comunidad entra por una entrada distinta de
+  la interna.
 
 ### 4. Pilar y gema
 
@@ -156,7 +167,11 @@ Un pilar se instala; una gema se activa. **Gema = contexto delimitado = crate
   - ofrecer una exportación;
   - bloquear si otra gema instalada depende de ella;
   - un aviso exacto, que mencione los respaldos y las copias que guarden
-    otras gemas.
+    otras gemas;
+  - *(2026-12-30, ADR 0005, D14)* con compromisos externos vigentes, un plan:
+    se ofrece exportar, se avisa a las contrapartes y después se borra. Para
+    saberlo, el núcleo pregunta a cada gema «¿qué compromisos externos tienes
+    vigentes?», una operación del contrato de pilar.
 - **Provisional:** solo el **dueño** de la comunidad instala pilares y activa
   gemas, hasta que se diseñen los roles. El dueño es la cuenta que inicializa
   la comunidad en su servidor de comunidad. Normalmente es la misma que la
@@ -185,6 +200,13 @@ decisión**.
   Sin Gobernanza, rigen esos valores.
 - Ninguna gema depende de Gobernanza, y Gobernanza no conoce gemas concretas.
   Ambas dependen del contrato del núcleo.
+- *(2026-12-30, ADR 0005, D13)* **El valor por defecto de una política puede
+  ser «requiere una decisión».** En ese caso, la política nombra también a un
+  **encargado de decidir**, elegido entre los miembros de la comunidad, que
+  decide mientras no haya Gobernanza. A futuro, quién decide se relaciona con
+  Gobernanza y con Organización. Quién designa al encargado, y quién es al
+  inicializar la comunidad, se decide con el diseño de roles
+  (`docs/roadmap.md`).
 
 ### 8. Versiones y compatibilidad
 
@@ -223,6 +245,11 @@ En el servidor de comunidad: **una base por pilar, un esquema por gema**, y
 una base para el núcleo, con un esquema por cada contexto del núcleo. En el
 hub se mantiene una base por contexto (ADR 0001 y 0002).
 
+*(2026-12-30, ADR 0005, D2)* **Un contexto del núcleo puede aislarse en su
+propia base** cuando lo necesite, con sus razones documentadas en un ADR.
+Witral es el primero: tiene base propia, para que el reparto de mensajes no
+comparta base con el resto del núcleo.
+
 **Excepción a PER-1.** PER-1 pide, por defecto, una base por contexto. Aquí
 la regla se precisa en tres aspectos:
 
@@ -248,6 +275,19 @@ sigue entero (decisión 3). Esta precisión de PER-1 se propone a ai-harness
 | Respaldar y restaurar | Respaldo físico común | Gema |
 | Borrar al desinstalar | Plataforma | Gema |
 | Exportar y borrar los datos de una persona | Gema | Gema |
+
+*(2026-12-30, ADR 0005, D3)* **«Estado y mensajes salientes de forma
+atómica».** Con `del_pilar`, el SDK ofrece `enviar(mensaje)`, que anota el
+mensaje en el **buzón técnico** del esquema de la gema, dentro de su
+transacción. El núcleo crea y migra el buzón; Witral lo lee y lo vacía. No es
+una llamada por la frontera de ABI de C: ocurre dentro del pilar, con su
+grupo de conexiones. Como el contrato no expone tipos de sqlx (decisión 3),
+el SDK ofrece su propio tipo de transacción, y el esquema del buzón se
+versiona con el contrato de pilar. Al recibir, la entrega marca el `id` como
+procesado en el esquema de la gema, en la misma transacción. Con `propio`, la
+gema ofrece un buzón equivalente: escribe el mensaje en la misma transacción
+que su cambio, deja que Witral lo recoja por `id` y marca los recibidos como
+procesados.
 
 `propio` declara si es embebido o externo, exige su propio ADR y obliga a
 pausar las escrituras durante el respaldo. El contrato lo contempla, pero el
@@ -281,6 +321,21 @@ borrar o anonimizar los datos de una persona. El MVP no promete importar.
   broker en el servidor de comunidad.
 - Toda **copia local** se puede reconstruir consultando a su dueño. Cubre la
   activación tardía y la reactivación.
+
+*(2026-12-30)* **Con ADR 0005 (D1 a D3), el reparto lo hace Witral**, con el
+mismo mecanismo que entre comunidades. Las tres clases se mantienen como
+significado, y viajan así:
+
+| Clase | Cómo viaja |
+|---|---|
+| Evento | Publicación, por el buzón técnico y el outbox general de Witral |
+| Orden | Mensaje dirigido, por el mismo camino |
+| Resultado de una orden | Respuesta correlacionada a quien ordenó. Si el hecho interesa a otras gemas, la gema que ejecutó publica además su evento. Esto precisa «el resultado vuelve como evento» |
+| Consulta | Camino síncrono de Witral, sin buzón ni outbox. Solo local |
+
+Cada gema define sus eventos y órdenes en un **contrato de comunicación**
+versionado, distinto del contrato de pilar. Un contrato es interno por
+defecto, y solo sale de la comunidad si la gema lo declara externo.
 
 ### 12. Interfaz
 
@@ -342,6 +397,18 @@ Sin construir nada más:
 4. Lo que llegue de otra comunidad es una solicitud, nunca una autorización,
    y se evalúa localmente.
 
+*(2026-12-30)* **Decidida en ADR 0005**, que entra al MVP. El núcleo que habla
+con el exterior es Witral. El punto 4 sigue la regla de aislamiento de ADR
+0005, D10. El contrato de pilar suma, para cada gema:
+
+- **`enviar(mensaje)`**, con la garantía de la decisión 10 (el buzón técnico);
+- **la declaración de sus contratos externos:** versión, campos con datos
+  personales y nivel mínimo de relación (sin verificar o verificada);
+- **«¿qué compromisos externos tienes vigentes?»**, que usa la desinstalación
+  (decisión 5);
+- **una entrada para lo externo**, distinta de la interna, y el origen en todo
+  mensaje recibido.
+
 ### 16. MVP
 
 **Criterio de éxito:** tres pilares interactúan sin que ninguno conozca a los
@@ -368,6 +435,18 @@ otros. Se prueba con dos condiciones:
 
 El alcance funcional de cada pilar se define en su propia sesión. Al no haber
 pilares de base, el catálogo y la descarga firmada entran en el MVP.
+
+*(2026-12-30)* **Con ADR 0005:**
+
+| Etapa | Cambio |
+|---|---|
+| 2 | Suma la prueba corta de JOSE en Rust |
+| 3 | El reparto de mensajes del núcleo es Witral interno: `enviar`, buzón técnico, outbox e inbox generales, y mensajes entre gemas locales |
+| 5 (nueva) | Claves, relaciones e invitación por enlace; Rupu con mensajes dirigidos; publicaciones (anuncios a otras comunidades) |
+
+Witral interno es el mecanismo que necesita el criterio de éxito, que se
+cumple al final de la etapa 4. **Si hay que recortar, el MVP puede terminar
+en la etapa 4, sin la etapa 5.** Economía y el canal general siguen fuera.
 
 ## Alternativas consideradas
 
@@ -407,7 +486,7 @@ pilares de base, el catálogo y la descarga firmada entran en el MVP.
 | 13 | El hub firma los pilares | Una sola pieza que publica | Un hub comprometido ejecuta código en todas las comunidades | La firma va en la CI, y la llave pública, en la imagen |
 | 14 | Verificar licencias dentro de los pilares, o apagarlos sin pago | Protege el ingreso | Un pilar instalado depende del hub y del pago para seguir | Contradice la soberanía: lo instalado sigue funcionando |
 | 15 | No preparar nada hasta decidir la comunicación entre comunidades | Cero trabajo hoy | Cambiar identificadores y mensajes después es caro | Los cuatro puntos cuestan poco ahora |
-| 15 | Construirla ya | Se resuelve de una vez | Agranda un MVP ya amplio | Tiene su propia sesión de análisis |
+| 15 | Construirla ya | Se resuelve de una vez | Agranda un MVP ya amplio | Tiene su propia sesión de análisis. *(2026-12-30)* Esa sesión es ADR 0005, que la mete en el MVP como etapa 5, recortable |
 | 16 | MVP con dos pilares, Comunicación y Gobernanza | Más corto | Solo prueba a Gobernanza frente a una gema: no prueba el intercambio de eventos, consultas y órdenes entre dos pilares que no son Gobernanza | Interactuar entre tres pilares es la prueba que el contrato necesita antes de la 1.0. Una regla de Gobernanza que depende de las organizaciones obliga al contrato a ser flexible sin acoplar pilares. Organización va al final de la etapa 4, para no alejar el recorte de la etapa 3 |
 | 16 | MVP sin Gobernanza (solo hasta la etapa 3) | Más corto | No demuestra que una gema gobierne a otra sin conocerla | Es el criterio de éxito; si hay que recortar, la etapa 3 ya es utilizable |
 
