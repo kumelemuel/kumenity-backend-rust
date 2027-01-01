@@ -266,7 +266,9 @@ de clave de los demás.
 
 - **Visible para Rupu:** id, emisor, destinatario (o canal) y caducidad. En
   cada entrada por destinatario, además, la cabecera por destinatario de D8
-  (`kid`, `epk`, `alg`).
+  (`kid`, `epk`, `alg`). *(2027-01-01)* Por D44 de `docs/roadmap.md`, la
+  cabecera por destinatario lleva solo `kid` y `epk`; `alg` y `enc` van en
+  la protegida, también visible (ver la nota de D8).
 - **Cifrado:** contrato, tipo, correlación, secuencia, cuerpo y firma.
 
 Es cifrado **entre servidores, no entre personas**: quien administra una
@@ -763,7 +765,9 @@ La estimación anterior suponía 100 B por destinatario, en binario y sin
 JOSE: (4 KB + 100 × 100 B) × 10.000 = 140 MB al día. Solo medía lo que Rupu
 recibe y almacena, sin la bajada.
 
-Con JOSE, condicional al juego de algoritmos (D8):
+Con JOSE, condicional al juego de algoritmos (D8). *(2027-01-01)* Medido
+con el juego de D43: 29,0 KB por publicación y 8,1 KB por JWE aplanado
+([`docs/spikes/jose.md`](../spikes/jose.md)):
 
 - JWS: 4.096 B × 4/3, más cabecera y firma: ~5,7 KB.
 - JWE: 5,7 KB × 4/3, más cabecera, iv y tag: ~7,8 KB.
@@ -819,7 +823,9 @@ de costo que obliga a revisar está en «Preguntas abiertas».
     un test de dependencias de `apps` cuando exista Rupu; hasta entonces,
     `architecture-reviewer`.
   - Quien recibe rechaza un `alg` o `enc` fuera del juego fijo de la versión
-    (D8). Lo verificará la batería de contrato del sobre.
+    (D8). Lo verificará la batería de contrato del sobre. *(2027-01-01)*
+    Comprueba el juego completo antes de descifrar, incluido el `enc`
+    (D44 de `docs/roadmap.md`).
   - Nada que firme una comunidad da identidad, sesión ni permisos fuera de
     ella (D10). Lo verificarán tests HTTP del hub y de Rupu.
   - Cada contrato de comunicación declara su versión, sus campos con datos
@@ -853,7 +859,8 @@ No se responden aquí. Están también en «Decisiones abiertas» de
 - Límites por comunidad en Rupu, límite diario de solicitudes de relación y
   largo máximo de su texto.
 - Tamaño máximo del sobre y número de intentos antes de la cuarentena.
-- Juego concreto de algoritmos JOSE, según el resultado de la prueba.
+- ~~Juego concreto de algoritmos JOSE, según el resultado de la prueba.~~
+  *(2027-01-01)* **Cerrada por D43 y D44 de `docs/roadmap.md`** (ver D8).
 - Si quien entra por el acceso de emergencia (ADR 0003, decisión 5) puede
   enviar en nombre de la comunidad. *(2026-12-31)* Con ADR 0006, el acceso
   de emergencia es `LocalSignIn`, el login permanente de la village: la

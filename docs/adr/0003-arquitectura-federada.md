@@ -207,8 +207,9 @@ después de la prueba de JOSE, [`docs/spikes/jose.md`](../spikes/jose.md)):**
   menos 2048 bits (RFC 7518, §3.3).
 - **Lo que firma la village va en `EdDSA`:** el `private_key_jwt` y los
   sobres, con la clave de firma de ADR 0005, D9.
-- `jsonwebtoken`, el crate que ya cita la cuarta condición, firma y verifica
-  los dos, sobre aws-lc-rs (D46).
+- `jsonwebtoken`, el crate que ya cita la cuarta condición, firmará y
+  verificará los dos. Los tokens asimétricos lo actualizan de la 9, sobre
+  ring, a una versión con el backend `aws_lc_rs` (D46).
 
 ### 2. Emisor fijo
 

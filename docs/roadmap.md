@@ -356,7 +356,7 @@ junto con los puntos 2 y 4. Todavía sin desglosar ni estimar.
 | Trabajo | Por qué | Contrato HTTP |
 |---|---|---|
 | ~~Prueba corta de JOSE en Rust (el paso 1 del punto 12)~~ *(2027-01-01)* **Hecha** (#118, `docs/spikes/jose.md`) | *(2027-01-01, D41)* Sale de la etapa 2. `jsonwebtoken` firma pero no cifra: si la prueba elige otra biblioteca o curva para los sobres, elegir antes el algoritmo de los tokens deja dos pilas de JOSE. De su resultado salen el juego de los sobres y la elección de EdDSA o RS256 | No cambia |
-| Tokens asimétricos con `kid` y audiencia | Reemplazan al HS256 con `JWT_SECRET`: rotar la clave sin cortar sesiones y que un tercero verifique sin poder emitir. Pide decidir EdDSA o RS256 («Decisiones abiertas»), después de la prueba de JOSE. *(2027-01-01)* Decidido: `RS256` con el perfil de RFC 9068 para los tokens de acceso (D45), con `jsonwebtoken` sobre `aws_lc_rs` (D46) | **Modifica** el token de `authenticate` y su verificación en las rutas protegidas |
+| Tokens asimétricos con `kid` y audiencia | Reemplazan al HS256 con `JWT_SECRET`: rotar la clave sin cortar sesiones y que un tercero verifique sin poder emitir. Pide decidir EdDSA o RS256 («Decisiones abiertas»), después de la prueba de JOSE. *(2027-01-01)* Decidido: `RS256` con el perfil de RFC 9068 para los tokens de acceso (D45), con `jsonwebtoken` actualizado de la 9 a una versión con el backend `aws_lc_rs` (D46). Decide el tamaño de la clave RSA (al menos 2048 bits). El test de `authenticate` afirma `alg` `RS256`, `typ` `at+jwt`, `kid` y los claims de RFC 9068, §2.2 (`iss`, `exp`, `aud`, `sub`, `client_id`, `iat` y `jti`), y el del middleware rechaza un `alg` distinto | **Modifica** el token de `authenticate` y su verificación en las rutas protegidas |
 | Eventos de dominio y outbox | Con ADR 0003 el outbox deja de ser opcional: la propagación de cambios de contacto y de bajas a las villages tiene que llegar aunque la village esté caída (el `OasisOutbox`). Con ADR 0006, también lleva los eventos entre `bizmoune` y `footpath`. Activa el disparador de D32: la entrega del código pasa a un suscriptor del outbox y se cierra esa desviación | No cambia, salvo que la entrega del código deja de ocurrir dentro de la petición |
 | La village como frontera explícita de los datos | Todo dato que pertenece a una village se guarda bajo su identificador y fuera de `bizmoune`, y ninguna consulta cruza villages | No cambia: es una regla para los datos nuevos |
 
@@ -476,10 +476,10 @@ Cinco pasos, en este orden. Todavía sin estimar.
 
 | Paso | Etapa | Trabajo | Qué incluye |
 |---|---|---|---|
-| 1 | ~~2~~ 1 | Prueba corta de JOSE en Rust. *(2027-01-01)* Pasa a la etapa 1, en el punto 5, antes de los tokens asimétricos (D41). *(2027-01-01)* **Hecha** (#118): informe en `docs/spikes/jose.md` | Firmar con JWS, cifrar con JWE para varios destinatarios, separar una entrada y descifrarla en formato aplanado, con `kid`, `epk` y `alg` en la cabecera por destinatario. Rechazar un `alg` o `enc` fuera del juego fijo. De su resultado sale el juego de algoritmos (D8) |
+| 1 | ~~2~~ 1 | Prueba corta de JOSE en Rust. *(2027-01-01)* Pasa a la etapa 1, en el punto 5, antes de los tokens asimétricos (D41). *(2027-01-01)* **Hecha** (#118): informe en `docs/spikes/jose.md` | Firmar con JWS, cifrar con JWE para varios destinatarios, separar una entrada y descifrarla en formato aplanado, con `kid`, `epk` y `alg` en la cabecera por destinatario. Rechazar un `alg` o `enc` fuera del juego fijo. De su resultado sale el juego de algoritmos (D8). *(2027-01-01)* D44 pasa `alg` y `enc` a la cabecera protegida. |
 | 2 | 3 | `crossroads` interno | `send` en el `pillar-sdk`, dentro de la transacción de la gemstone; `GemstoneOutbox` en el esquema de cada gemstone; `CrossroadsOutbox` y `CrossroadsInbox`; mensajes entre gemstones locales (`Publication`, `DirectedMessage` y las `LocalQuery`); `Quarantine` y `CapabilityUnavailable`. *(2027-01-01)* La batería de contrato del `pillar-sdk`: `send` es transaccional (el mensaje sale solo si la transacción de la gemstone confirma). `crossroads` tiene base propia (`crossroads`): antes de su primer crate con driver, su ADR de persistencia (PER-1) |
 | 3 | 5 | Claves, relaciones e invitación por enlace | *(2027-01-01)* El par de firma, su respaldo y su clave pública en `amenope` pasan a la etapa 2 (D36, punto 6). Aquí queda el par de cifrado, firmado por el de firma y en el respaldo, con su clave pública y la `DeliveryAddress` en `amenope`; `Relationship` con permisos por `message-contract`; `RelationshipInvitation` por enlace o QR con la huella; las cuatro autorizaciones de D13 |
-| 4 | 5 | `agadir` con mensajes dirigidos | Binario (`apps/agadir`), contenedor (`meseret-agadir`), base (`agadir`) y subdominio (`envelopes`) propios, aislado de `bizmoune`, con su ADR de persistencia (PER-1); JWT de corta duración firmado por la village; espera larga; retención de 30 días, acuse y caducidad; bloqueos. *(2027-01-01)* La batería de contrato del sobre: quien recibe rechaza un `alg` o un `enc` fuera del juego fijo de la versión (D8). *(2027-01-01)* Comprueba el juego completo de D43 antes de descifrar, incluido el `enc`, que josekit no fija (D44) |
+| 4 | 5 | `agadir` con mensajes dirigidos | Binario (`apps/agadir`), contenedor (`meseret-agadir`), base (`agadir`) y subdominio (`envelopes`) propios, aislado de `bizmoune`, con su ADR de persistencia (PER-1); JWT de corta duración firmado por la village; espera larga; retención de 30 días, acuse y caducidad; bloqueos. *(2027-01-01)* La batería de contrato del sobre: quien recibe rechaza un `alg` o un `enc` fuera del juego fijo de la versión (D8). *(2027-01-01)* Comprueba el juego completo de D43 antes de descifrar, incluido el `enc`, que josekit no fija (D44). Casos, y cada uno tiene que fallar solo por esa comprobación, con el rojo verificado por mutación: un sobre construido desde cero con `ECDH-ES+A256KW` y `A128CBC-HS256`, que usa una clave de contenido de 256 bits, como `A256GCM`; un `alg` fuera del juego; un `alg` o un `enc` en la cabecera por destinatario; un `zip`; y una cabecera compartida no protegida |
 | 5 | 5 | Publicaciones: anuncios a otras villages | Subir una vez; guardar el cuerpo una vez y las entradas por separado; entregar a cada suscriptor un JWE aplanado con solo su entrada (D6) |
 
 **El paso 2 es el corte de seguridad.** Es el mecanismo que necesita el
@@ -776,15 +776,21 @@ criterio.
     el `oasis` queda conforme con OIDC sin un segundo algoritmo para los ID
     tokens. Nota en ADR 0003, decisión 1.
 - **D46. Bibliotecas: `jsonwebtoken` para los JWT y josekit para los
-  sobres, las dos sobre aws-lc-rs** (2027-01-01). `jsonwebtoken` firma y
-  verifica los JWT (los tokens del `oasis` y el `private_key_jwt`) desde la
-  versión 10, con el backend `aws_lc_rs`. josekit, con el backend
+  sobres, las dos sobre aws-lc-rs** (2027-01-01). `jsonwebtoken` firmará y
+  verificará los JWT (los tokens del `oasis` y el `private_key_jwt`) con el
+  backend `aws_lc_rs`, que existe desde la versión 10 (la prueba usó la 12).
+  Hoy el código usa `jsonwebtoken` 9, sobre ring, con HS256: los tokens
+  asimétricos (punto 5) lo actualizan. josekit, con el backend
   `aws-lc-rs`, cifra y descifra los sobres. La prueba comprobó que las dos
   conviven en el mismo binario sobre una sola copia de aws-lc. **El primer
-  PR que use josekit fija su versión exacta** (`=`) en el `Cargo.toml`,
-  porque su backend aws-lc-rs apareció en la 0.11.0 (2026-11-26). **Ese
-  mismo PR verifica la imagen Docker con aws-lc-sys**, que la prueba no
-  construyó. Nota en ADR 0005, D8.
+  PR que use josekit (el paso 3 o el 4 del punto 12, el que llegue primero)
+  fija su versión exacta** (`=`) en el `Cargo.toml`, porque su backend
+  aws-lc-rs apareció en la 0.11.0 (2026-11-26). Mientras no haya un test que
+  lo compruebe, lo revisa `architecture-reviewer`. **Ese mismo PR verifica
+  la imagen Docker con aws-lc-sys**, que la prueba no construyó. aws-lc-sys
+  entra en la imagen antes, con `jsonwebtoken` sobre `aws_lc_rs` en el punto
+  5. En ese PR, el job `docker` del CI construye la imagen y espera su
+  `HEALTHCHECK`, como en todos. Nota en ADR 0005, D8.
 
 ## Decisiones abiertas
 
@@ -836,8 +842,8 @@ notas de ADR 0004 en ADR 0003 y de ADR 0004 mismo, y el resto, de ADR 0005:
   - límites por village en `agadir`, límite diario de solicitudes de relación y
     largo máximo de su texto;
   - tamaño máximo del sobre y número de intentos antes de la cuarentena;
-  - el juego concreto de algoritmos JOSE, según el resultado de la prueba
-    (paso 1). *(2027-01-01)* La prueba recomienda `EdDSA` en el JWS, y
+  - ~~el juego concreto de algoritmos JOSE, según el resultado de la prueba
+    (paso 1).~~ *(2027-01-01)* La prueba recomienda `EdDSA` en el JWS, y
     `ECDH-ES+A256KW` con X25519 y `A256GCM` en el JWE, con `alg` y `enc`
     en la cabecera protegida y solo `kid` y `epk` por destinatario. Esto
     último ajusta D8, y falta la confirmación del usuario. *(2027-01-01)*
