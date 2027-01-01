@@ -17,7 +17,7 @@ La fuente de verdad es `docs/nombres.md`; los principios y las alternativas, ADR
 Mapa breve (una línea por nombre; «hoy» es el nombre en el código):
 
 - **Meseret** (`meseret`): el producto entero. No es `foundation`.
-- **`oasis`**: el servicio central (hoy `apps/server`, paquete `app`).
+- **`oasis`**: el servicio central (`apps/oasis`, paquete `oasis`).
   - `bizmoune`: cuentas, login, sesión del oasis, tokens y consentimientos; será el proveedor OIDC (hoy `iam`).
   - `amenope`: directorio de villages (hoy `communities`).
   - `footpath`: villages de cada persona, con sus solicitudes y estados (sin código).
