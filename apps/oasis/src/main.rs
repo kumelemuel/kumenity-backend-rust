@@ -1,17 +1,17 @@
-use app::{PORT, build_app, config::app::AppConfig, healthcheck, serve};
 use infrastructure_stderr::StderrFaultReporterAdapter;
 use kernel::FaultReporter;
+use oasis::{PORT, build_app, config::app::AppConfig, healthcheck, serve};
 use std::{
     net::{Ipv4Addr, SocketAddr},
     time::Duration,
 };
 
-/// How long `app healthcheck` waits for `GET /health`.
+/// How long `oasis healthcheck` waits for `GET /health`.
 const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[tokio::main]
 async fn main() {
-    // `app healthcheck`: the image's `HEALTHCHECK`. It needs no configuration.
+    // `oasis healthcheck`: the image's `HEALTHCHECK`. It needs no configuration.
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, PORT));
         let healthy = healthcheck::probe(address, HEALTHCHECK_TIMEOUT).await;

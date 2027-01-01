@@ -3,7 +3,7 @@
 //! The tests only depend on the HTTP contract (paths, JSON bodies, status
 //! codes, error codes, JWT format), so they survive moving modules around.
 //! The one exception is the construction of the app in `app()`: it uses
-//! `app::build_app_with` with the production adapters, except for a fixed
+//! `oasis::build_app_with` with the production adapters, except for a fixed
 //! verification code (`FixedVerificationCodeAdapter`), a spy instead of the
 //! SMTP delivery (`SpyVerificationCodeDeliveryAdapter`), and accounts in
 //! memory (`InMemoryAccountAdapter`, as with `IAM_STORE=memory`).
@@ -13,7 +13,7 @@
 //! the test moves (the expiry of the code, D24).
 //!
 //! Every app gets the client address of a connection from a `MockConnectInfo`
-//! layer (`CLIENT`), as `app::serve` records it from the socket: the limits
+//! layer (`CLIENT`), as `oasis::serve` records it from the socket: the limits
 //! by IP need it (D31). A request that carries its own `ConnectInfo`
 //! (`post_json_from`) keeps it. The apps above limit identify, register,
 //! authenticate and verify with high thresholds (`generous_limits`), so that
@@ -21,10 +21,6 @@
 //! values of D31, for the tests of the 429.
 #![allow(dead_code)]
 
-use app::{
-    IamAdapters, build_app_with,
-    config::{jwt::JwtConfig, rate_limit::RateLimitConfig, verification_code::VerificationCodeKey},
-};
 use axum::{
     Router,
     body::Body,
@@ -38,6 +34,10 @@ use iam_application::testing::{
     SpyVerificationCodeDeliveryAdapter,
 };
 use iam_infrastructure::persistence::in_memory::in_memory_account::InMemoryAccountAdapter;
+use oasis::{
+    IamAdapters, build_app_with,
+    config::{jwt::JwtConfig, rate_limit::RateLimitConfig, verification_code::VerificationCodeKey},
+};
 use serde_json::{Value, json};
 use std::{
     net::SocketAddr,

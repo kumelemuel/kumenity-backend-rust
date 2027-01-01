@@ -1,4 +1,4 @@
-//! `app::serve` over a real socket: the path of `main`. The other HTTP tests
+//! `oasis::serve` over a real socket: the path of `main`. The other HTTP tests
 //! go through `oneshot` and insert the connection address by hand, so only
 //! this one sees whether the server records it.
 
@@ -35,7 +35,7 @@ async fn post_over_tcp(address: std::net::SocketAddr, path: &str, body: &str) ->
 async fn serve_records_the_connection_address_for_the_rate_limits() {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("binds");
     let address = listener.local_addr().expect("has an address");
-    tokio::spawn(app::serve(listener, app().await));
+    tokio::spawn(oasis::serve(listener, app().await));
 
     let status = post_over_tcp(
         address,

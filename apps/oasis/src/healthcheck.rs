@@ -1,4 +1,4 @@
-//! `app healthcheck`: the probe of the image's `HEALTHCHECK`. The final image
+//! `oasis healthcheck`: the probe of the image's `HEALTHCHECK`. The final image
 //! carries only the binary (no shell, no curl), so the binary itself asks
 //! `GET /health` of the server running next to it.
 
