@@ -1,4 +1,4 @@
-//! `POST /communities/create` through `AmenopeApi::protected()`, with a
+//! `POST /villages/register` through `AmenopeApi::protected()`, with a
 //! stub use case (TDD-2): the api is tested without domain or infrastructure.
 
 use amenope_api::AmenopeApi;
@@ -44,7 +44,7 @@ async fn responds_401_without_authenticated_account() {
         faults: Arc::new(StubFaultReporterAdapter),
     }
     .protected();
-    let request = Request::post("/communities/create")
+    let request = Request::post("/villages/register")
         .header(CONTENT_TYPE, "application/json")
         .body(Body::from(
             r#"{"slug":"rust-chile","name":"Rust Chile","is_public":true}"#,
