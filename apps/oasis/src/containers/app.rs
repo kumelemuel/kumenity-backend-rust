@@ -1,13 +1,13 @@
 use crate::{
     config::rate_limit::RateLimitConfig,
     containers::{
+        bizmoune::{self, BizmouneAdapters},
         communities,
-        iam::{self, IamAdapters},
     },
 };
+use bizmoune_api::BizmouneApi;
 use communities_api::CommunitiesApi;
 use communities_application::ports::outbound::community_repository::CommunityRepository;
-use iam_api::IamApi;
 use infrastructure_stderr::StderrFaultReporterAdapter;
 use kernel::{Fault, FaultReporter};
 use std::sync::Arc;
@@ -16,19 +16,19 @@ use std::sync::Arc;
 /// composition root (HEX-2): the only place that knows implementations.
 #[derive(Clone)]
 pub struct AppContainer {
-    pub iam: IamApi,
+    pub bizmoune: BizmouneApi,
     pub communities: CommunitiesApi,
     pub faults: Arc<dyn FaultReporter>,
 }
 
 impl AppContainer {
     pub async fn build(
-        iam_adapters: IamAdapters,
+        bizmoune_adapters: BizmouneAdapters,
         communities: Arc<dyn CommunityRepository>,
         rate_limits: RateLimitConfig,
     ) -> Result<Self, Fault> {
         Self::compose(
-            iam_adapters,
+            bizmoune_adapters,
             communities,
             Arc::new(StderrFaultReporterAdapter),
             rate_limits,
@@ -36,15 +36,15 @@ impl AppContainer {
         .await
     }
 
-    /// The path of `build` with the adapters of `iam` and the reporter given:
+    /// The path of `build` with the adapters of `bizmoune` and the reporter given:
     /// a test hands in doubles here.
     #[cfg(test)]
     pub(crate) async fn assemble(
-        iam_adapters: IamAdapters,
+        bizmoune_adapters: BizmouneAdapters,
         faults: Arc<dyn FaultReporter>,
     ) -> Result<Self, Fault> {
         Self::compose(
-            iam_adapters,
+            bizmoune_adapters,
             communities::in_memory(),
             faults,
             RateLimitConfig::default(),
@@ -53,16 +53,16 @@ impl AppContainer {
     }
 
     async fn compose(
-        iam_adapters: IamAdapters,
+        bizmoune_adapters: BizmouneAdapters,
         community_repository: Arc<dyn CommunityRepository>,
         faults: Arc<dyn FaultReporter>,
         rate_limits: RateLimitConfig,
     ) -> Result<Self, Fault> {
-        let iam = iam::api(iam_adapters, faults.clone(), rate_limits).await?;
+        let bizmoune = bizmoune::api(bizmoune_adapters, faults.clone(), rate_limits).await?;
         let communities = communities::api(community_repository, faults.clone());
 
         Ok(Self {
-            iam,
+            bizmoune,
             communities,
             faults,
         })
@@ -72,7 +72,7 @@ impl AppContainer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iam_application::testing::FixedPasswordHashingAdapter;
+    use bizmoune_application::testing::FixedPasswordHashingAdapter;
 
     /// Never called: the start does not report the `Fault`, it returns it.
     struct StubFaultReporterAdapter;
@@ -85,9 +85,9 @@ mod tests {
     /// exist (D6), so the `Fault` of the hasher stops the start.
     #[tokio::test]
     async fn startup_fails_when_the_decoy_hash_fails() {
-        let adapters = IamAdapters {
+        let adapters = BizmouneAdapters {
             password_hasher: Arc::new(FixedPasswordHashingAdapter::failing()),
-            ..IamAdapters::doubles()
+            ..BizmouneAdapters::doubles()
         };
 
         let started = AppContainer::assemble(adapters, Arc::new(StubFaultReporterAdapter)).await;

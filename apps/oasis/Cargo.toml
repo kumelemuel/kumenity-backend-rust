@@ -15,18 +15,18 @@ communities-application.workspace = true
 communities-infrastructure.workspace = true
 communities-infrastructure-postgres.workspace = true
 edge-http.workspace = true
-iam-api.workspace = true
-iam-application.workspace = true
-iam-infrastructure.workspace = true
-iam-infrastructure-postgres.workspace = true
-iam-infrastructure-smtp.workspace = true
+bizmoune-api.workspace = true
+bizmoune-application.workspace = true
+bizmoune-infrastructure.workspace = true
+bizmoune-infrastructure-postgres.workspace = true
+bizmoune-infrastructure-smtp.workspace = true
 infrastructure-stderr.workspace = true
 infrastructure-system.workspace = true
 infrastructure-uuid.workspace = true
 kernel.workspace = true
 
 [dev-dependencies]
-iam-application = { workspace = true, features = ["testing"] }
+bizmoune-application = { workspace = true, features = ["testing"] }
 http.workspace = true
 http-body-util.workspace = true
 jsonwebtoken.workspace = true

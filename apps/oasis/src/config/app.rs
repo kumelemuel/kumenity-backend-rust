@@ -2,7 +2,7 @@ use crate::config::{
     error::ConfigError, jwt::JwtConfig, rate_limit::RateLimitConfig, smtp, store::Store,
     verification_code::VerificationCodeKey,
 };
-use iam_infrastructure_smtp::SmtpSettings;
+use bizmoune_infrastructure_smtp::SmtpSettings;
 
 #[derive(Debug)]
 pub struct AppConfig {
@@ -10,7 +10,7 @@ pub struct AppConfig {
     /// La clave HMAC de los códigos de verificación (`VERIFICATION_CODE_KEY`,
     /// D24), distinta de `JWT_SECRET`. Su `Debug` no la muestra.
     pub verification_code_key: VerificationCodeKey,
-    /// Dónde persiste `iam` (`IAM_STORE`, `IAM_DATABASE_URL`).
+    /// Dónde persiste `bizmoune` (`IAM_STORE`, `IAM_DATABASE_URL`).
     pub iam_store: Store,
     /// Dónde persiste `communities` (`COMMUNITIES_STORE`,
     /// `COMMUNITIES_DATABASE_URL`).

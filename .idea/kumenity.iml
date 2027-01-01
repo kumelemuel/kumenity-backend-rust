@@ -6,12 +6,12 @@
       <sourceFolder url="file://$MODULE_DIR$/src/users/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/apps/oasis/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/contexts/communities/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/contexts/iam/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/contexts/bizmoune/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/contexts/membership/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/shared/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/src/users/target" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
-      <excludeFolder url="file://$MODULE_DIR$/contexts/iam/target" />
+      <excludeFolder url="file://$MODULE_DIR$/contexts/bizmoune/target" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />

@@ -1,0 +1,23 @@
+[package]
+name = "bizmoune-infrastructure-postgres"
+version.workspace = true
+edition.workspace = true
+description = "Accounts of bizmoune, the identity context of the oasis, on PostgreSQL: the only crate of the context that compiles the driver. Named after Bizmoune Cave in Morocco, whose shell beads, among the oldest known, may have marked identity."
+
+# Adaptadores de `bizmoune` sobre PostgreSQL (PER-4): el único crate del contexto
+# que compila el driver. Su ADR: docs/adr/0001-persistencia-iam.md.
+[dependencies]
+kernel.workspace = true
+bizmoune-domain.workspace = true
+bizmoune-application.workspace = true
+# `time`: `code_issued_at` es `TIMESTAMPTZ`, y sqlx lo lee y escribe como
+# `OffsetDateTime`, en microsegundos exactos.
+sqlx = { workspace = true, features = ["time"] }
+time.workspace = true
+
+[dev-dependencies]
+bizmoune-application = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,22 @@
+[package]
+name = "bizmoune-api"
+version.workspace = true
+edition.workspace = true
+description = "HTTP driving adapter of bizmoune, the identity context of the oasis: the /auth/* routes, their rate limits and the authentication that protects the routes of the other contexts. Named after Bizmoune Cave in Morocco, whose shell beads, among the oldest known, may have marked identity."
+
+# Adaptador driving HTTP del contexto. Solo ve su propio application (HEX-1).
+[dependencies]
+axum.workspace = true
+serde.workspace = true
+
+edge-http.workspace = true
+bizmoune-application.workspace = true
+kernel.workspace = true
+
+[dev-dependencies]
+edge-http = { workspace = true, features = ["testing"] }
+bizmoune-application = { workspace = true, features = ["testing"] }
+tower = { workspace = true, features = ["util"] }
+
+[lints]
+workspace = true

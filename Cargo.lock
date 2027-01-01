@@ -141,6 +141,74 @@ dependencies = [
 ]
 
 [[package]]
+name = "bizmoune-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bizmoune-application",
+ "edge-http",
+ "kernel",
+ "serde",
+ "tower",
+]
+
+[[package]]
+name = "bizmoune-application"
+version = "0.1.0"
+dependencies = [
+ "bizmoune-domain",
+ "kernel",
+]
+
+[[package]]
+name = "bizmoune-domain"
+version = "0.1.0"
+dependencies = [
+ "kernel",
+]
+
+[[package]]
+name = "bizmoune-infrastructure"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "bizmoune-application",
+ "bizmoune-domain",
+ "hmac",
+ "jsonwebtoken",
+ "kernel",
+ "rand",
+ "serde",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "bizmoune-infrastructure-postgres"
+version = "0.1.0"
+dependencies = [
+ "bizmoune-application",
+ "bizmoune-domain",
+ "kernel",
+ "sqlx",
+ "time",
+ "tokio",
+]
+
+[[package]]
+name = "bizmoune-infrastructure-smtp"
+version = "0.1.0"
+dependencies = [
+ "bizmoune-application",
+ "bizmoune-domain",
+ "kernel",
+ "lettre",
+ "reqwest",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "blake2"
 version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -725,74 +793,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "iam-api"
-version = "0.1.0"
-dependencies = [
- "axum",
- "edge-http",
- "iam-application",
- "kernel",
- "serde",
- "tower",
-]
-
-[[package]]
-name = "iam-application"
-version = "0.1.0"
-dependencies = [
- "iam-domain",
- "kernel",
-]
-
-[[package]]
-name = "iam-domain"
-version = "0.1.0"
-dependencies = [
- "kernel",
-]
-
-[[package]]
-name = "iam-infrastructure"
-version = "0.1.0"
-dependencies = [
- "argon2",
- "hmac",
- "iam-application",
- "iam-domain",
- "jsonwebtoken",
- "kernel",
- "rand",
- "serde",
- "sha2",
- "tokio",
-]
-
-[[package]]
-name = "iam-infrastructure-postgres"
-version = "0.1.0"
-dependencies = [
- "iam-application",
- "iam-domain",
- "kernel",
- "sqlx",
- "time",
- "tokio",
-]
-
-[[package]]
-name = "iam-infrastructure-smtp"
-version = "0.1.0"
-dependencies = [
- "iam-application",
- "iam-domain",
- "kernel",
- "lettre",
- "reqwest",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "icu_collections"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1183,6 +1183,11 @@ name = "oasis"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bizmoune-api",
+ "bizmoune-application",
+ "bizmoune-infrastructure",
+ "bizmoune-infrastructure-postgres",
+ "bizmoune-infrastructure-smtp",
  "communities-api",
  "communities-application",
  "communities-infrastructure",
@@ -1191,11 +1196,6 @@ dependencies = [
  "edge-http",
  "http",
  "http-body-util",
- "iam-api",
- "iam-application",
- "iam-infrastructure",
- "iam-infrastructure-postgres",
- "iam-infrastructure-smtp",
  "infrastructure-stderr",
  "infrastructure-system",
  "infrastructure-uuid",

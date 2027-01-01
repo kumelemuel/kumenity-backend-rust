@@ -3,7 +3,7 @@ mod containers;
 pub mod healthcheck;
 mod server;
 
-pub use crate::containers::iam::IamAdapters;
+pub use crate::containers::bizmoune::BizmouneAdapters;
 use crate::{
     config::{app::AppConfig, rate_limit::RateLimitConfig},
     containers::app::AppContainer,
@@ -27,31 +27,31 @@ pub const PORT: u16 = 3000;
 /// `COMMUNITIES_STORE`), or if the SMTP sender is not an address
 /// (`SMTP_FROM`).
 pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
-    let accounts = containers::iam::accounts(&config.iam_store).await?;
-    let code_delivery = containers::iam::code_delivery(&config.smtp)?;
-    let iam = IamAdapters::production(
+    let accounts = containers::bizmoune::accounts(&config.iam_store).await?;
+    let code_delivery = containers::bizmoune::code_delivery(&config.smtp)?;
+    let bizmoune = BizmouneAdapters::production(
         &config.jwt,
         &config.verification_code_key,
         accounts,
         code_delivery,
     );
     let communities = containers::communities::repository(&config.communities_store).await?;
-    let container = AppContainer::build(iam, communities, config.rate_limits).await?;
+    let container = AppContainer::build(bizmoune, communities, config.rate_limits).await?;
     Ok(Server::build(container))
 }
 
-/// The path of `build_app` with the outbound adapters of `iam` and the rate
+/// The path of `build_app` with the outbound adapters of `bizmoune` and the rate
 /// limits given: the HTTP tests hand in a fixed verification code, a spy of
 /// the delivery and a clock they move here, and thresholds that do not cut
 /// their requests (D31).
 ///
 /// Fails like `build_app`.
 pub async fn build_app_with(
-    iam: IamAdapters,
+    bizmoune: BizmouneAdapters,
     rate_limits: RateLimitConfig,
 ) -> Result<Router, Fault> {
     let container =
-        AppContainer::build(iam, containers::communities::in_memory(), rate_limits).await?;
+        AppContainer::build(bizmoune, containers::communities::in_memory(), rate_limits).await?;
     Ok(Server::build(container))
 }
 

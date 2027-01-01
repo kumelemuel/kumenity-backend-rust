@@ -31,7 +31,7 @@ async fn status_line(address: SocketAddr) -> io::Result<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::{
-        containers::{app::AppContainer, iam::IamAdapters},
+        containers::{app::AppContainer, bizmoune::BizmouneAdapters},
         server::Server,
     };
     use axum::{Router, http::StatusCode, routing::get};
@@ -57,10 +57,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_running_server_is_healthy() {
-        let container =
-            AppContainer::assemble(IamAdapters::doubles(), Arc::new(StubFaultReporterAdapter))
-                .await
-                .expect("invariante: los dobles sanos arrancan");
+        let container = AppContainer::assemble(
+            BizmouneAdapters::doubles(),
+            Arc::new(StubFaultReporterAdapter),
+        )
+        .await
+        .expect("invariante: los dobles sanos arrancan");
         let address = serve(Server::build(container)).await;
 
         assert!(probe(address, TIMEOUT).await);

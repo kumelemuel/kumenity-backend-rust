@@ -6,9 +6,9 @@
 
 mod common;
 
+use bizmoune_application::testing::{FakeClockAdapter, SpyVerificationCodeDeliveryAdapter};
 use common::*;
 use http::{Request, StatusCode, header};
-use iam_application::testing::{FakeClockAdapter, SpyVerificationCodeDeliveryAdapter};
 use serde_json::json;
 use std::{
     sync::Arc,

@@ -65,7 +65,7 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 20
-      # SMTP de iam-infrastructure-smtp (tests/common/mod.rs): acepta
+      # SMTP de bizmoune-infrastructure-smtp (tests/common/mod.rs): acepta
       # cualquier credencial sin TLS y rechaza los destinatarios que no son
       # @example.com, para probar la autenticación y un rechazo.
       mailpit:
@@ -101,9 +101,9 @@ jobs:
           set -euo pipefail
           pkgs=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name | select(test("-infrastructure-"))')
           [ -n "$pkgs" ] || { echo "ningún crate *-infrastructure-*"; exit 1; }
-          echo "$pkgs" | grep -qx iam-infrastructure-postgres
+          echo "$pkgs" | grep -qx bizmoune-infrastructure-postgres
           echo "$pkgs" | grep -qx communities-infrastructure-postgres
-          echo "$pkgs" | grep -qx iam-infrastructure-smtp
+          echo "$pkgs" | grep -qx bizmoune-infrastructure-smtp
           : "${TEST_DATABASE_URL:?el job necesita TEST_DATABASE_URL}"
           : "${TEST_SMTP_URL:?el job necesita TEST_SMTP_URL}"
           : "${TEST_MAILPIT_API_URL:?el job necesita TEST_MAILPIT_API_URL}"

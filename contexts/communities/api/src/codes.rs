@@ -14,7 +14,7 @@ pub const COMMUNITIES_SLUG_ALREADY_EXISTS: &str = "COMMUNITIES_SLUG_ALREADY_EXIS
 pub const COMMUNITIES_SLUG_ALREADY_EXISTS_MESSAGE: &str = "This community slug is already in use.";
 
 // D2 a): an invalid owner keeps the `IAM_` codes that
-// `apps/oasis/tests/communities_api.rs` fixes, even though this is not `iam`.
+// `apps/oasis/tests/communities_api.rs` fixes, even though this is not `bizmoune`.
 pub const IAM_INVALID_ACCOUNT_ID: &str = "IAM_INVALID_ACCOUNT_ID";
 pub const IAM_INVALID_ACCOUNT_ID_MESSAGE: &str = "The account ID is invalid.";
 pub const IAM_INVALID_ACCOUNT_ID_FORMAT: &str = "IAM_INVALID_ACCOUNT_ID_FORMAT";

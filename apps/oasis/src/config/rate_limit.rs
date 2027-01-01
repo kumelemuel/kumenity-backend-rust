@@ -1,10 +1,10 @@
 use crate::config::error::ConfigError;
-use edge_http::{ClientIpSource, RateLimit};
-use iam_api::{
+use bizmoune_api::{
     authenticate_account::AuthenticateAccountLimits, identify_account::IdentifyAccountLimits,
-    rate_limits::IamRateLimits, register_account::RegisterAccountLimits,
+    rate_limits::BizmouneRateLimits, register_account::RegisterAccountLimits,
     resend_verification_code::ResendVerificationCodeLimits, verify_account::VerifyAccountLimits,
 };
+use edge_http::{ClientIpSource, RateLimit};
 use std::num::{NonZeroU32, NonZeroUsize};
 
 /// Los límites de frecuencia (D30, D31) y de dónde sale la IP del cliente.
@@ -34,7 +34,7 @@ use std::num::{NonZeroU32, NonZeroUsize};
 /// 500 de `unexpected`, como un limitador que no responde. 0 es inválido.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RateLimitConfig {
-    pub iam: IamRateLimits,
+    pub bizmoune: BizmouneRateLimits,
     pub client_ip: ClientIpSource,
     pub max_entries: NonZeroUsize,
 }
@@ -84,7 +84,7 @@ impl RateLimitConfig {
                 .map_err(|_| ConfigError::Invalid("RATE_LIMIT_TRUSTED_PROXY_HOPS"))?,
         };
         Ok(Self {
-            iam: IamRateLimits {
+            bizmoune: BizmouneRateLimits {
                 identify: IdentifyAccountLimits {
                     per_ip: per_minute(
                         "RATE_LIMIT_IDENTIFY_PER_IP_PER_MINUTE",
@@ -158,24 +158,30 @@ mod tests {
     fn the_defaults_are_the_values_of_d31_and_the_connection_ip() {
         let config = RateLimitConfig::default();
 
-        assert_eq!(config.iam.identify.per_ip, RateLimit::per_minute(max(20)));
-        assert_eq!(config.iam.register.per_ip, RateLimit::per_hour(max(5)));
         assert_eq!(
-            config.iam.authenticate.per_ip,
+            config.bizmoune.identify.per_ip,
+            RateLimit::per_minute(max(20))
+        );
+        assert_eq!(config.bizmoune.register.per_ip, RateLimit::per_hour(max(5)));
+        assert_eq!(
+            config.bizmoune.authenticate.per_ip,
             RateLimit::per_minute(max(10))
         );
         assert_eq!(
-            config.iam.authenticate.per_identifier,
+            config.bizmoune.authenticate.per_identifier,
             RateLimit::per_minute(max(5))
         );
-        assert_eq!(config.iam.verify.per_ip, RateLimit::per_minute(max(20)));
-        assert_eq!(config.iam.resend.per_ip, RateLimit::per_hour(max(10)));
         assert_eq!(
-            config.iam.resend.per_account_per_minute,
+            config.bizmoune.verify.per_ip,
+            RateLimit::per_minute(max(20))
+        );
+        assert_eq!(config.bizmoune.resend.per_ip, RateLimit::per_hour(max(10)));
+        assert_eq!(
+            config.bizmoune.resend.per_account_per_minute,
             RateLimit::per_minute(max(1))
         );
         assert_eq!(
-            config.iam.resend.per_account_per_hour,
+            config.bizmoune.resend.per_account_per_hour,
             RateLimit::per_hour(max(5))
         );
         assert_eq!(config.client_ip, ClientIpSource::connection());
@@ -210,24 +216,30 @@ mod tests {
         ])
         .expect("válida");
 
-        assert_eq!(config.iam.identify.per_ip, RateLimit::per_minute(max(40)));
-        assert_eq!(config.iam.register.per_ip, RateLimit::per_hour(max(6)));
         assert_eq!(
-            config.iam.authenticate.per_ip,
+            config.bizmoune.identify.per_ip,
+            RateLimit::per_minute(max(40))
+        );
+        assert_eq!(config.bizmoune.register.per_ip, RateLimit::per_hour(max(6)));
+        assert_eq!(
+            config.bizmoune.authenticate.per_ip,
             RateLimit::per_minute(max(11))
         );
         assert_eq!(
-            config.iam.authenticate.per_identifier,
+            config.bizmoune.authenticate.per_identifier,
             RateLimit::per_minute(max(7))
         );
-        assert_eq!(config.iam.verify.per_ip, RateLimit::per_minute(max(21)));
-        assert_eq!(config.iam.resend.per_ip, RateLimit::per_hour(max(30)));
         assert_eq!(
-            config.iam.resend.per_account_per_minute,
+            config.bizmoune.verify.per_ip,
+            RateLimit::per_minute(max(21))
+        );
+        assert_eq!(config.bizmoune.resend.per_ip, RateLimit::per_hour(max(30)));
+        assert_eq!(
+            config.bizmoune.resend.per_account_per_minute,
             RateLimit::per_minute(max(2))
         );
         assert_eq!(
-            config.iam.resend.per_account_per_hour,
+            config.bizmoune.resend.per_account_per_hour,
             RateLimit::per_hour(max(8))
         );
         assert_eq!(config.client_ip, ClientIpSource::forwarded_for(1));
