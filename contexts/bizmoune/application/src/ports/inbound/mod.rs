@@ -1,3 +1,4 @@
+pub mod account_event_subscriber;
 pub mod authenticate_account_use_case;
 pub mod identify_account_use_case;
 pub mod list_verification_keys_use_case;

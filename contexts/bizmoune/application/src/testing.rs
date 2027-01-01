@@ -8,19 +8,25 @@
 
 use super::ports::outbound::{
     access_token_service::AccessTokenService,
+    account_outbox_repository::AccountOutboxRepository,
     account_repository::AccountRepository,
     dtos::{
         access_token_payloads::{AccessTokenVerdict, VerificationKey},
+        account_outbox_payloads::AccountOutboxEntry,
         account_payloads::{AccountInsertion, AccountSave},
     },
     password_hashing_service::PasswordHashingService,
     verification_code_delivery_gateway::VerificationCodeDeliveryGateway,
     verification_code_hashing_service::VerificationCodeHashingService,
+    verification_code_sealing_service::VerificationCodeSealingService,
     verification_code_service::VerificationCodeService,
 };
-use bizmoune_domain::model::account::{
-    Account, account_id::AccountId, code_digest::CodeDigest, code_validation::CodeValidation,
-    email::Email, hashed_password::HashedPassword, username::Username,
+use bizmoune_domain::{
+    events::AccountEvent,
+    model::account::{
+        Account, account_id::AccountId, code_digest::CodeDigest, code_validation::CodeValidation,
+        email::Email, hashed_password::HashedPassword, sealed_code::SealedCode, username::Username,
+    },
 };
 use kernel::{BoxFuture, Clock, Fault, FaultReporter, IdGenerator};
 use std::{
@@ -28,7 +34,7 @@ use std::{
     future::Future,
     pin::pin,
     sync::{
-        Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicU64, Ordering},
     },
     task::{Context, Poll, Waker},
@@ -59,6 +65,9 @@ pub enum AccountOperation {
     FindByEmail,
     Insert,
     Save,
+    ClaimDue,
+    MarkProcessed,
+    ScheduleRetry,
 }
 
 /// Doble de `AccountRepository`: guarda en memoria, o falla.
@@ -76,12 +85,59 @@ pub enum AccountOperation {
 /// No se fusionan: este es un doble de application; aquel, un adaptador de
 /// infraestructura (TDD-2).
 pub struct FakeAccountAdapter {
-    accounts: Mutex<Vec<Account>>,
+    /// Las cuentas y su outbox, bajo el mismo bloqueo, compartido con
+    /// `FakeAccountOutboxAdapter`: la cuenta y sus eventos se guardan juntos
+    /// o no se guarda ninguno (D48).
+    store: Arc<Mutex<FakeStore>>,
     failing: Vec<AccountOperation>,
     /// `stale_reads()`: `find_by_*` no ven lo guardado.
     stale_reads: bool,
     /// Los `save` que van a perder, en orden, con lo que escribe el rival.
     rivals: Mutex<VecDeque<Rival>>,
+}
+
+#[derive(Default)]
+struct FakeStore {
+    accounts: Vec<Account>,
+    outbox: Vec<OutboxRecord>,
+}
+
+impl FakeStore {
+    /// Escribe en el outbox los eventos pendientes de `account` (D48).
+    fn record_events(&mut self, account: &Account) {
+        for event in account.pending_events() {
+            let id = u64::try_from(self.outbox.len()).expect("invariante: cabe en u64") + 1;
+            self.outbox.push(OutboxRecord::new(id, event.clone()));
+        }
+    }
+
+    fn record(&mut self, id: u64) -> Result<&mut OutboxRecord, Fault> {
+        self.outbox
+            .iter_mut()
+            .find(|record| record.id == id)
+            .ok_or_else(|| Fault::new("fake repository: id de outbox desconocido"))
+    }
+}
+
+/// Un evento del outbox del doble, como lo guardaría un adaptador real.
+struct OutboxRecord {
+    id: u64,
+    /// `None` cuando ya se procesó: lo secreto se borra (D48).
+    event: Option<AccountEvent>,
+    attempts: u32,
+    /// Su turno; `None`, ya.
+    due: Option<SystemTime>,
+}
+
+impl OutboxRecord {
+    fn new(id: u64, event: AccountEvent) -> Self {
+        Self {
+            id,
+            event: Some(event),
+            attempts: 0,
+            due: None,
+        }
+    }
 }
 
 /// Otro `save` que gana antes que el siguiente de este doble.
@@ -100,7 +156,10 @@ impl FakeAccountAdapter {
     /// Con estas cuentas ya guardadas.
     pub fn containing(accounts: impl IntoIterator<Item = Account>) -> Self {
         Self {
-            accounts: Mutex::new(accounts.into_iter().collect()),
+            store: Arc::new(Mutex::new(FakeStore {
+                accounts: accounts.into_iter().collect(),
+                outbox: Vec::new(),
+            })),
             failing: Vec::new(),
             stale_reads: false,
             rivals: Mutex::new(VecDeque::new()),
@@ -116,6 +175,9 @@ impl FakeAccountAdapter {
                 AccountOperation::FindByEmail,
                 AccountOperation::Insert,
                 AccountOperation::Save,
+                AccountOperation::ClaimDue,
+                AccountOperation::MarkProcessed,
+                AccountOperation::ScheduleRetry,
             ],
             ..Self::empty()
         }
@@ -159,20 +221,36 @@ impl FakeAccountAdapter {
 
     /// Lo guardado, en orden de alta.
     pub fn saved(&self) -> Vec<Account> {
-        self.accounts
-            .lock()
-            .expect("invariante: mutex sin envenenar")
-            .clone()
+        self.lock().accounts.clone()
     }
 
-    fn store(&self, operation: AccountOperation) -> Result<MutexGuard<'_, Vec<Account>>, Fault> {
+    /// Los eventos del outbox sin procesar, en orden de escritura (D48).
+    pub fn outbox(&self) -> Vec<AccountEvent> {
+        self.lock()
+            .outbox
+            .iter()
+            .filter_map(|record| record.event.clone())
+            .collect()
+    }
+
+    /// El outbox de estas cuentas, sobre el mismo almacén, con las mismas
+    /// fallas (`failing_on`).
+    pub fn outbox_adapter(&self) -> FakeAccountOutboxAdapter {
+        FakeAccountOutboxAdapter {
+            store: self.store.clone(),
+            failing: self.failing.clone(),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, FakeStore> {
+        self.store.lock().expect("invariante: mutex sin envenenar")
+    }
+
+    fn store(&self, operation: AccountOperation) -> Result<MutexGuard<'_, FakeStore>, Fault> {
         if self.failing.contains(&operation) {
             return Err(Fault::new("fake repository outage"));
         }
-        Ok(self
-            .accounts
-            .lock()
-            .expect("invariante: mutex sin envenenar"))
+        Ok(self.lock())
     }
 }
 
@@ -194,8 +272,9 @@ impl AccountRepository for FakeAccountAdapter {
         username: &'a Username,
     ) -> BoxFuture<'a, Result<Option<Account>, Fault>> {
         Box::pin(async move {
-            let accounts = self.store(AccountOperation::FindByUsername)?;
-            Ok(accounts
+            let store = self.store(AccountOperation::FindByUsername)?;
+            Ok(store
+                .accounts
                 .iter()
                 .find(|account| account.username().key() == username.key())
                 .filter(|_| !self.stale_reads)
@@ -208,8 +287,9 @@ impl AccountRepository for FakeAccountAdapter {
         email: &'a str,
     ) -> BoxFuture<'a, Result<Option<Account>, Fault>> {
         Box::pin(async move {
-            let accounts = self.store(AccountOperation::FindByEmail)?;
-            Ok(accounts
+            let store = self.store(AccountOperation::FindByEmail)?;
+            Ok(store
+                .accounts
                 .iter()
                 .find(|account| account.email().value() == email)
                 .filter(|_| !self.stale_reads)
@@ -223,20 +303,23 @@ impl AccountRepository for FakeAccountAdapter {
     ) -> BoxFuture<'a, Result<AccountInsertion, Fault>> {
         Box::pin(async move {
             // Comparar y guardar bajo el mismo bloqueo: atómico (PER-3).
-            let mut accounts = self.store(AccountOperation::Insert)?;
-            if accounts.iter().any(|a| a.id() == account.id()) {
+            let mut store = self.store(AccountOperation::Insert)?;
+            if store.accounts.iter().any(|a| a.id() == account.id()) {
                 return Err(Fault::new("fake repository: id repetido"));
             }
-            if accounts.iter().any(|a| a.email() == account.email()) {
+            if store.accounts.iter().any(|a| a.email() == account.email()) {
                 return Ok(AccountInsertion::EmailTaken);
             }
-            if accounts
+            if store
+                .accounts
                 .iter()
                 .any(|a| a.username().key() == account.username().key())
             {
                 return Ok(AccountInsertion::UsernameTaken);
             }
-            accounts.push(account.clone());
+            // Sin sus eventos, que van al outbox (D48).
+            store.accounts.push(at_version(account, account.version()));
+            store.record_events(account);
             Ok(AccountInsertion::Inserted)
         })
     }
@@ -244,9 +327,9 @@ impl AccountRepository for FakeAccountAdapter {
     fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<AccountSave, Fault>> {
         Box::pin(async move {
             // Comparar la versión y guardar bajo el mismo bloqueo: atómico (D26).
-            let mut accounts = self.store(AccountOperation::Save)?;
+            let mut store = self.store(AccountOperation::Save)?;
             // Solo actualiza (contrato): un id desconocido es `Fault`.
-            let Some(existing) = accounts.iter_mut().find(|a| a.id() == account.id()) else {
+            let Some(existing) = store.accounts.iter_mut().find(|a| a.id() == account.id()) else {
                 return Err(Fault::new("fake repository: save de un id desconocido"));
             };
             {
@@ -277,7 +360,86 @@ impl AccountRepository for FakeAccountAdapter {
                 return Ok(AccountSave::Stale);
             }
             *existing = at_version(account, account.version() + 1);
+            store.record_events(account);
             Ok(AccountSave::Saved)
+        })
+    }
+}
+
+/// Doble de `AccountOutboxRepository` (D48): el outbox de un
+/// `FakeAccountAdapter` (`outbox_adapter()`), sobre su mismo almacén.
+pub struct FakeAccountOutboxAdapter {
+    store: Arc<Mutex<FakeStore>>,
+    failing: Vec<AccountOperation>,
+}
+
+impl FakeAccountOutboxAdapter {
+    /// Simula una falla técnica no declarada (árbol B) en todas las
+    /// operaciones, sobre un almacén vacío.
+    pub fn failing() -> Self {
+        FakeAccountAdapter::failing().outbox_adapter()
+    }
+
+    fn store(&self, operation: AccountOperation) -> Result<MutexGuard<'_, FakeStore>, Fault> {
+        if self.failing.contains(&operation) {
+            return Err(Fault::new("fake repository outage"));
+        }
+        Ok(self.store.lock().expect("invariante: mutex sin envenenar"))
+    }
+}
+
+impl AccountOutboxRepository for FakeAccountOutboxAdapter {
+    fn claim_due<'a>(
+        &'a self,
+        now: SystemTime,
+        lease_until: SystemTime,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<AccountOutboxEntry>, Fault>> {
+        Box::pin(async move {
+            // Tomar y correr el turno bajo el mismo bloqueo: atómico.
+            let mut store = self.store(AccountOperation::ClaimDue)?;
+            let mut claimed = Vec::new();
+            for record in store.outbox.iter_mut() {
+                if claimed.len() == limit {
+                    break;
+                }
+                let Some(event) = &record.event else {
+                    continue;
+                };
+                if record.due.is_some_and(|due| due > now) {
+                    continue;
+                }
+                claimed.push(AccountOutboxEntry {
+                    id: record.id,
+                    event: event.clone(),
+                    attempts: record.attempts,
+                });
+                record.due = Some(lease_until);
+            }
+            Ok(claimed)
+        })
+    }
+
+    fn mark_processed<'a>(&'a self, id: u64) -> BoxFuture<'a, Result<(), Fault>> {
+        Box::pin(async move {
+            let mut store = self.store(AccountOperation::MarkProcessed)?;
+            store.record(id)?.event = None;
+            Ok(())
+        })
+    }
+
+    fn schedule_retry<'a>(
+        &'a self,
+        id: u64,
+        attempts: u32,
+        retry_at: SystemTime,
+    ) -> BoxFuture<'a, Result<(), Fault>> {
+        Box::pin(async move {
+            let mut store = self.store(AccountOperation::ScheduleRetry)?;
+            let record = store.record(id)?;
+            record.attempts = attempts;
+            record.due = Some(retry_at);
+            Ok(())
         })
     }
 }
@@ -711,6 +873,71 @@ impl VerificationCodeHashingService for SpyVerificationCodeHashingAdapter {
     }
 }
 
+/// Doble de `VerificationCodeSealingService` (D48), determinista y coherente
+/// (TDD-2.4): sella `fake-sealed:` y el código XOR una máscara, en hex, como
+/// `AccountFactory::sealed_of` del dominio (un test lo comprueba), y abre solo
+/// lo que tiene esa forma. Lo demás es un `Fault`, como un sellado de otra clave en el
+/// adaptador real. No ata el código a la cuenta: eso lo prueba el adaptador
+/// AES-GCM.
+///
+/// No es criptográfico: la máscara es fija. Solo para tests.
+#[derive(Default)]
+pub struct FakeVerificationCodeSealingAdapter {
+    failing: bool,
+}
+
+impl FakeVerificationCodeSealingAdapter {
+    const MASK: u32 = 0xa5a5_a5a5;
+
+    /// Lo que sella para `code`, sin pasar por el puerto.
+    pub fn sealed_of(code: u32) -> SealedCode {
+        SealedCode::new(format!("fake-sealed:{:08x}", code ^ Self::MASK).into_bytes())
+    }
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Simula una falla técnica no declarada (árbol B) en las dos
+    /// operaciones.
+    pub fn failing() -> Self {
+        Self { failing: true }
+    }
+}
+
+impl VerificationCodeSealingService for FakeVerificationCodeSealingAdapter {
+    fn seal<'a>(
+        &'a self,
+        _account: &'a AccountId,
+        code: &'a CodeValidation,
+    ) -> BoxFuture<'a, Result<SealedCode, Fault>> {
+        Box::pin(async move {
+            if self.failing {
+                return Err(Fault::new("fake verification code sealing outage"));
+            }
+            Ok(Self::sealed_of(*code.value()))
+        })
+    }
+
+    fn open<'a>(
+        &'a self,
+        _account: &'a AccountId,
+        sealed: &'a SealedCode,
+    ) -> BoxFuture<'a, Result<CodeValidation, Fault>> {
+        Box::pin(async move {
+            if self.failing {
+                return Err(Fault::new("fake verification code sealing outage"));
+            }
+            std::str::from_utf8(sealed.as_bytes())
+                .ok()
+                .and_then(|text| text.strip_prefix("fake-sealed:"))
+                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                .and_then(|masked| CodeValidation::new(masked ^ Self::MASK).ok())
+                .ok_or_else(|| Fault::new("fake verification code sealing: not sealed here"))
+        })
+    }
+}
+
 /// Doble del `Clock` del kernel: un reloj que solo avanza cuando el test lo
 /// dice (TDD-2: `Fake`, con estado). Compartido con `Arc`, el test lo avanza
 /// mientras la app lo usa (los tests HTTP del vencimiento, D24).
@@ -740,7 +967,7 @@ impl Clock for FakeClockAdapter {
 /// registrada: se intentó.
 #[derive(Default)]
 pub struct SpyVerificationCodeDeliveryAdapter {
-    failing: bool,
+    failing: std::sync::atomic::AtomicBool,
     deliveries: Mutex<Vec<(String, u32)>>,
 }
 
@@ -751,10 +978,16 @@ impl SpyVerificationCodeDeliveryAdapter {
 
     /// Simula una falla técnica no declarada (árbol B).
     pub fn failing() -> Self {
-        Self {
-            failing: true,
-            ..Self::default()
-        }
+        let spy = Self::default();
+        spy.set_failing(true);
+        spy
+    }
+
+    /// Apaga o vuelve a encender la entrega mientras la app la usa: el
+    /// servidor de correo se cae y vuelve (D48).
+    pub fn set_failing(&self, failing: bool) {
+        self.failing
+            .store(failing, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// `(email, código)` de cada entrega intentada, en orden.
@@ -777,7 +1010,7 @@ impl VerificationCodeDeliveryGateway for SpyVerificationCodeDeliveryAdapter {
                 .lock()
                 .expect("invariante: mutex sin envenenar")
                 .push((email.value().clone(), *code.value()));
-            if self.failing {
+            if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(Fault::new("spy verification code delivery outage"));
             }
             Ok(())
@@ -833,6 +1066,15 @@ mod tests {
 
         crate::account_repository_contract! {
             new_adapter: FakeAccountAdapter::empty(),
+            run: block_on,
+        }
+
+        crate::account_outbox_repository_contract! {
+            new_adapters: {
+                let accounts = FakeAccountAdapter::empty();
+                let outbox = accounts.outbox_adapter();
+                (accounts, outbox)
+            },
             run: block_on,
         }
 
@@ -924,6 +1166,28 @@ mod tests {
         crate::verification_code_hashing_service_contract! {
             new_service: SpyVerificationCodeHashingAdapter::new(),
             run: block_on,
+        }
+
+        crate::verification_code_sealing_service_contract! {
+            new_service: FakeVerificationCodeSealingAdapter::new(),
+            run: block_on,
+        }
+
+        /// `AccountFactory::sealed_of` is what the double seals.
+        #[test]
+        fn the_fake_seals_as_the_account_factory() {
+            let code = CodeValidation::new(424_242).expect("a valid code");
+
+            let sealed = block_on(
+                FakeVerificationCodeSealingAdapter::new()
+                    .seal(&AccountId::new("id-ana".to_string()), &code),
+            );
+
+            assert_eq!(sealed.ok(), Some(AccountFactory::sealed_of(424_242)));
+            assert_eq!(
+                FakeVerificationCodeSealingAdapter::sealed_of(424_242),
+                AccountFactory::sealed_of(424_242)
+            );
         }
 
         /// The accounts of `AccountFactory::pending(code)` are confirmed with

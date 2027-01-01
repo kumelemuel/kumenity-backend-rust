@@ -157,6 +157,7 @@ jobs:
             -e OASIS_SIGNING_KEYS_DIR=/run/oasis/signing-keys \
             -e OASIS_ACTIVE_SIGNING_KEY_ID="$kid" -e OASIS_ISSUER_URL=http://localhost:3000 \
             -e VERIFICATION_CODE_KEY="$(openssl rand -base64 48)" \
+            -e IDENTITY_OUTBOX_KEY="$(openssl rand -base64 48)" \
             -e JWT_EXPIRATION_TIME=3600 -e IDENTITY_STORE=memory -e DIRECTORY_STORE=memory \
             -e SMTP_HOST=127.0.0.1 -e SMTP_PORT=1025 -e SMTP_FROM=no-reply@example.com \
             -e SMTP_TLS=none \

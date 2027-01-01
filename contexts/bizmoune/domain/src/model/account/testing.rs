@@ -5,7 +5,7 @@
 use super::{
     Account, account_factory::AccountFactory, account_id::AccountId, account_status::AccountStatus,
     code_digest::CodeDigest, email::Email, hashed_password::HashedPassword,
-    pending_code::PendingCode, username::Username,
+    pending_code::PendingCode, sealed_code::SealedCode, username::Username,
 };
 use std::time::{Duration, SystemTime};
 
@@ -35,6 +35,15 @@ impl AccountFactory {
         let mut bytes = [0; CodeDigest::LEN];
         bytes[..4].copy_from_slice(&code.to_be_bytes());
         CodeDigest::new(bytes)
+    }
+
+    /// The sealed code of the tests for `code`: `fake-sealed:` and the code
+    /// XOR `0xa5a5a5a5`, in hex, so that the digits do not show. It is
+    /// the one `FakeVerificationCodeSealingAdapter` seals
+    /// (`bizmoune_application::testing`), and a test there checks they match.
+    /// Not cryptographic: only for tests.
+    pub fn sealed_of(code: u32) -> SealedCode {
+        SealedCode::new(format!("fake-sealed:{:08x}", code ^ 0xa5a5_a5a5).into_bytes())
     }
 
     /// `Registered`, waiting for `code`, issued at `issued_at()` and with no

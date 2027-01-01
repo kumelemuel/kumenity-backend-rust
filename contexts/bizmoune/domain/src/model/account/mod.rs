@@ -7,6 +7,7 @@ pub mod confirmation;
 pub mod email;
 pub mod hashed_password;
 pub mod pending_code;
+pub mod sealed_code;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod username;
@@ -14,9 +15,13 @@ pub mod username;
 use self::{
     account_factory::AccountDraft, account_id::AccountId, account_status::AccountStatus,
     code_digest::CodeDigest, confirmation::Confirmation, email::Email,
-    hashed_password::HashedPassword, pending_code::PendingCode, username::Username,
+    hashed_password::HashedPassword, pending_code::PendingCode, sealed_code::SealedCode,
+    username::Username,
 };
-use super::super::errors::{AccountCodeRenewalError, AccountConfirmationError, CannotAuthenticate};
+use super::super::{
+    errors::{AccountCodeRenewalError, AccountConfirmationError, CannotAuthenticate},
+    events::{AccountEvent, VerificationCodeIssued},
+};
 use kernel::{AggregateRoot, Entity};
 use std::time::SystemTime;
 
@@ -30,6 +35,10 @@ pub struct Account {
     /// Con qué versión se cargó (D26): `save` solo guarda si sigue siendo la
     /// del almacén. Un alta nace con 0.
     version: u64,
+    /// Lo que pasó desde que se cargó y todavía no se guardó (HEX-7, D48):
+    /// el repositorio lo escribe en su outbox, en la misma transacción que la
+    /// cuenta. Una cuenta reconstituida no tiene ninguno.
+    events: Vec<AccountEvent>,
 }
 
 impl Entity for Account {}
@@ -52,19 +61,37 @@ impl Account {
             password,
             status,
             version,
+            events: Vec::new(),
         }
+    }
+
+    /// `self` with the event of a new code, sealed as `sealed`, issued at
+    /// `now`.
+    fn with_issued_code(mut self, sealed: SealedCode, now: SystemTime) -> Self {
+        self.events.push(AccountEvent::VerificationCodeIssued(
+            VerificationCodeIssued {
+                account_id: self.id.clone(),
+                email: self.email.clone(),
+                sealed_code: sealed,
+                issued_at: now,
+            },
+        ));
+        self
     }
 
     /// A new registration: pending verification with the code of `digest`,
     /// issued at `now`, with every attempt left (D24, D25). The id comes from
     /// the `IdGenerator`, the code from the `VerificationCodeService` and its
     /// digest from the `VerificationCodeHashingService` (HEX-7.6, HEX-2.3):
-    /// the domain draws none of them, and never sees the code.
+    /// the domain draws none of them, and never sees the code. It registers
+    /// the event of the code, sealed by the `VerificationCodeSealingService`
+    /// for its delivery (D48).
     pub fn create(
         id: AccountId,
         draft: AccountDraft,
         password: HashedPassword,
         digest: CodeDigest,
+        sealed: SealedCode,
         now: SystemTime,
     ) -> Self {
         Self::new(
@@ -77,11 +104,12 @@ impl Account {
             },
             0,
         )
+        .with_issued_code(sealed, now)
     }
 
     /// An account as it was saved: the adapter rebuilds it from its value
     /// objects, without the rules of a registration (HEX-7.5), with the
-    /// version it was saved with (D26).
+    /// version it was saved with (D26), and without pending events.
     pub fn restore(
         id: AccountId,
         username: Username,
@@ -111,6 +139,12 @@ impl Account {
 
     pub fn status(&self) -> &AccountStatus {
         &self.status
+    }
+
+    /// What happened since it was loaded and is not saved yet, in order
+    /// (D48).
+    pub fn pending_events(&self) -> &[AccountEvent] {
+        &self.events
     }
 
     /// The version it was loaded with (D26). Saving it is the store's job:
@@ -169,12 +203,14 @@ impl Account {
     }
 
     /// Replaces the pending code with the one of `digest`, issued at `now`
-    /// and with every attempt left (D23, D25), and returns the account;
-    /// `self` stays as it was (HEX-7.3). The previous code no longer
-    /// confirms. An account no longer pending is `AlreadyVerified` (D21).
+    /// and with every attempt left (D23, D25), and returns the account with
+    /// the event of the new code, sealed as `sealed` (D48); `self` stays as
+    /// it was (HEX-7.3). The previous code no longer confirms. An account no
+    /// longer pending is `AlreadyVerified` (D21).
     pub fn renew_code(
         &self,
         digest: CodeDigest,
+        sealed: SealedCode,
         now: SystemTime,
     ) -> Result<Self, AccountCodeRenewalError> {
         match self.status {
@@ -183,7 +219,8 @@ impl Account {
                     pending: PendingCode::issue(digest, now),
                 },
                 ..self.clone()
-            }),
+            }
+            .with_issued_code(sealed, now)),
             AccountStatus::Active => Err(AccountCodeRenewalError::AlreadyVerified),
         }
     }
@@ -196,6 +233,7 @@ mod tests {
         pending_code::{CODE_LIFETIME, MAX_FAILED_ATTEMPTS},
         *,
     };
+    use crate::events::{AccountEvent, VerificationCodeIssued};
     use std::time::Duration;
 
     const CODE: u32 = 123_123;
@@ -240,8 +278,23 @@ mod tests {
             draft(),
             HashedPassword::new("x".repeat(60)).expect("invariante: hash de prueba válido"),
             digest(code),
+            sealed(code),
             now,
         )
+    }
+
+    fn sealed(code: u32) -> SealedCode {
+        AccountFactory::sealed_of(code)
+    }
+
+    /// The event of a new code for `account`, sealed for `code`, at `now`.
+    fn issued(account: &Account, code: u32, now: SystemTime) -> AccountEvent {
+        AccountEvent::VerificationCodeIssued(VerificationCodeIssued {
+            account_id: account.id().clone(),
+            email: account.email().clone(),
+            sealed_code: sealed(code),
+            issued_at: now,
+        })
     }
 
     #[test]
@@ -490,7 +543,7 @@ mod tests {
         let account = AccountFactory::dummy_account();
 
         let renewed = account
-            .renew_code(digest(654_321), after(60))
+            .renew_code(digest(654_321), sealed(654_321), after(60))
             .expect("a pending account renews its code");
 
         assert!(matches!(
@@ -510,7 +563,7 @@ mod tests {
         let spent = pending_with(MAX_FAILED_ATTEMPTS);
 
         let renewed = spent
-            .renew_code(digest(654_321), after(60))
+            .renew_code(digest(654_321), sealed(654_321), after(60))
             .expect("a pending account renews its code");
 
         assert_eq!(failed_attempts(&renewed), 0);
@@ -526,7 +579,7 @@ mod tests {
     fn renewing_restarts_the_expiry() {
         let renewal = after(CODE_LIFETIME.as_secs() + 600);
         let renewed = AccountFactory::dummy_account()
-            .renew_code(digest(654_321), renewal)
+            .renew_code(digest(654_321), sealed(654_321), renewal)
             .expect("a pending account renews its code");
 
         assert!(matches!(
@@ -549,7 +602,7 @@ mod tests {
         let account = AccountFactory::dummy_account().at_version(3);
 
         let renewed = account
-            .renew_code(digest(654_321), after(60))
+            .renew_code(digest(654_321), sealed(654_321), after(60))
             .expect("a pending account renews its code");
 
         assert_eq!(*account.status(), AccountFactory::pending(CODE));
@@ -567,8 +620,72 @@ mod tests {
         let account = AccountFactory::dummy_account_with_status(AccountStatus::Active);
 
         assert_eq!(
-            account.renew_code(digest(654_321), after(60)).err(),
+            account
+                .renew_code(digest(654_321), sealed(654_321), after(60))
+                .err(),
             Some(AccountCodeRenewalError::AlreadyVerified)
         );
+    }
+
+    // ---------- events (D48) ----------
+
+    /// A registration registers its code: the outbox delivers it.
+    #[test]
+    fn create_registers_the_issued_code() {
+        let account = created(CODE, after(0));
+
+        assert_eq!(account.pending_events(), [issued(&account, CODE, after(0))]);
+    }
+
+    /// A resend registers the new code, not the previous one.
+    #[test]
+    fn renew_code_registers_the_new_code() {
+        let account = AccountFactory::dummy_account();
+
+        let renewed = account
+            .renew_code(digest(654_321), sealed(654_321), after(60))
+            .expect("a pending account renews its code");
+
+        assert_eq!(
+            renewed.pending_events(),
+            [issued(&account, 654_321, after(60))]
+        );
+        assert!(account.pending_events().is_empty());
+    }
+
+    /// Rebuilding from the store emits nothing (HEX-7.5).
+    #[test]
+    fn restore_has_no_pending_events() {
+        assert!(AccountFactory::dummy_account().pending_events().is_empty());
+    }
+
+    /// A confirmation is no new code: the events stay as they were.
+    #[test]
+    fn confirm_registers_no_event() {
+        let account = AccountFactory::dummy_account();
+
+        let Ok(Confirmation::Confirmed(confirmed)) = account.confirm(&digest(CODE), after(1))
+        else {
+            panic!("the right code confirms");
+        };
+        let Ok(Confirmation::WrongCode(counted)) = account.confirm(&digest(WRONG), after(1)) else {
+            panic!("a wrong code counts");
+        };
+
+        assert!(confirmed.pending_events().is_empty());
+        assert!(counted.pending_events().is_empty());
+    }
+
+    /// An active account renews nothing, so it registers nothing.
+    #[test]
+    fn a_refused_renewal_registers_no_event() {
+        let account = AccountFactory::dummy_account_with_status(AccountStatus::Active);
+
+        assert!(
+            account
+                .renew_code(digest(654_321), sealed(654_321), after(60))
+                .is_err()
+        );
+        assert!(account.pending_events().is_empty());
     }
 }

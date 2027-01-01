@@ -13,7 +13,9 @@
 //! and `KEY_B` only verifies, as after a rotation.
 //! `app_resending()` is the same app with a sequence of codes, so that a
 //! resend draws a code other than the registration's, and with the spy of
-//! the delivery in the test's hands. `app_at(clock)` is `app()` on a clock
+//! the delivery in the test's hands; `oasis_resending()` adds a clock and the
+//! dispatcher of the outbox (D48), which delivers only when the test says.
+//! `app_at(clock)` is `app()` on a clock
 //! the test moves (the expiry of the code, D24).
 //!
 //! Every app gets the client address of a connection from a `MockConnectInfo`
@@ -34,17 +36,14 @@ use bizmoune_application::testing::{
     FakeClockAdapter, FakeVerificationCodeAdapter, FixedVerificationCodeAdapter,
     SpyVerificationCodeDeliveryAdapter,
 };
-use bizmoune_infrastructure::{
-    persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
-    services::jwt_access_token::{SigningKey, SigningKeys},
-};
+use bizmoune_infrastructure::services::jwt_access_token::{SigningKey, SigningKeys};
 use edge_http::RateLimit;
 use http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use oasis::{
-    BizmouneAdapters, build_app_with,
+    AccountStore, BizmouneAdapters, Oasis, build_app_with,
     config::{
-        access_token::AccessTokenConfig, rate_limit::RateLimitConfig,
+        access_token::AccessTokenConfig, outbox_key::OutboxKey, rate_limit::RateLimitConfig,
         verification_code::VerificationCodeKey,
     },
 };
@@ -66,6 +65,8 @@ pub const KEY_A: &str = include_str!("../../testdata/signing-keys/rsa-2048-a.pem
 pub const KEY_B: &str = include_str!("../../testdata/signing-keys/rsa-2048-b.pem");
 /// A key outside the directory.
 pub const FOREIGN_KEY: &str = include_str!("../../testdata/foreign-key.pem");
+/// The key that seals the codes in the outbox (D48): its own.
+pub const OUTBOX_KEY: &str = "characterization-outbox-key-of-32-bytes";
 /// The HMAC key of the verification codes (D24).
 pub const CODE_KEY: &str = "characterization-verification-code-key";
 pub const ACCOUNT_ID: &str = "6f1c1a9e-3a3e-4d7b-9d0c-2f5b0f6a7c11";
@@ -92,7 +93,8 @@ fn production(delivery: Arc<SpyVerificationCodeDeliveryAdapter>) -> BizmouneAdap
             expiration_time: 3600,
         },
         &VerificationCodeKey::new(CODE_KEY.to_string()).expect("a key of 32 bytes or more"),
-        Arc::new(InMemoryAccountAdapter::new()),
+        &OutboxKey::new(OUTBOX_KEY.to_string()).expect("a key of 32 bytes or more"),
+        AccountStore::in_memory(),
         delivery,
     )
 }
@@ -118,10 +120,33 @@ pub fn generous_limits() -> RateLimitConfig {
 /// The app of `bizmoune` and `limits`, with the address of `CLIENT` on every
 /// connection.
 async fn served(bizmoune: BizmouneAdapters, limits: RateLimitConfig) -> Router {
-    build_app_with(bizmoune, limits)
+    built(bizmoune, limits)
         .await
-        .expect("app builds")
+        .router
         .layer(MockConnectInfo(client(CLIENT)))
+}
+
+async fn built(bizmoune: BizmouneAdapters, limits: RateLimitConfig) -> Oasis {
+    build_app_with(bizmoune, limits).await.expect("app builds")
+}
+
+/// The `oasis` of `app()`, router and dispatcher, without the
+/// `MockConnectInfo` layer: for `oasis::serve`, which records the address
+/// from the socket.
+pub async fn oasis() -> Oasis {
+    oasis_delivering_to(Arc::new(SpyVerificationCodeDeliveryAdapter::new())).await
+}
+
+/// `oasis()` with the delivery `delivery`, which the test watches.
+pub async fn oasis_delivering_to(delivery: Arc<SpyVerificationCodeDeliveryAdapter>) -> Oasis {
+    built(
+        BizmouneAdapters {
+            verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
+            ..production(delivery)
+        },
+        generous_limits(),
+    )
+    .await
 }
 
 pub async fn app() -> Router {
@@ -170,14 +195,31 @@ pub const RESENT_CODES: [u32; 2] = [424_242, 515_151];
 
 /// `app()` with the codes of `RESENT_CODES` and the delivery `delivery`.
 pub async fn app_resending(delivery: Arc<SpyVerificationCodeDeliveryAdapter>) -> Router {
-    served(
+    oasis_resending(delivery, Arc::new(FakeClockAdapter::at(SystemTime::now())))
+        .await
+        .router
+}
+
+/// `app_resending` on `clock`, with its dispatcher of the outbox (D48) in the
+/// test's hands: nothing is delivered until the test calls `dispatch_due`,
+/// and a retry is due once the test moves `clock` past its wait.
+pub async fn oasis_resending(
+    delivery: Arc<SpyVerificationCodeDeliveryAdapter>,
+    clock: Arc<FakeClockAdapter>,
+) -> Oasis {
+    let oasis = built(
         BizmouneAdapters {
             verification_codes: Arc::new(FakeVerificationCodeAdapter::sequence(RESENT_CODES)),
+            clock,
             ..production(delivery)
         },
         generous_limits(),
     )
-    .await
+    .await;
+    Oasis {
+        router: oasis.router.layer(MockConnectInfo(client(CLIENT))),
+        events: oasis.events,
+    }
 }
 
 /// A client address, as the server records it from the connection

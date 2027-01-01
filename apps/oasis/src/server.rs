@@ -16,6 +16,7 @@ impl Server {
             bizmoune,
             amenope,
             faults,
+            ..
         } = container;
 
         let public = bizmoune.public();
