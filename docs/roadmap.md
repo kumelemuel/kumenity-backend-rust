@@ -31,7 +31,7 @@ a 0006:
   del disparador de ADR 0003** (2027-12-24: el `oasis` abierto a terceros),
   y el resultado se anota aquí.
 
-Última revisión: 2027-01-01, revisión de arquitectura de R4b (solo documentación): anota en la fila de R4b las mutaciones que pusieron en rojo los dos tests que solo fijan comportamiento. La revisión anterior (2027-01-01, prueba de JOSE, punto 12, paso 1, solo documentación): pasa la prueba a «Hecho», con el informe `docs/spikes/jose.md`, y anota sus recomendaciones en las decisiones abiertas, que siguen abiertas hasta que las confirme el usuario. La revisión anterior (2027-01-01, R4b, contrato, tabla, variables y base de `amenope`): pasa R4b a «Hecho» y lleva el límite de frecuencia pendiente a la ruta nueva. La revisión anterior (2027-01-01, R4, `communities` → `amenope`, sin el contrato): parte R4 en dos PRs, pasa R4 a «Hecho» y deja en R4b la ruta, los códigos, la tabla, las variables y la base, con los códigos `DIRECTORY_INVALID_VILLAGE_SLUG` y `DIRECTORY_INVALID_VILLAGE_NAME` y el prefijo `amenope_test_`, que confirmó el usuario. Pone al día el punto 8 #7 y la nota de ADR 0002 (D42). La revisión anterior (2027-01-01, R3b, contrato, base y HMAC de `bizmoune`): pasa R3b a «Hecho», con el segmento `identity` del prefijo del HMAC y el prefijo `bizmoune_test_` de las bases de prueba, que confirmó el usuario. La revisión anterior (2027-01-01, R3, `iam` → `bizmoune`, sin el contrato): parte R3 en dos PRs, pasa R3 a «Hecho» y deja en R3b lo que toca el contrato HTTP, la base y el HMAC. Pone al día el punto 8 #7 y la nota de ADR 0001 (D42). La revisión anterior (2027-01-01, R2, aplicación): pasa R2 a «Hecho», con el punto 8 #6 y las menciones vigentes de `apps/server`. La revisión anterior (2027-01-01, coherencia después de ADR 0003 a 0006, solo documentación): suma las reglas de trabajo, cierra D34 a D42 (`footpath`, `OasisSignIn`, la clave de `private_key_jwt`, `LastKnownAccountStatus`, el `VillageSteward`, el alcance de R3 a R5, «administrador», el orden de la prueba de JOSE y los nombres de R2 y R3), pasa la prueba de JOSE a la etapa 1 y la generación de la clave de firma de la village a la etapa 2, y suma lo que faltaba: documentación para quien opera una village, baterías de contrato, ciclos en la CI de los pillars, privacidad y obligaciones legales, operación de Postgres, TLS y CORS, y la revisión de marca. La revisión anterior (2027-01-01, R1, errores internos): pasa R1 a «Hecho» y cierra el punto 8 #5. La revisión anterior (2026-12-31, ADR 0006, nombres): el producto pasa a llamarse Meseret. Suma los cinco renombres (R1 a R5) como trabajos aparte, antes de las funcionalidades, y reemplaza con ellos los puntos 8 #5 y #6. Pone los nombres nuevos en las etapas y en los puntos, cierra tres decisiones abiertas (el nombre del hub, cómo se detecta la caída del hub para el modo emergencia, que se elimina, y dónde van los consentimientos, el cliente OIDC y el acceso) y suma las preguntas abiertas de ADR 0006 y una propuesta a ai-harness para verificar los nombres. La revisión anterior (2026-12-30, ADR 0005) suma la etapa 5 del MVP y la comunicación entre comunidades (punto 12), pone Witral interno en la etapa 3 y la prueba de JOSE en la etapa 2, cierra la autenticación del servidor de comunidad ante el hub (`private_key_jwt`) y agrega sus decisiones abiertas y diferidas. La revisión anterior (2026-12-28, ADR 0004) ordenó lo pendiente en las etapas del MVP y sumó los pilares (punto 10) y la gobernanza (punto 11).
+Última revisión: 2027-01-01, decisiones de la prueba de JOSE (solo documentación): cierra D43 a D46 (el juego de los sobres, `alg` y `enc` en la cabecera protegida, `RS256` para lo que firma el `oasis` y `EdDSA` para lo que firma la village, y las bibliotecas), con sus notas en ADR 0003 y 0005 y en `docs/spikes/jose.md`, y cierra las dos decisiones abiertas de JOSE. La revisión anterior (2027-01-01, revisión de arquitectura de R4b, solo documentación): anota en la fila de R4b las mutaciones que pusieron en rojo los dos tests que solo fijan comportamiento. La revisión anterior (2027-01-01, prueba de JOSE, punto 12, paso 1, solo documentación): pasa la prueba a «Hecho», con el informe `docs/spikes/jose.md`, y anota sus recomendaciones en las decisiones abiertas, que siguen abiertas hasta que las confirme el usuario. La revisión anterior (2027-01-01, R4b, contrato, tabla, variables y base de `amenope`): pasa R4b a «Hecho» y lleva el límite de frecuencia pendiente a la ruta nueva. La revisión anterior (2027-01-01, R4, `communities` → `amenope`, sin el contrato): parte R4 en dos PRs, pasa R4 a «Hecho» y deja en R4b la ruta, los códigos, la tabla, las variables y la base, con los códigos `DIRECTORY_INVALID_VILLAGE_SLUG` y `DIRECTORY_INVALID_VILLAGE_NAME` y el prefijo `amenope_test_`, que confirmó el usuario. Pone al día el punto 8 #7 y la nota de ADR 0002 (D42). La revisión anterior (2027-01-01, R3b, contrato, base y HMAC de `bizmoune`): pasa R3b a «Hecho», con el segmento `identity` del prefijo del HMAC y el prefijo `bizmoune_test_` de las bases de prueba, que confirmó el usuario. La revisión anterior (2027-01-01, R3, `iam` → `bizmoune`, sin el contrato): parte R3 en dos PRs, pasa R3 a «Hecho» y deja en R3b lo que toca el contrato HTTP, la base y el HMAC. Pone al día el punto 8 #7 y la nota de ADR 0001 (D42). La revisión anterior (2027-01-01, R2, aplicación): pasa R2 a «Hecho», con el punto 8 #6 y las menciones vigentes de `apps/server`. La revisión anterior (2027-01-01, coherencia después de ADR 0003 a 0006, solo documentación): suma las reglas de trabajo, cierra D34 a D42 (`footpath`, `OasisSignIn`, la clave de `private_key_jwt`, `LastKnownAccountStatus`, el `VillageSteward`, el alcance de R3 a R5, «administrador», el orden de la prueba de JOSE y los nombres de R2 y R3), pasa la prueba de JOSE a la etapa 1 y la generación de la clave de firma de la village a la etapa 2, y suma lo que faltaba: documentación para quien opera una village, baterías de contrato, ciclos en la CI de los pillars, privacidad y obligaciones legales, operación de Postgres, TLS y CORS, y la revisión de marca. La revisión anterior (2027-01-01, R1, errores internos): pasa R1 a «Hecho» y cierra el punto 8 #5. La revisión anterior (2026-12-31, ADR 0006, nombres): el producto pasa a llamarse Meseret. Suma los cinco renombres (R1 a R5) como trabajos aparte, antes de las funcionalidades, y reemplaza con ellos los puntos 8 #5 y #6. Pone los nombres nuevos en las etapas y en los puntos, cierra tres decisiones abiertas (el nombre del hub, cómo se detecta la caída del hub para el modo emergencia, que se elimina, y dónde van los consentimientos, el cliente OIDC y el acceso) y suma las preguntas abiertas de ADR 0006 y una propuesta a ai-harness para verificar los nombres. La revisión anterior (2026-12-30, ADR 0005) suma la etapa 5 del MVP y la comunicación entre comunidades (punto 12), pone Witral interno en la etapa 3 y la prueba de JOSE en la etapa 2, cierra la autenticación del servidor de comunidad ante el hub (`private_key_jwt`) y agrega sus decisiones abiertas y diferidas. La revisión anterior (2026-12-28, ADR 0004) ordenó lo pendiente en las etapas del MVP y sumó los pilares (punto 10) y la gobernanza (punto 11).
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -356,7 +356,7 @@ junto con los puntos 2 y 4. Todavía sin desglosar ni estimar.
 | Trabajo | Por qué | Contrato HTTP |
 |---|---|---|
 | ~~Prueba corta de JOSE en Rust (el paso 1 del punto 12)~~ *(2027-01-01)* **Hecha** (#118, `docs/spikes/jose.md`) | *(2027-01-01, D41)* Sale de la etapa 2. `jsonwebtoken` firma pero no cifra: si la prueba elige otra biblioteca o curva para los sobres, elegir antes el algoritmo de los tokens deja dos pilas de JOSE. De su resultado salen el juego de los sobres y la elección de EdDSA o RS256 | No cambia |
-| Tokens asimétricos con `kid` y audiencia | Reemplazan al HS256 con `JWT_SECRET`: rotar la clave sin cortar sesiones y que un tercero verifique sin poder emitir. Pide decidir EdDSA o RS256 («Decisiones abiertas»), después de la prueba de JOSE | **Modifica** el token de `authenticate` y su verificación en las rutas protegidas |
+| Tokens asimétricos con `kid` y audiencia | Reemplazan al HS256 con `JWT_SECRET`: rotar la clave sin cortar sesiones y que un tercero verifique sin poder emitir. Pide decidir EdDSA o RS256 («Decisiones abiertas»), después de la prueba de JOSE. *(2027-01-01)* Decidido: `RS256` con el perfil de RFC 9068 para los tokens de acceso (D45), con `jsonwebtoken` sobre `aws_lc_rs` (D46) | **Modifica** el token de `authenticate` y su verificación en las rutas protegidas |
 | Eventos de dominio y outbox | Con ADR 0003 el outbox deja de ser opcional: la propagación de cambios de contacto y de bajas a las villages tiene que llegar aunque la village esté caída (el `OasisOutbox`). Con ADR 0006, también lleva los eventos entre `bizmoune` y `footpath`. Activa el disparador de D32: la entrega del código pasa a un suscriptor del outbox y se cierra esa desviación | No cambia, salvo que la entrega del código deja de ocurrir dentro de la petición |
 | La village como frontera explícita de los datos | Todo dato que pertenece a una village se guarda bajo su identificador y fuera de `bizmoune`, y ninguna consulta cruza villages | No cambia: es una regla para los datos nuevos |
 
@@ -479,7 +479,7 @@ Cinco pasos, en este orden. Todavía sin estimar.
 | 1 | ~~2~~ 1 | Prueba corta de JOSE en Rust. *(2027-01-01)* Pasa a la etapa 1, en el punto 5, antes de los tokens asimétricos (D41). *(2027-01-01)* **Hecha** (#118): informe en `docs/spikes/jose.md` | Firmar con JWS, cifrar con JWE para varios destinatarios, separar una entrada y descifrarla en formato aplanado, con `kid`, `epk` y `alg` en la cabecera por destinatario. Rechazar un `alg` o `enc` fuera del juego fijo. De su resultado sale el juego de algoritmos (D8) |
 | 2 | 3 | `crossroads` interno | `send` en el `pillar-sdk`, dentro de la transacción de la gemstone; `GemstoneOutbox` en el esquema de cada gemstone; `CrossroadsOutbox` y `CrossroadsInbox`; mensajes entre gemstones locales (`Publication`, `DirectedMessage` y las `LocalQuery`); `Quarantine` y `CapabilityUnavailable`. *(2027-01-01)* La batería de contrato del `pillar-sdk`: `send` es transaccional (el mensaje sale solo si la transacción de la gemstone confirma). `crossroads` tiene base propia (`crossroads`): antes de su primer crate con driver, su ADR de persistencia (PER-1) |
 | 3 | 5 | Claves, relaciones e invitación por enlace | *(2027-01-01)* El par de firma, su respaldo y su clave pública en `amenope` pasan a la etapa 2 (D36, punto 6). Aquí queda el par de cifrado, firmado por el de firma y en el respaldo, con su clave pública y la `DeliveryAddress` en `amenope`; `Relationship` con permisos por `message-contract`; `RelationshipInvitation` por enlace o QR con la huella; las cuatro autorizaciones de D13 |
-| 4 | 5 | `agadir` con mensajes dirigidos | Binario (`apps/agadir`), contenedor (`meseret-agadir`), base (`agadir`) y subdominio (`envelopes`) propios, aislado de `bizmoune`, con su ADR de persistencia (PER-1); JWT de corta duración firmado por la village; espera larga; retención de 30 días, acuse y caducidad; bloqueos. *(2027-01-01)* La batería de contrato del sobre: quien recibe rechaza un `alg` o un `enc` fuera del juego fijo de la versión (D8) |
+| 4 | 5 | `agadir` con mensajes dirigidos | Binario (`apps/agadir`), contenedor (`meseret-agadir`), base (`agadir`) y subdominio (`envelopes`) propios, aislado de `bizmoune`, con su ADR de persistencia (PER-1); JWT de corta duración firmado por la village; espera larga; retención de 30 días, acuse y caducidad; bloqueos. *(2027-01-01)* La batería de contrato del sobre: quien recibe rechaza un `alg` o un `enc` fuera del juego fijo de la versión (D8). *(2027-01-01)* Comprueba el juego completo de D43 antes de descifrar, incluido el `enc`, que josekit no fija (D44) |
 | 5 | 5 | Publicaciones: anuncios a otras villages | Subir una vez; guardar el cuerpo una vez y las entradas por separado; entregar a cada suscriptor un JWE aplanado con solo su entrada (D6) |
 
 **El paso 2 es el corte de seguridad.** Es el mecanismo que necesita el
@@ -537,7 +537,9 @@ como propuesta a ai-harness. Mientras tanto, la regla de nombres de
 Tomadas el 2026-12-22, después de la adopción. Siguen la numeración de D1 a
 D22. *(2027-01-01)* D34 a D42 salen de la revisión de coherencia después de
 ADR 0003 a 0006. Por la primera regla de trabajo, no llevan ADR propio: cada
-una tiene su nota fechada en los ADR que cambia.
+una tiene su nota fechada en los ADR que cambia. *(2027-01-01)* D43 a D46
+salen de la prueba de JOSE (`docs/spikes/jose.md`, #118), con el mismo
+criterio.
 
 - **D23. Entrega del código de verificación («se hace» #13).** Un puerto en
   iam (por ejemplo `VerificationCodeDelivery`) con un adaptador SMTP genérico
@@ -733,6 +735,56 @@ una tiene su nota fechada en los ADR que cambia.
 
   Registrados en `docs/nombres.md`, con notas en ADR 0006 («Pendientes»).
   Dejan de bloquear R2 y R3.
+- **D43. Juego de algoritmos de los sobres, versión 1** (2027-01-01). Firma
+  interna (JWS compacto): `EdDSA` con Ed25519. Gestión de clave (JWE):
+  `ECDH-ES+A256KW` con X25519 y un `epk` efímero por destinatario. Cifrado
+  del contenido: `A256GCM`. Sin `zip` y sin cabecera compartida no
+  protegida. Con 100 destinatarios y un cuerpo de 4 KB, la prueba midió
+  29,0 KB por publicación y 8,1 KB por JWE aplanado, lo que confirma T9.
+  Nota en ADR 0005, D8.
+- **D44. `alg` y `enc` van en la cabecera protegida** (2027-01-01). Ajusta
+  ADR 0005, D8: como el juego es fijo, los dos son iguales para todos los
+  destinatarios y quedan autenticados. Por destinatario solo van `kid` y
+  `epk`, y agadir ya no puede cambiar el `alg` de una entrada. Cada entrada
+  pesa 23 B menos. **La batería de contrato del sobre (punto 12, paso 4)
+  comprueba el juego completo antes de descifrar, incluido el `enc`:** el
+  descifrador de josekit fija el `alg` pero no el `enc`, y en la prueba un
+  `enc` cambiado solo falló porque no coincidía el tamaño de la clave. Nota
+  en ADR 0005, D8.
+- **D45. Algoritmos de firma: RS256 en el `oasis`, EdDSA en la village**
+  (2027-01-01). Cierra «EdDSA o RS256» (ADR 0003, «Lo que este ADR deja
+  abierto»).
+  - **Lo que firma el `oasis`, los ID tokens y los tokens de acceso, va en
+    `RS256`.** Para los ID tokens lo exige OpenID Connect Core 1.0
+    (*incorporating errata set 2*), §15.1: «OPs MUST support signing ID
+    Tokens with the RSA SHA-256 algorithm (an alg value of RS256)». La
+    única excepción es un proveedor que solo devuelve ID tokens desde el
+    token endpoint y solo deja registrar `none` como algoritmo, y no es el
+    caso. OpenID Connect Discovery 1.0, §3, exige también que
+    `id_token_signing_alg_values_supported` incluya `RS256` («The algorithm
+    RS256 MUST be included»). Ninguna de las dos dice nada de los tokens de
+    acceso. Para esos, el requisito viene de RFC 9068, §2.1, el perfil JWT
+    de los tokens de acceso (`typ` `at+jwt`), que el `oasis` adopta:
+    «Authorization servers and resource servers conforming to this
+    specification MUST include RS256». Así el `oasis` firma todo con una
+    clave y un algoritmo. La clave RSA tiene al menos 2048 bits (RFC 7518,
+    §3.3); su tamaño exacto se fija con los tokens asimétricos (punto 5).
+  - **Lo que firma la village, el `private_key_jwt` y los sobres, va en
+    `EdDSA`** (Ed25519), con la clave de firma de ADR 0005, D9. El `oasis`
+    publica `EdDSA` en `token_endpoint_auth_signing_alg_values_supported`.
+  - Se aparta de la recomendación de la prueba, que era EdDSA para todo:
+    el `oasis` queda conforme con OIDC sin un segundo algoritmo para los ID
+    tokens. Nota en ADR 0003, decisión 1.
+- **D46. Bibliotecas: `jsonwebtoken` para los JWT y josekit para los
+  sobres, las dos sobre aws-lc-rs** (2027-01-01). `jsonwebtoken` firma y
+  verifica los JWT (los tokens del `oasis` y el `private_key_jwt`) desde la
+  versión 10, con el backend `aws_lc_rs`. josekit, con el backend
+  `aws-lc-rs`, cifra y descifra los sobres. La prueba comprobó que las dos
+  conviven en el mismo binario sobre una sola copia de aws-lc. **El primer
+  PR que use josekit fija su versión exacta** (`=`) en el `Cargo.toml`,
+  porque su backend aws-lc-rs apareció en la 0.11.0 (2026-11-26). **Ese
+  mismo PR verifica la imagen Docker con aws-lc-sys**, que la prueba no
+  construyó. Nota en ADR 0005, D8.
 
 ## Decisiones abiertas
 
@@ -743,11 +795,13 @@ la primera: el servidor de comunidad se autentica ante el hub con
 `private_key_jwt`, sin secretos compartidos. Las dos siguientes salen de las
 notas de ADR 0004 en ADR 0003 y de ADR 0004 mismo, y el resto, de ADR 0005:
 
-- EdDSA o RS256 para firmar los tokens. *(2027-01-01)* Se decide después
+- ~~EdDSA o RS256 para firmar los tokens.~~ *(2027-01-01)* Se decide después
   de la prueba de JOSE (D41).
   *(2027-01-01)* La prueba (`docs/spikes/jose.md`) recomienda EdDSA, y
   `RS256` solo para los ID tokens si `bizmoune` tiene que ser un proveedor
   OIDC conforme ante terceros. Falta la confirmación del usuario.
+  *(2027-01-01)* **Cerrada por D45:** `RS256` para lo que firma el `oasis`,
+  y `EdDSA` para lo que firma la village.
 - Cómo se verifica el dominio de una comunidad (registro DNS TXT o un
   archivo en `/.well-known/`).
 - Cómo se versiona el `oasis-protocol` y cuánto dura la compatibilidad hacia
@@ -786,7 +840,8 @@ notas de ADR 0004 en ADR 0003 y de ADR 0004 mismo, y el resto, de ADR 0005:
     (paso 1). *(2027-01-01)* La prueba recomienda `EdDSA` en el JWS, y
     `ECDH-ES+A256KW` con X25519 y `A256GCM` en el JWE, con `alg` y `enc`
     en la cabecera protegida y solo `kid` y `epk` por destinatario. Esto
-    último ajusta D8, y falta la confirmación del usuario;
+    último ajusta D8, y falta la confirmación del usuario. *(2027-01-01)*
+    **Cerrada por D43 y D44;**
   - si quien entra por `LocalSignIn` (antes el acceso de emergencia, ADR
     0003, decisión 5) puede enviar en nombre de la village;
   - qué registra `crossroads` de una `LocalQuery`, para que el registro no pese;

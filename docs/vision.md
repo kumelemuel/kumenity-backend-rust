@@ -298,8 +298,8 @@ funcionalidad o de infraestructura.
   condiciones de contribución se eligen juntas, con asesoría legal, antes
   del primer PR externo (ADR 0004, decisión 14).
 
-Las decisiones técnicas abiertas (por ejemplo, EdDSA o RS256, o cómo se
-verifica el dominio) están en «Decisiones abiertas» de
+Las decisiones técnicas abiertas (por ejemplo, cómo se verifica el
+dominio) están en «Decisiones abiertas» de
 [`docs/roadmap.md`](roadmap.md).
 
 ## 9. Glosario del lenguaje ubicuo

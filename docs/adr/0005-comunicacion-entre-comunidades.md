@@ -302,6 +302,28 @@ varios destinatarios, separar una entrada, y descifrarla en formato
 aplanado. HPKE se descarta por ahora: su integración con JOSE y COSE depende
 de una revisión de RFC 9180 que no está publicada («Hechos»).
 
+*(2027-01-01)* **La prueba se hizo** ([`docs/spikes/jose.md`](../spikes/jose.md),
+#118), **y fija el juego y la forma** (decisiones D43, D44 y D46 de
+`docs/roadmap.md`):
+
+- **Juego de la versión 1:** `EdDSA` (Ed25519) en el JWS; `ECDH-ES+A256KW`
+  con X25519 y un `epk` efímero por destinatario, y `A256GCM`, en el JWE.
+  Sin `zip` y sin cabecera compartida no protegida.
+- **`alg` y `enc` van en la cabecera protegida común, no en la de cada
+  destinatario.** Con un juego fijo son iguales para todos, y así quedan
+  autenticados. Por destinatario solo van `kid` y `epk`. Sustituye la
+  primera viñeta de esta decisión en lo que toca a `alg`, y en D7 lo
+  visible para Rupu de cada entrada es `kid` y `epk`: `alg` sigue visible,
+  en la cabecera protegida.
+- **Quien recibe comprueba el juego completo antes de descifrar, incluido
+  el `enc`,** porque el descifrador de josekit fija el `alg` pero no el
+  `enc`. Lo verifica la batería de contrato del sobre.
+- **Bibliotecas:** josekit para los sobres y `jsonwebtoken` para los JWT,
+  las dos sobre aws-lc-rs. Rupu separa las entradas con JSON, sin
+  biblioteca JOSE ni claves.
+- La prueba midió 29,0 KB por publicación y 8,1 KB por JWE aplanado (100
+  destinatarios, cuerpo de 4 KB): T9 se confirma.
+
 ### D9. Claves y confianza
 
 - Cada servidor genera **dos pares de claves: firma y cifrado.** El

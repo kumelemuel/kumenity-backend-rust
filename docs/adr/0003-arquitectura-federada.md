@@ -196,6 +196,20 @@ Reemplaza al JWT HS256 con secreto compartido: `JWT_SECRET` desaparece.
   propia `aud`. Por eso la generación de las claves de la village sube a la
   etapa 2, con el login OIDC.
 
+*(2027-01-01)* **Algoritmos de firma (decisión D45 de `docs/roadmap.md`,
+después de la prueba de JOSE, [`docs/spikes/jose.md`](../spikes/jose.md)):**
+
+- **Lo que firma el `oasis` va en `RS256`:** los ID tokens, porque OpenID
+  Connect Core 1.0, §15.1, obliga al proveedor a soportarlo y Discovery
+  1.0, §3, exige que `id_token_signing_alg_values_supported` lo incluya; y
+  los tokens de acceso, con el perfil JWT de RFC 9068 (§2.1 exige `RS256`).
+  Sustituye «EdDSA o RS256» de la segunda condición. La clave RSA tiene al
+  menos 2048 bits (RFC 7518, §3.3).
+- **Lo que firma la village va en `EdDSA`:** el `private_key_jwt` y los
+  sobres, con la clave de firma de ADR 0005, D9.
+- `jsonwebtoken`, el crate que ya cita la cuarta condición, firma y verifica
+  los dos, sobre aws-lc-rs (D46).
+
 ### 2. Emisor fijo
 
 El servidor de comunidad solo acepta como emisor (`iss`) al hub de kumenity.
@@ -459,7 +473,9 @@ reestructuración:
 Se decide al desglosar la reestructuración, y está en «Decisiones abiertas»
 de `docs/roadmap.md`:
 
-- EdDSA o RS256;
+- ~~EdDSA o RS256~~. *(2027-01-01)* **Cerrado por D45 de
+  `docs/roadmap.md`:** `RS256` para lo que firma el `oasis` y `EdDSA` para
+  lo que firma la village (ver la decisión 1);
 - ~~cómo se autentica el servidor de comunidad ante el hub (`private_key_jwt`
   o secreto de cliente)~~. *(2026-12-30)* **Cerrado por ADR 0005:**
   `private_key_jwt` (ver la decisión 1). PKCE sigue obligatorio;
