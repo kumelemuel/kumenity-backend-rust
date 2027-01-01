@@ -7,6 +7,15 @@
 | Código | Repositorio aparte, fuera del workspace: `~/Development/jose-spike`, commit `b5037c3` (local, sin publicar) |
 | Cambia el producto | No. Este informe es solo documentación |
 
+> *(2027-01-01)* **Decisiones tomadas** (D43 a D46 de
+> [`docs/roadmap.md`](../roadmap.md)): el juego y el ajuste de D8 se
+> adoptan como se recomiendan aquí. **Los tokens se apartan de la
+> recomendación:** lo que firma el `oasis` (ID tokens y tokens de acceso) va
+> en `RS256`, por OpenID Connect Core 1.0, §15.1, Discovery 1.0, §3, y RFC
+> 9068, §2.1, y lo que firma la village (`private_key_jwt` y sobres), en
+> `EdDSA`. Las bibliotecas, como aquí: `jsonwebtoken` y josekit sobre
+> aws-lc-rs. El resto del informe queda como se escribió.
+
 El encargo citaba la prueba como «12.1 del roadmap, C15». El punto 12,
 paso 1, existe. **«C15» no aparece en ningún documento del repositorio**, así
 que este informe no lo relaciona con nada.
