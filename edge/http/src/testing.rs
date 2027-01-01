@@ -1,4 +1,4 @@
-//! The double of `RateLimiter` and its contract battery (TDD-2), for the
+//! The doubles of `RateLimiter` and its contract battery (TDD-2), for the
 //! tests of this crate and, with the `testing` feature, of other crates.
 
 use super::rate_limit::{RateDecision, RateLimit, RateLimiter};
@@ -52,6 +52,51 @@ impl RateLimiter for FakeRateLimiterAdapter {
             RateDecision::Allowed
         };
         Box::pin(ready(Ok(decision)))
+    }
+}
+
+/// Double of `RateLimiter` that records (TDD-2: `Spy`): answers as a
+/// `FakeRateLimiterAdapter` and records each attempt's key and limit, in
+/// order. `failing()` answers a `Fault` to every attempt, and records it too.
+#[derive(Default)]
+pub struct SpyRateLimiterAdapter {
+    inner: FakeRateLimiterAdapter,
+    attempts: Mutex<Vec<(String, RateLimit)>>,
+}
+
+impl SpyRateLimiterAdapter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Simulates a store that cannot answer (tree B).
+    pub fn failing() -> Self {
+        Self {
+            inner: FakeRateLimiterAdapter::failing(),
+            ..Self::default()
+        }
+    }
+
+    /// The key and the limit of every attempt, in order.
+    pub fn attempts(&self) -> Vec<(String, RateLimit)> {
+        self.attempts
+            .lock()
+            .expect("invariante: mutex sin envenenar")
+            .clone()
+    }
+}
+
+impl RateLimiter for SpyRateLimiterAdapter {
+    fn attempt<'a>(
+        &'a self,
+        key: &'a str,
+        limit: RateLimit,
+    ) -> BoxFuture<'a, Result<RateDecision, Fault>> {
+        self.attempts
+            .lock()
+            .expect("invariante: mutex sin envenenar")
+            .push((key.to_owned(), limit));
+        self.inner.attempt(key, limit)
     }
 }
 
@@ -170,5 +215,15 @@ mod tests {
         new_limiter: FakeRateLimiterAdapter::new(),
         run: now_or_never,
         failing: FakeRateLimiterAdapter::failing(),
+    }
+
+    mod spy {
+        use super::*;
+
+        crate::rate_limiter_contract! {
+            new_limiter: SpyRateLimiterAdapter::new(),
+            run: now_or_never,
+            failing: SpyRateLimiterAdapter::failing(),
+        }
     }
 }

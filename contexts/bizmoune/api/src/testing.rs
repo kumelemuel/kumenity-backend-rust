@@ -11,12 +11,11 @@ use axum::{
 };
 use bizmoune_application::testing::block_on;
 use edge_http::{
-    ClientIpSource, ConnectionAddress, RateDecision, RateLimit, RateLimiter,
-    testing::FakeRateLimiterAdapter,
+    ClientIpSource, ConnectionAddress,
+    testing::{FakeRateLimiterAdapter, SpyRateLimiterAdapter},
 };
-use kernel::{BoxFuture, Fault, FaultReporter};
+use kernel::{Fault, FaultReporter};
 use std::{
-    future::ready,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     num::NonZeroU32,
     sync::{Arc, Mutex},
@@ -82,38 +81,10 @@ impl FaultReporter for SpyFaultReporterAdapter {
     }
 }
 
-/// Double of `RateLimiter` (TDD-2: `Spy`): lets every attempt through and
-/// records its key, in order.
-#[derive(Default)]
-pub struct SpyRateLimiterAdapter(Mutex<Vec<String>>);
-
-impl SpyRateLimiterAdapter {
-    pub fn keys(&self) -> Vec<String> {
-        self.0
-            .lock()
-            .expect("invariante: ningún test entra en pánico con el lock")
-            .clone()
-    }
-}
-
-impl RateLimiter for SpyRateLimiterAdapter {
-    fn attempt<'a>(
-        &'a self,
-        key: &'a str,
-        _limit: RateLimit,
-    ) -> BoxFuture<'a, Result<RateDecision, Fault>> {
-        self.0
-            .lock()
-            .expect("invariante: ningún test entra en pánico con el lock")
-            .push(key.to_owned());
-        Box::pin(ready(Ok(RateDecision::Allowed)))
-    }
-}
-
-/// Counters that let everything through and record their keys, with the IP
-/// of the connection.
+/// Counters that start empty and record each attempt, with the IP of the
+/// connection.
 pub fn recording_limiting() -> (RateLimiting, Arc<SpyRateLimiterAdapter>) {
-    let spy = Arc::new(SpyRateLimiterAdapter::default());
+    let spy = Arc::new(SpyRateLimiterAdapter::new());
     let limiting = RateLimiting {
         rate_limiter: spy.clone(),
         client_ip: ClientIpSource::connection(),

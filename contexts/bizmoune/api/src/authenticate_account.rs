@@ -372,22 +372,32 @@ mod tests {
     }
 
     /// D42: the keys of the limits start with `identity:`, by IP and then by
-    /// identifier from that IP.
+    /// identifier from that IP, each one with its own limit.
     #[test]
     fn the_keys_of_the_limits_start_with_identity() {
+        let limits = AuthenticateAccountLimits {
+            per_ip: RateLimit::per_minute(max(10)),
+            per_identifier: RateLimit::per_minute(max(5)),
+        };
         let (rate_limiting, spy) = recording_limiting();
-        let mut endpoint = endpoint(sign_in_failed, generous());
+        let mut endpoint = endpoint(sign_in_failed, limits);
         endpoint.state.rate_limiting = rate_limiting;
 
         endpoint.post("Ana");
 
         assert_eq!(
-            spy.keys(),
+            spy.attempts(),
             [
-                "identity:authenticate:ip:192.0.2.1".to_string(),
-                format!(
-                    "identity:authenticate:identifier:192.0.2.1:{}",
-                    text_key("ana")
+                (
+                    "identity:authenticate:ip:192.0.2.1".to_string(),
+                    limits.per_ip
+                ),
+                (
+                    format!(
+                        "identity:authenticate:identifier:192.0.2.1:{}",
+                        text_key("ana")
+                    ),
+                    limits.per_identifier
                 ),
             ]
         );

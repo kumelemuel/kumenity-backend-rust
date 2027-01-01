@@ -80,7 +80,7 @@ ningún tipo lo implementa: no hay eventos.
 **Cómo se relacionan.** No hay llamadas, puertos ni eventos entre contextos.
 La única relación pasa por el borde HTTP:
 
-- `IamApi::protect` envuelve las rutas de `communities` con el middleware de
+- `BizmouneApi::protect` envuelve las rutas de `communities` con el middleware de
   autenticación. Verifica el `Bearer` e inserta `edge_http::AuthenticatedAccount
   { account_id }` como extensión. `communities` no depende de `bizmoune`
   (HEX-1): lo arma el composition root (`bizmoune.protect(communities.protected())`).
@@ -110,7 +110,7 @@ La única relación pasa por el borde HTTP:
    - `containers::bizmoune::code_delivery(&smtp)`: `SmtpVerificationCodeDeliveryAdapter`.
      No conecta al construirse. Un `SMTP_FROM` que no es una dirección es un
      error de arranque.
-   - `IamAdapters::production(...)`: Argon2, UUID v4, código con `rand`,
+   - `BizmouneAdapters::production(...)`: Argon2, UUID v4, código con `rand`,
      HMAC con `VERIFICATION_CODE_KEY`, `SystemClockAdapter` y JWT HS256.
    - `containers::communities::repository(&communities_store)`: en memoria o
      Postgres.
@@ -129,7 +129,7 @@ La única relación pasa por el borde HTTP:
 **Cómo se eligen los adaptadores.** Solo los dos almacenes son
 configurables: `IDENTITY_STORE` y `COMMUNITIES_STORE` (`memory` o `postgres`). El
 resto está fijo en el código. `build_app_with` (tests HTTP) recibe
-`IamAdapters` con dobles y usa siempre `communities` en memoria. Los dobles
+`BizmouneAdapters` con dobles y usa siempre `communities` en memoria. Los dobles
 vienen de la feature `testing`, activa solo en `[dev-dependencies]`.
 
 **Lo que no hay en el servidor** (verificado por búsqueda en el código):
@@ -434,7 +434,7 @@ filas). Las de Postgres crean una base nueva por test desde
 | `RegisterAccountHandler` invoca el `FaultReporter` (desviación de ERR-4, D32) | La cuenta ya está guardada; un 500 mentiría sobre un alta que ocurrió | Eventos de dominio y outbox |
 | `verify` guarda el intento fallido y responde una hoja de error (desviación de ERR-2) | El intento fallido es el estado que exige D25 | Respuesta de ai-harness, u otro caso de uso que guarde antes de responder un error |
 | Señuelo y parámetros de Argon2 (R2) | Hoy cuestan lo mismo | Subir `argon2` o cambiar sus parámetros |
-| Costura pública de `build_app_with` e `IamAdapters` (HEX-2) | El composition root recibe adaptadores por diseño; los dobles no llegan a producción | — |
+| Costura pública de `build_app_with` y `BizmouneAdapters` (HEX-2) | El composition root recibe adaptadores por diseño; los dobles no llegan a producción | — |
 | Tests de caracterización en `apps/oasis/tests/` (TDD-2) | Son la red de seguridad del contrato HTTP | — |
 
 ### 4.3 Observaciones que no están registradas en `docs/`

@@ -471,22 +471,28 @@ mod tests {
     }
 
     /// D42: the keys of the limits start with `identity:`, by IP and then by
-    /// account per minute and per hour.
+    /// account per minute and per hour, each one with its own limit.
     #[test]
     fn the_keys_of_the_limits_start_with_identity() {
         let (rate_limiting, spy) = recording_limiting();
-        let mut endpoint = endpoint(resent, generous());
+        let mut endpoint = endpoint(resent, d31());
         endpoint.state.rate_limiting = rate_limiting;
 
         endpoint.post(" Ana@Example.com ");
 
         let account = text_key("ana@example.com");
         assert_eq!(
-            spy.keys(),
+            spy.attempts(),
             [
-                "identity:resend:ip:192.0.2.1".to_string(),
-                format!("identity:resend:account:minute:{account}"),
-                format!("identity:resend:account:hour:{account}"),
+                ("identity:resend:ip:192.0.2.1".to_string(), d31().per_ip),
+                (
+                    format!("identity:resend:account:minute:{account}"),
+                    d31().per_account_per_minute
+                ),
+                (
+                    format!("identity:resend:account:hour:{account}"),
+                    d31().per_account_per_hour
+                ),
             ]
         );
     }

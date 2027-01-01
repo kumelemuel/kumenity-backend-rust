@@ -111,7 +111,7 @@ están en [ADR 0003](adr/0003-arquitectura-federada.md).
 Lo operamos nosotros. Es un sistema con varios servicios:
 
 - **`bizmoune`: cuentas, login y consentimientos.** El único proveedor de
-  identidad, un proveedor OpenID Connect construido sobre el `iam` de hoy.
+  identidad, un proveedor OpenID Connect construido sobre las cuentas de hoy.
   Usa solo el flujo de código de autorización con PKCE, firma los tokens con
   una clave asimétrica con `kid`, y cada token lleva como `Audience` la
   village para la que se emitió. Antes de abrirse a villages de terceros,
