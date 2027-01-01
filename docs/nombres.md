@@ -232,6 +232,7 @@ siguiente:
 | crates `communities-*` | `amenope-*` |
 | `CommunitiesApi` | `AmenopeApi` |
 | códigos `COMMUNITIES_*`, `COMMUNITIES_STORE`, `COMMUNITIES_DATABASE_URL` | `DIRECTORY_*`, `DIRECTORY_STORE`, `DIRECTORY_DATABASE_URL` |
+| códigos `COMMUNITIES_INVALID_COMMUNITY_SLUG`, `COMMUNITIES_INVALID_COMMUNITY_NAME` | `DIRECTORY_INVALID_VILLAGE_SLUG`, `DIRECTORY_INVALID_VILLAGE_NAME` (cambian el prefijo y el sufijo; R4b) |
 | `Community` | `VillageEntry` |
 | `CommunityId`, `CommunitySlug`, `CommunityName`, `OwnerId` | `VillageId`, `VillageSlug`, `VillageName`, `RegistrantId` |
 | `InvalidCommunityName`, `InvalidCommunitySlug`, `InvalidOwnerId` | `InvalidVillageName`, `InvalidVillageSlug`, `InvalidRegistrantId` |
