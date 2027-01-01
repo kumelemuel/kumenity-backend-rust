@@ -407,7 +407,9 @@ Incluyen altas duplicadas y concurrentes en hilos reales
 y `save` concurrentes (`concurrent_saves_of_a_version_keep_one`, 8 hilos).
 Aparte de las baterías, cada crate Postgres tiene `corrupt_data.rs` (filas
 corruptas son `Fault`) y `fault_detail.rs` (el `Fault` no lleva datos de
-filas). Las de Postgres crean una base nueva por test desde
+filas). *(2027-01-01)* Desde R4b, `amenope-infrastructure-postgres` tiene
+además `rename_to_village_entries.rs`, que prueba la migración del renombre
+sobre una fila escrita antes. Las de Postgres crean una base nueva por test desde
 `TEST_DATABASE_URL`.
 
 ---
@@ -630,6 +632,12 @@ se diga otra cosa, lo que pasaría está **deducido** del código.
 
 `cargo test --workspace --locked` sobre `d6329bf`, el 2026-12-24: **821 en
 verde y 61 ignorados** (los que corren contra contenedores), sin fallos.
+
+*(2027-01-01)* Las cantidades son las de esa fecha, aunque los archivos
+lleven el nombre actual. Después, R4b sumó dos tests: `the_old_create_route_is_gone`
+en `villages_api` (26) y `rename_to_village_entries` en
+`amenope-infrastructure-postgres` (ignorado). Los demás cambios desde
+`d6329bf` no se recontaron aquí.
 
 | Tipo | Cantidad | Dónde |
 |---|---|---|

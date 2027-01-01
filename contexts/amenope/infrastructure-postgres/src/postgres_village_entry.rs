@@ -13,8 +13,9 @@ use sqlx::{
     postgres::{PgPool, PgPoolOptions, PgRow},
 };
 
-/// Nombre del índice único del slug (migraciones `create_communities` y `rename_communities_to_village_entries`): su
-/// violación es `SlugTaken`; cualquier otra, `Fault` (PER-3).
+/// Nombre de la restricción única del slug (migraciones `create_communities` y
+/// `rename_communities_to_village_entries`): su violación es `SlugTaken`;
+/// cualquier otra, `Fault` (PER-3).
 const SLUG_KEY: &str = "village_entries_slug_key";
 
 /// Adaptador de `VillageEntryRepository` sobre PostgreSQL.
