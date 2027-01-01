@@ -2,7 +2,7 @@
 name = "bizmoune-application"
 version.workspace = true
 edition.workspace = true
-description = "Use cases and ports of bizmoune, the identity context of the oasis: sign-up, verification, sign-in and access tokens. Named after Bizmoune Cave in Morocco, whose shell beads, among the oldest known, may have marked identity."
+description = "Use cases and ports of bizmoune, the identity context of the oasis: sign-up, verification and its resend, identification, sign-in and access tokens. Named after Bizmoune Cave in Morocco, whose shell beads, among the oldest known, may have marked identity."
 
 [features]
 # Dobles y baterías de contrato de `testing` para los tests de otros crates.
