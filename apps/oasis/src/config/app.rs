@@ -1,14 +1,17 @@
 use crate::config::{
-    error::ConfigError, jwt::JwtConfig, rate_limit::RateLimitConfig, smtp, store::Store,
-    verification_code::VerificationCodeKey,
+    access_token::AccessTokenConfig, error::ConfigError, rate_limit::RateLimitConfig, smtp,
+    store::Store, verification_code::VerificationCodeKey,
 };
 use bizmoune_infrastructure_smtp::SmtpSettings;
 
 #[derive(Debug)]
 pub struct AppConfig {
-    pub jwt: JwtConfig,
+    /// Los tokens de acceso (`OASIS_SIGNING_KEYS_DIR`,
+    /// `OASIS_ACTIVE_SIGNING_KEY_ID`, `OASIS_ISSUER_URL`,
+    /// `JWT_EXPIRATION_TIME`; D45). Su `Debug` solo muestra los `kid`.
+    pub access_tokens: AccessTokenConfig,
     /// La clave HMAC de los códigos de verificación (`VERIFICATION_CODE_KEY`,
-    /// D24), distinta de `JWT_SECRET`. Su `Debug` no la muestra.
+    /// D24). Su `Debug` no la muestra.
     pub verification_code_key: VerificationCodeKey,
     /// Dónde persiste `bizmoune` (`IDENTITY_STORE`, `IDENTITY_DATABASE_URL`).
     pub identity_store: Store,
@@ -30,14 +33,14 @@ impl AppConfig {
 
     /// Lee la configuración con `var`, que devuelve el valor de una variable.
     pub(crate) fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        let jwt = JwtConfig::from_vars(&var)?;
+        let access_tokens = AccessTokenConfig::from_vars(&var)?;
         let verification_code_key = VerificationCodeKey::from_vars(&var)?;
         let identity_store = Store::from_vars(&var, "IDENTITY_STORE", "IDENTITY_DATABASE_URL")?;
         let directory_store = Store::from_vars(&var, "DIRECTORY_STORE", "DIRECTORY_DATABASE_URL")?;
         let smtp = smtp::from_vars(&var)?;
         let rate_limits = RateLimitConfig::from_vars(&var)?;
         Ok(Self {
-            jwt,
+            access_tokens,
             verification_code_key,
             identity_store,
             directory_store,
@@ -51,9 +54,19 @@ impl AppConfig {
 mod tests {
     use super::*;
 
+    /// The `kid` of `testdata/signing-keys/rsa-2048-a.pem` (RFC 7638).
+    const KID_A: &str = "L-fbXMI9wAZayHw6feh0ILIjSW2VBQR7P4LD8bLloXA";
+    /// The `kid` of `testdata/signing-keys/rsa-2048-b.pem`.
+    const KID_B: &str = "oVxYwHTMlzsCy1C6vLIS_ED71BuB_3nAvEpn8hyPWSA";
+
     fn vars(extra: &[(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> + use<> {
         let mut pairs = vec![
-            ("JWT_SECRET", "s3cr3t-that-must-never-be-logged-ok"),
+            (
+                "OASIS_SIGNING_KEYS_DIR",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/signing-keys"),
+            ),
+            ("OASIS_ACTIVE_SIGNING_KEY_ID", KID_A),
+            ("OASIS_ISSUER_URL", "https://oasis.example"),
             ("JWT_EXPIRATION_TIME", "60"),
             (
                 "VERIFICATION_CODE_KEY",
@@ -176,5 +189,66 @@ mod tests {
             result,
             Err(ConfigError::Invalid("RATE_LIMIT_RESEND_PER_IP_PER_HOUR"))
         ));
+    }
+
+    #[test]
+    fn reads_the_access_tokens() {
+        let config = AppConfig::from_vars(with_stores(&[])).expect("valid configuration");
+
+        assert_eq!(config.access_tokens.issuer, "https://oasis.example");
+        let shown = format!("{:?}", config.access_tokens.keys);
+        assert!(shown.contains(KID_A) && shown.contains(KID_B), "{shown}");
+    }
+
+    /// D45: without the active key, the server does not start.
+    #[test]
+    fn the_active_key_has_to_be_in_the_directory() {
+        let result = AppConfig::from_vars(|name| {
+            if name == "OASIS_ACTIVE_SIGNING_KEY_ID" {
+                Some("a-kid-of-no-key".to_string())
+            } else {
+                with_stores(&[])(name)
+            }
+        });
+
+        assert!(
+            matches!(result, Err(ConfigError::ActiveSigningKeyMissing { .. })),
+            "{result:?}"
+        );
+    }
+
+    /// `JWT_SECRET` is gone: the server neither asks for it nor reads it.
+    #[test]
+    fn jwt_secret_is_not_read() {
+        let asked = std::sync::Mutex::new(Vec::new());
+
+        AppConfig::from_vars(|name| {
+            asked.lock().expect("lock").push(name.to_string());
+            with_stores(&[])(name)
+        })
+        .expect("valid configuration");
+
+        let asked = asked.into_inner().expect("lock");
+        assert!(!asked.iter().any(|name| name == "JWT_SECRET"), "{asked:?}");
+    }
+
+    #[test]
+    fn debug_does_not_reveal_the_secrets() {
+        let config = AppConfig::from_vars(with_stores(&[
+            (
+                "VERIFICATION_CODE_KEY",
+                "s3cret-verification-code-key-never-logged",
+            ),
+            ("SMTP_USERNAME", "mailer"),
+            ("SMTP_PASSWORD", "s3cret-smtp-password"),
+        ]))
+        .expect("valid configuration");
+
+        let shown = format!("{config:?}");
+
+        assert!(!shown.contains("PRIVATE"), "{shown}");
+        assert!(!shown.contains("s3cret-smtp-password"), "{shown}");
+        assert!(!shown.contains("s3cret-verification-code-key"), "{shown}");
+        assert!(shown.contains(KID_A), "{shown}");
     }
 }

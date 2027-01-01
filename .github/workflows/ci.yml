@@ -134,23 +134,47 @@ jobs:
           cache-to: type=gha,mode=max
 
       # El HEALTHCHECK de la imagen (`oasis healthcheck`) tiene que dar healthy
-      # con el servidor arrancado: comprueba el CMD y el puerto.
-      - name: Container becomes healthy
+      # con el servidor arrancado: comprueba el CMD y el puerto. Con una clave
+      # de firma de usar y tirar (D45), montada como en producción y legible
+      # por el usuario nonroot (65532). El `kid` se calcula aquí, fuera del
+      # servidor (RFC 7638, con el `e` 65537 de `genpkey`), y el JWKS tiene
+      # que publicarlo: así la imagen prueba aws-lc (D46) al leer la clave y
+      # al calcular su huella.
+      - name: Container becomes healthy and publishes the JWKS
         run: |
-          docker run -d --name oasis -e JWT_SECRET="$(openssl rand -base64 48)" \
+          keys=$(mktemp -d)
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$keys/ci.pem"
+          chmod 0755 "$keys" && chmod 0644 "$keys/ci.pem"
+          modulus=$(openssl rsa -in "$keys/ci.pem" -noout -modulus | cut -d= -f2)
+          kid=$(python3 -I -c '
+          import base64, hashlib, sys
+          b64 = lambda raw: base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+          jwk = "{\"e\":\"%s\",\"kty\":\"RSA\",\"n\":\"%s\"}" % (
+              b64((65537).to_bytes(3, "big")), b64(bytes.fromhex(sys.argv[1])))
+          print(b64(hashlib.sha256(jwk.encode()).digest()))' "$modulus")
+          docker run -d --name oasis -p 127.0.0.1:3000:3000 \
+            -v "$keys:/run/oasis/signing-keys:ro" \
+            -e OASIS_SIGNING_KEYS_DIR=/run/oasis/signing-keys \
+            -e OASIS_ACTIVE_SIGNING_KEY_ID="$kid" -e OASIS_ISSUER_URL=http://localhost:3000 \
             -e VERIFICATION_CODE_KEY="$(openssl rand -base64 48)" \
             -e JWT_EXPIRATION_TIME=3600 -e IDENTITY_STORE=memory -e DIRECTORY_STORE=memory \
             -e SMTP_HOST=127.0.0.1 -e SMTP_PORT=1025 -e SMTP_FROM=no-reply@example.com \
             -e SMTP_TLS=none \
             kumenity-backend:ci
+          healthy=false
           for _ in $(seq 30); do
             health=$(docker inspect --format '{{.State.Health.Status}}' oasis)
-            [ "$health" = healthy ] && exit 0
+            [ "$health" = healthy ] && healthy=true && break
             sleep 2
           done
-          docker inspect --format '{{json .State.Health}}' oasis
-          docker logs oasis
-          exit 1
+          if [ "$healthy" != true ]; then
+            docker inspect --format '{{json .State.Health}}' oasis
+            docker logs oasis
+            exit 1
+          fi
+          jwks=$(curl -fsS http://127.0.0.1:3000/.well-known/jwks.json)
+          echo "$jwks"
+          echo "$jwks" | grep -q "\"kid\":\"$kid\"" || { docker logs oasis; exit 1; }
 
   # Publica la imagen en GHCR (D28). Nunca desde un PR: el `if` exige un push
   # a main o de un tag v*. El permiso packages: write solo lo tiene este job.

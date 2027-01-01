@@ -47,7 +47,7 @@ use bizmoune_infrastructure::{
         hmac_verification_code_hashing::HmacVerificationCodeHashingAdapter,
         rand_verification_code::RandVerificationCodeAdapter,
     },
-    services::jwt_access_token::JwtAccessTokenAdapter,
+    services::jwt_access_token::{JwtAccessTokenAdapter, SigningKey, SigningKeys},
 };
 use kernel::{Failure, IdGenerator};
 use std::{future::Future, sync::Arc, time::SystemTime};
@@ -89,7 +89,15 @@ fn bizmoune() -> Bizmoune {
     let repository = Arc::new(InMemoryAccountAdapter::new());
     let hasher = Arc::new(Argon2PasswordHashingAdapter::new());
     let decoy_hash = on_tokio(hasher.hash("lifecycle-decoy")).expect("decoy hash");
-    let jwt = Arc::new(JwtAccessTokenAdapter::new("lifecycle-secret".into(), 3600));
+    let key = SigningKey::from_pem(include_bytes!("../src/services/testdata/rsa-2048-a.pem"))
+        .expect("a valid signing key");
+    let kid = key.kid().to_string();
+    let keys = SigningKeys::new(vec![key], &kid).expect("the active key is there");
+    let jwt = Arc::new(JwtAccessTokenAdapter::new(
+        keys,
+        "https://oasis.example".into(),
+        3600,
+    ));
     let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
     let code_hasher = Arc::new(
         HmacVerificationCodeHashingAdapter::new(b"lifecycle-verification-code-key-32b")

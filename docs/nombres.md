@@ -18,6 +18,10 @@ documentación técnica que describe ese código también.
 Registrado el 2026-12-31. *(2027-01-01)* Se suman el binario y el servicio de
 compose de `apps/oasis`, el prefijo de las claves de los límites y el código
 de `WrongVerificationCode` (decisión D42 de [`docs/roadmap.md`](roadmap.md)).
+*(2027-01-01)* Se suman las variables y la ruta de los tokens asimétricos
+(`OASIS_SIGNING_KEYS_DIR`, `OASIS_ACTIVE_SIGNING_KEY_ID`, `OASIS_ISSUER_URL`
+y `GET /.well-known/jwks.json`), que eligió el usuario (decisión D47 de
+[`docs/roadmap.md`](roadmap.md)).
 
 ## Principios
 
@@ -243,7 +247,14 @@ siguiente:
 | `POST /communities/create` | `POST /villages/register` |
 | tabla `communities` | `village_entries` |
 | prefijos de las bases de prueba `iam_test_` y `communities_test_` | `bizmoune_test_` (R3b) y `amenope_test_` (R4b) |
-| `JWT_SECRET` | Se elimina con los tokens asimétricos |
+| `JWT_SECRET` | ~~Se elimina con los tokens asimétricos~~ *(2027-01-01)* **Eliminada** (D47) |
+| *(sin nombre)* directorio de las claves privadas de firma del `oasis` | `OASIS_SIGNING_KEYS_DIR` (D47) |
+| *(sin nombre)* `kid` de la clave que firma | `OASIS_ACTIVE_SIGNING_KEY_ID` (D47) |
+| *(sin nombre)* `iss` de los tokens (y su `aud` y su `client_id` mientras las villages no sean clientes OIDC) | `OASIS_ISSUER_URL` (D47) |
+| *(sin nombre)* ruta del JWKS | `GET /.well-known/jwks.json` (D47) |
+
+`JWT_EXPIRATION_TIME` se queda con su nombre (D47): cambiarlo no entraba en
+el alcance de los tokens asimétricos.
 
 Las migraciones ya aplicadas no se renombran ni se editan.
 

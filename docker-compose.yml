@@ -4,11 +4,12 @@
 # arrancar. Los correos se leen en http://localhost:8025 (MAILPIT_UI_PORT).
 #
 # Las variables salen del entorno o de `.env` (copia de `.env.example`),
-# que compose lee para la interpolación. JWT_SECRET y VERIFICATION_CODE_KEY
-# no tienen valor por defecto: sin ellos (o con menos de 32 bytes) el servidor
-# no arranca. Los
-# almacenes van fijos a PostgreSQL: `.env` los deja en memoria solo para
-# `cargo run`.
+# que compose lee para la interpolación. VERIFICATION_CODE_KEY y
+# OASIS_ACTIVE_SIGNING_KEY_ID no tienen valor por defecto: sin ellas el
+# servidor no arranca. Las claves de firma (D45) son los `.pem` de
+# `docker/signing-keys/`, que no se versionan y se montan en solo lectura:
+# `.env.example` dice cómo generar una. Los almacenes van fijos a PostgreSQL:
+# `.env` los deja en memoria solo para `cargo run`.
 #
 # init.sql solo corre al crear el volumen `db-data`. Después de un cambio en
 # él (R3b: la base `iam` pasó a `bizmoune`; R4b: `communities`, a
@@ -51,8 +52,12 @@ services:
         condition: service_healthy
     ports:
       - "${APP_PORT:-3000}:3000"
+    volumes:
+      - ./docker/signing-keys:/run/oasis/signing-keys:ro
     environment:
-      JWT_SECRET: ${JWT_SECRET:-}
+      OASIS_SIGNING_KEYS_DIR: /run/oasis/signing-keys
+      OASIS_ACTIVE_SIGNING_KEY_ID: ${OASIS_ACTIVE_SIGNING_KEY_ID:-}
+      OASIS_ISSUER_URL: ${OASIS_ISSUER_URL:-http://localhost:3000}
       JWT_EXPIRATION_TIME: ${JWT_EXPIRATION_TIME:-3600}
       VERIFICATION_CODE_KEY: ${VERIFICATION_CODE_KEY:-}
       IDENTITY_STORE: postgres

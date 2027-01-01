@@ -1,9 +1,11 @@
 //! Characterization of the protected `/villages/*` HTTP contract and of
 //! the bearer-token middleware, as they are on `main`.
 //!
-//! Tokens are minted here with the same secret and claim format the server
-//! issues (HS256, `sub` = account id, `exp`), because the API offers no way
-//! to verify an account and obtain a real token.
+//! Tokens are minted here with the active key and in the format the server
+//! issues (RS256, `at+jwt`, the claims of RFC 9068), because the API offers
+//! no way to verify an account and obtain a real token. The rejections of
+//! the format itself (`alg`, `kid`, `typ`, rotation) are in
+//! `access_tokens_api.rs`.
 
 mod common;
 
@@ -72,8 +74,8 @@ async fn create_with_expired_token_returns_401() {
 }
 
 #[tokio::test]
-async fn create_with_token_signed_by_another_secret_returns_401() {
-    let token = token_for(ACCOUNT_ID, "another-secret", u64::MAX / 2);
+async fn create_with_token_signed_by_a_key_outside_the_directory_returns_401() {
+    let token = token_signed_with(FOREIGN_KEY, ACCOUNT_ID, u64::MAX / 2);
     assert_rejected_with(Some(&format!("Bearer {token}"))).await;
 }
 

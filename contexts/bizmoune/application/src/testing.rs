@@ -10,7 +10,7 @@ use super::ports::outbound::{
     access_token_service::AccessTokenService,
     account_repository::AccountRepository,
     dtos::{
-        access_token_payloads::AccessTokenVerdict,
+        access_token_payloads::{AccessTokenVerdict, VerificationKey},
         account_payloads::{AccountInsertion, AccountSave},
     },
     password_hashing_service::PasswordHashingService,
@@ -435,6 +435,7 @@ impl PasswordHashingService for SpyPasswordHashingAdapter {
 pub enum AccessTokenOperation {
     Issue,
     Verify,
+    VerificationKeys,
 }
 
 /// Un token emitido por `FakeAccessTokenAdapter`.
@@ -457,6 +458,14 @@ pub struct FakeAccessTokenAdapter {
 }
 
 impl FakeAccessTokenAdapter {
+    /// The `kid` of the two keys `verification_keys` answers, in order:
+    /// the one that signs and one that only verifies, as after a rotation.
+    pub const KIDS: [&str; 2] = ["fake-active-key", "fake-previous-key"];
+    /// Their modulus (`n`), opaque: the double does not sign with it.
+    pub const MODULUS: &str = "ZmFrZS1tb2R1bHVz";
+    /// Their public exponent (`e`): 65537.
+    pub const EXPONENT: &str = "AQAB";
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -465,7 +474,11 @@ impl FakeAccessTokenAdapter {
     /// operaciones.
     pub fn failing() -> Self {
         Self {
-            failing: vec![AccessTokenOperation::Issue, AccessTokenOperation::Verify],
+            failing: vec![
+                AccessTokenOperation::Issue,
+                AccessTokenOperation::Verify,
+                AccessTokenOperation::VerificationKeys,
+            ],
             ..Self::default()
         }
     }
@@ -528,6 +541,21 @@ impl AccessTokenService for FakeAccessTokenAdapter {
                 },
                 _ => AccessTokenVerdict::Invalid,
             })
+        })
+    }
+
+    fn verification_keys(&self) -> BoxFuture<'_, Result<Vec<VerificationKey>, Fault>> {
+        Box::pin(async move {
+            self.check(AccessTokenOperation::VerificationKeys)?;
+            Ok(Self::KIDS
+                .iter()
+                .map(|kid| VerificationKey {
+                    kid: kid.to_string(),
+                    alg: "RS256".to_string(),
+                    modulus: Self::MODULUS.to_string(),
+                    exponent: Self::EXPONENT.to_string(),
+                })
+                .collect())
         })
     }
 }

@@ -76,7 +76,9 @@ dentro de los sobres.
   Economía queda fuera.
 - **Equipo.** Hoy lo desarrolla una sola persona, con agentes (ADR 0003, S2).
 - **Lo que hay en el código.** `iam` usa `jsonwebtoken` 9 con HS256, que
-  firma (JWS) y no cifra (JWE). OIDC todavía no está construido (ADR 0003,
+  firma (JWS) y no cifra (JWE). *(2027-01-01)* Desde los tokens asimétricos
+  (D47 de `docs/roadmap.md`), `bizmoune` usa `jsonwebtoken` 12 con `RS256`
+  sobre aws-lc-rs. OIDC todavía no está construido (ADR 0003,
   decisión 1). No hay código de pilares, de gemas ni de su frontera de ABI de
   C (ADR 0004).
 - **Estándares, comprobados el 2026-12-30:**
@@ -325,6 +327,9 @@ de una revisión de RFC 9180 que no está publicada («Hechos»).
   biblioteca JOSE ni claves.
 - La prueba midió 29,0 KB por publicación y 8,1 KB por JWE aplanado (100
   destinatarios, cuerpo de 4 KB): T9 se confirma.
+- *(2027-01-01)* La imagen Docker ya se construye y arranca con aws-lc-sys
+  desde los tokens asimétricos (decisión D47 de `docs/roadmap.md`), que
+  pasaron `jsonwebtoken` a la 12 con `aws_lc_rs`.
 
 ### D9. Claves y confianza
 

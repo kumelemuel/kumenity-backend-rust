@@ -5,3 +5,7 @@ target/
 .git
 .idea
 .claude
+# Las claves de firma se montan al arrancar (OASIS_SIGNING_KEYS_DIR): nunca
+# entran en la imagen. Las de los tests tampoco hacen falta para compilarla.
+docker/signing-keys/
+**/testdata/

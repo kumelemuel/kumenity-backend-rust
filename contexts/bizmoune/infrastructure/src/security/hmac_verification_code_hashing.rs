@@ -14,7 +14,7 @@ use std::{fmt, future::ready};
 const DOMAIN: &[u8] = b"meseret:identity:verification-code:v3:";
 
 /// `VerificationCodeHashingService` with HMAC-SHA256 and its own key (D24),
-/// never `JWT_SECRET`: the digest of a code, without the key, cannot be
+/// used for nothing else: the digest of a code, without the key, cannot be
 /// checked against the million possible codes. The account's id goes into
 /// the message: the same code in two accounts gives two digests.
 ///

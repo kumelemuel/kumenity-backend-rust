@@ -1,0 +1,4 @@
+# Las claves privadas de firma del oasis de desarrollo (OASIS_SIGNING_KEYS_DIR
+# de docker-compose y de `cargo run`) no se versionan. Ver `.env.example`.
+*
+!.gitignore
