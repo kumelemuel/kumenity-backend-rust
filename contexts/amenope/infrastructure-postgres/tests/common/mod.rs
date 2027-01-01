@@ -15,7 +15,7 @@
 //!
 //! Sin la variable, cada test falla con este mismo mensaje: nunca se salta en
 //! silencio. Cada caso usa una base nueva
-//! (`communities_test_{segundos}_{pid}_{n}`): los casos corren en paralelo y
+//! (`amenope_test_{segundos}_{pid}_{n}`): los casos corren en paralelo y
 //! repiten slugs. Al primer uso de cada proceso se borran las bases de más de
 //! una hora con exactamente esa forma, las que dejaron corridas anteriores; una
 //! base ajena del mismo servidor no tiene ese prefijo y no se toca. Aun así,
@@ -34,7 +34,7 @@ use tokio::sync::OnceCell;
 
 const URL_VARIABLE: &str = "TEST_DATABASE_URL";
 /// Prefijo de las bases que crea esta batería: la limpieza solo toca esas.
-const PREFIX: &str = "communities_test_";
+const PREFIX: &str = "amenope_test_";
 const STALE_SECONDS: u64 = 60 * 60;
 
 /// Runtime compartido de varios hilos: el caso concurrente llama a `run`
@@ -70,7 +70,7 @@ async fn admin(server: &str) -> PgConnection {
 async fn drop_stale_databases(server: &str) {
     let mut connection = admin(server).await;
     let names: Vec<String> = sqlx::query_scalar(
-        "SELECT datname FROM pg_database WHERE datname LIKE 'communities\\_test\\_%'",
+        "SELECT datname FROM pg_database WHERE datname LIKE 'amenope\\_test\\_%'",
     )
     .fetch_all(&mut connection)
     .await

@@ -18,7 +18,7 @@ use axum::{
 use edge_http::{AuthenticatedAccount, Problem, unexpected};
 use kernel::Failure;
 
-/// `POST /communities/create`.
+/// `POST /villages/register`.
 pub async fn register(
     State(api): State<AmenopeApi>,
     identity: Option<Extension<AuthenticatedAccount>>,
@@ -61,12 +61,12 @@ pub async fn register(
 fn validation(leaf: Validation<RegisterVillageField>) -> Response {
     let (code, message) = match leaf.field {
         RegisterVillageField::Slug => (
-            codes::COMMUNITIES_INVALID_COMMUNITY_SLUG,
-            codes::COMMUNITIES_INVALID_COMMUNITY_SLUG_MESSAGE,
+            codes::DIRECTORY_INVALID_VILLAGE_SLUG,
+            codes::DIRECTORY_INVALID_VILLAGE_SLUG_MESSAGE,
         ),
         RegisterVillageField::Name => (
-            codes::COMMUNITIES_INVALID_COMMUNITY_NAME,
-            codes::COMMUNITIES_INVALID_COMMUNITY_NAME_MESSAGE,
+            codes::DIRECTORY_INVALID_VILLAGE_NAME,
+            codes::DIRECTORY_INVALID_VILLAGE_NAME_MESSAGE,
         ),
         RegisterVillageField::Registrant(RegistrantRejection::Nil) => (
             codes::IDENTITY_INVALID_ACCOUNT_ID,
@@ -83,8 +83,8 @@ fn validation(leaf: Validation<RegisterVillageField>) -> Response {
 fn conflict(leaf: Conflict<RegisterVillageResource>) -> Response {
     let (code, message) = match leaf.resource {
         RegisterVillageResource::Slug => (
-            codes::COMMUNITIES_SLUG_ALREADY_EXISTS,
-            codes::COMMUNITIES_SLUG_ALREADY_EXISTS_MESSAGE,
+            codes::DIRECTORY_SLUG_ALREADY_EXISTS,
+            codes::DIRECTORY_SLUG_ALREADY_EXISTS_MESSAGE,
         ),
     };
     Problem::conflict(message).with_code(code).into_response()
@@ -208,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn a_slug_validation_returns_400_communities_invalid_community_slug() {
+    fn a_slug_validation_returns_400_directory_invalid_village_slug() {
         assert_problem(
             respond(|| {
                 Failure::expected(Validation {
@@ -216,13 +216,13 @@ mod tests {
                 })
             }),
             StatusCode::BAD_REQUEST,
-            "COMMUNITIES_INVALID_COMMUNITY_SLUG",
+            "DIRECTORY_INVALID_VILLAGE_SLUG",
             "Please enter a valid community slug.",
         );
     }
 
     #[test]
-    fn a_name_validation_returns_400_communities_invalid_community_name() {
+    fn a_name_validation_returns_400_directory_invalid_village_name() {
         assert_problem(
             respond(|| {
                 Failure::expected(Validation {
@@ -230,13 +230,13 @@ mod tests {
                 })
             }),
             StatusCode::BAD_REQUEST,
-            "COMMUNITIES_INVALID_COMMUNITY_NAME",
+            "DIRECTORY_INVALID_VILLAGE_NAME",
             "Please enter a valid community name.",
         );
     }
 
     #[test]
-    fn a_slug_conflict_returns_409_communities_slug_already_exists() {
+    fn a_slug_conflict_returns_409_directory_slug_already_exists() {
         assert_problem(
             respond(|| {
                 Failure::expected(Conflict {
@@ -244,7 +244,7 @@ mod tests {
                 })
             }),
             StatusCode::CONFLICT,
-            "COMMUNITIES_SLUG_ALREADY_EXISTS",
+            "DIRECTORY_SLUG_ALREADY_EXISTS",
             "This community slug is already in use.",
         );
     }

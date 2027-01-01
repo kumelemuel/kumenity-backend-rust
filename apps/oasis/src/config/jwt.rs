@@ -158,7 +158,7 @@ mod tests {
                 )
                 .expect("valid key"),
                 identity_store: crate::config::store::Store::Memory,
-                communities_store: crate::config::store::Store::Memory,
+                directory_store: crate::config::store::Store::Memory,
                 smtp: bizmoune_infrastructure_smtp::SmtpSettings {
                     host: "mailpit".into(),
                     port: 1025,

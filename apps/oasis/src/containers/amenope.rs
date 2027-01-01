@@ -10,7 +10,7 @@ use infrastructure_uuid::UuidIdGeneratorAdapter;
 use kernel::{Fault, FaultReporter};
 use std::sync::Arc;
 
-/// The repository of `amenope` for `store` (`COMMUNITIES_STORE`). A
+/// The repository of `amenope` for `store` (`DIRECTORY_STORE`). A
 /// `Fault` here is a startup failure: `main` reports it.
 pub async fn repository(store: &Store) -> Result<Arc<dyn VillageEntryRepository>, Fault> {
     Ok(match store {

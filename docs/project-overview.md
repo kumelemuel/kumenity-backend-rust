@@ -8,7 +8,10 @@
 > `IDENTITY_DATABASE_URL`, los códigos `IDENTITY_*`, el prefijo `identity:`
 > de los límites y el prefijo `meseret:identity:verification-code:v3:` del
 > HMAC) y R4 (el contexto `amenope` en `contexts/amenope`, con los crates
-> `amenope-*` y los tipos de `docs/nombres.md`), que esta instantánea ya nombra. No es válida para el producto: es anterior a ADR 0003
+> `amenope-*` y los tipos de `docs/nombres.md`) y R4b (la ruta `POST
+> /villages/register`, los códigos `DIRECTORY_*`, la tabla `village_entries`, las
+> variables `DIRECTORY_STORE` y `DIRECTORY_DATABASE_URL` y la base `amenope`), que
+> esta instantánea ya nombra. No es válida para el producto: es anterior a ADR 0003
 > a 0006, que rediseñaron la federación, los pillars, la comunicación entre
 > villages y los nombres (el producto se llama Meseret). Lo vigente está en
 > [`docs/vision.md`](vision.md), [`docs/roadmap.md`](roadmap.md) y
@@ -113,7 +116,7 @@ La única relación pasa por el borde HTTP:
      error de arranque.
    - `BizmouneAdapters::production(...)`: Argon2, UUID v4, código con `rand`,
      HMAC con `VERIFICATION_CODE_KEY`, `SystemClockAdapter` y JWT HS256.
-   - `containers::amenope::repository(&communities_store)`: en memoria o
+   - `containers::amenope::repository(&directory_store)`: en memoria o
      Postgres.
    - `AppContainer::build`: arma los handlers, calcula **una vez por
      proceso** el hash señuelo de Argon2 (D6) y crea **un**
@@ -128,7 +131,7 @@ La única relación pasa por el borde HTTP:
    conexión, para los límites).
 
 **Cómo se eligen los adaptadores.** Solo los dos almacenes son
-configurables: `IDENTITY_STORE` y `COMMUNITIES_STORE` (`memory` o `postgres`). El
+configurables: `IDENTITY_STORE` y `DIRECTORY_STORE` (`memory` o `postgres`). El
 resto está fijo en el código. `build_app_with` (tests HTTP) recibe
 `BizmouneAdapters` con dobles y usa siempre `amenope` en memoria. Los dobles
 vienen de la feature `testing`, activa solo en `[dev-dependencies]`.
@@ -151,7 +154,7 @@ Todos los errores propios son Problem Details (`application/problem+json`):
 
 - el 500 (`INTERNAL_ERROR`) y el 401 del middleware (`IDENTITY_UNAUTHENTICATED`)
   van sin `detail` (D14, D22);
-- el 401 de `POST /communities/create` sin extensión de identidad (si se
+- el 401 de `POST /villages/register` sin extensión de identidad (si se
   montara sin el middleware) va sin `code`;
 - los rechazos del extractor `Json` de axum (JSON malformado 400, sin
   `Content-Type: application/json` 415, campo faltante o de otro tipo 422)
@@ -174,7 +177,7 @@ fijas por instancia (D31). Al superarlos: 429 `IDENTITY_RATE_LIMITED` con
 | `POST /auth/verification-code/resend` | No | `{ "email" }` | 202 sin cuerpo. 404 `IDENTITY_ACCOUNT_NOT_FOUND`. 409 `IDENTITY_ACCOUNT_ALREADY_VERIFIED`. 429. 500, también si falla la entrega SMTP. | 10 por hora por IP; 1 por minuto y 5 por hora por cuenta (el email en minúsculas y sin espacios, como digest de 64 bits) |
 | `POST /auth/identify` | No | `{ "identify" }` (email o username) | 200 `{ "username", "status": "registered" \| "active" }`. 404 `IDENTITY_ACCOUNT_NOT_FOUND` (desconocido o malformado). 429. 500. | 20 por minuto por IP |
 | `POST /auth/authenticate` | No | `{ "username", "password" }` | 200 `{ "token" }`. 401 `IDENTITY_LOGIN_FAILED` (username desconocido, malformado o un email, o contraseña incorrecta; mismo costo por el señuelo, D6). 401 `IDENTITY_CANNOT_AUTHENTICATE` (cuenta sin verificar y contraseña correcta). 429. 500. | 10 por minuto por IP; 5 por minuto por identificador desde cada IP (`Username::lookup_key`) |
-| `POST /communities/create` | `Authorization: Bearer <JWT>` | `{ "slug", "name", "is_public": bool }` | **200** (no 201) `{ "id", "name", "slug" }`. 401 `IDENTITY_UNAUTHENTICATED` (sin token, otro esquema, token inválido o vencido). 400 `COMMUNITIES_INVALID_COMMUNITY_SLUG`, `IDENTITY_INVALID_ACCOUNT_ID_FORMAT`, `IDENTITY_INVALID_ACCOUNT_ID` (sujeto nil), `COMMUNITIES_INVALID_COMMUNITY_NAME`. 409 `COMMUNITIES_SLUG_ALREADY_EXISTS`. 500. | **Ninguno** |
+| `POST /villages/register` | `Authorization: Bearer <JWT>` | `{ "slug", "name", "is_public": bool }` | **200** (no 201) `{ "id", "name", "slug" }`. 401 `IDENTITY_UNAUTHENTICATED` (sin token, otro esquema, token inválido o vencido). 400 `DIRECTORY_INVALID_VILLAGE_SLUG`, `IDENTITY_INVALID_ACCOUNT_ID_FORMAT`, `IDENTITY_INVALID_ACCOUNT_ID` (sujeto nil), `DIRECTORY_INVALID_VILLAGE_NAME`. 409 `DIRECTORY_SLUG_ALREADY_EXISTS`. 500. | **Ninguno** |
 
 Orden de las validaciones de `create`: formato del slug, slug ocupado (409),
 formato del sujeto, nombre, `insert`. El middleware corre antes de extraer el
@@ -244,7 +247,7 @@ guarda estado entre ellos):
    un JWT HS256 con `sub` (id de la cuenta) y `exp`. **Solo username**: un
    email responde 401.
 
-**Alta de una village en el directorio** (`POST /communities/create`, `RegisterVillageHandler`):
+**Alta de una village en el directorio** (`POST /villages/register`, `RegisterVillageHandler`):
 
 1. Middleware: `Bearer`, verificación del JWT (firma HS256, `exp` y `sub`
    obligatorios). Con un token válido, inserta `AuthenticatedAccount`.
@@ -299,7 +302,7 @@ no tiene código.
 
 ### 3.1 Esquema
 
-Una base por contexto (`bizmoune` y `communities`), con su propio usuario, en una
+Una base por contexto (`bizmoune` y `amenope`), con su propio usuario, en una
 instancia compartida de PostgreSQL 16 (ADR 0001 y 0002). En desarrollo las
 crea `docker/postgres/init.sql`, que también hace
 `REVOKE CONNECT … FROM PUBLIC`. En otros entornos, quién crea las bases y
@@ -323,13 +326,13 @@ los usuarios **no está definido en el repo**.
 `accounts_pending_code_check`: las tres columnas del código existen juntas,
 y solo si `status = 'registered'`.
 
-**Tabla `communities` (base `communities`)**
+**Tabla `village_entries` (base `amenope`)**
 
 | Columna | Tipo | Notas |
 |---|---|---|
 | `id` | `TEXT` | `PRIMARY KEY` |
 | `owner_id` | `TEXT NOT NULL` | Sin `REFERENCES` (PER-2) |
-| `slug` | `TEXT NOT NULL` | `UNIQUE` (`communities_slug_key`) |
+| `slug` | `TEXT NOT NULL` | `UNIQUE` (`village_entries_slug_key`) |
 | `name` | `TEXT NOT NULL` | |
 | `is_public` | `BOOLEAN NOT NULL` | |
 | `version` | `BIGINT NOT NULL DEFAULT 0` | `CHECK >= 0` |
@@ -345,8 +348,9 @@ por cada instancia al arrancar, en la tabla `_sqlx_migrations` de cada base):
 | `bizmoune` | `20261211000000_create_accounts` | Tabla con `verification_code INTEGER` en claro |
 | `bizmoune` | `20261222000000_add_accounts_version` | Columna `version` (D26) |
 | `bizmoune` | `20261223000000_hash_verification_code` | Pasa a `code_digest`, `code_issued_at` y `code_failed_attempts`; invalida los códigos en claro; **`DROP COLUMN verification_code`** |
-| `communities` | `20261211000000_create_communities` | Tabla |
-| `communities` | `20261222000000_add_communities_version` | Columna `version` |
+| `amenope` | `20261211000000_create_communities` | Tabla `communities` |
+| `amenope` | `20261222000000_add_communities_version` | Columna `version` |
+| `amenope` | `20270101000000_rename_communities_to_village_entries` | La tabla pasa a `village_entries`, con sus restricciones (R4b) |
 
 No hay migraciones de bajada. La migración de D33 no existe: la clave se
 calcula en el dominio, así que las filas con «ß» o con acentos descompuestos
@@ -370,7 +374,7 @@ proceso sale.
 | Puerto (capa) | Producción | Otros adaptadores | Dobles de test (`testing`) | Cómo se elige |
 |---|---|---|---|---|
 | `AccountRepository` (bizmoune) | `PostgresAccountAdapter` | `InMemoryAccountAdapter` | `FakeAccountAdapter` (`stale_saves`, `overtaken_on_save_by`) | `IDENTITY_STORE` (`memory` o `postgres`), obligatoria |
-| `VillageEntryRepository` (amenope) | `PostgresVillageEntryAdapter` | `InMemoryVillageEntryAdapter` | `FakeVillageEntryAdapter` | `COMMUNITIES_STORE`, obligatoria |
+| `VillageEntryRepository` (amenope) | `PostgresVillageEntryAdapter` | `InMemoryVillageEntryAdapter` | `FakeVillageEntryAdapter` | `DIRECTORY_STORE`, obligatoria |
 | `PasswordHashingService` (bizmoune) | `Argon2PasswordHashingAdapter` | — | `FixedPasswordHashingAdapter`, `SpyPasswordHashingAdapter` | Fijo |
 | `VerificationCodeService` (bizmoune) | `RandVerificationCodeAdapter` | — | `FixedVerificationCodeAdapter`, `FakeVerificationCodeAdapter` | Fijo |
 | `VerificationCodeHashingService` (bizmoune) | `HmacVerificationCodeHashingAdapter` | — | `SpyVerificationCodeHashingAdapter` | Fijo |
@@ -447,7 +451,7 @@ filas). Las de Postgres crean una base nueva por test desde
 - **La contraseña no tiene largo máximo.** Argon2 procesa lo que llegue,
   hasta el límite de cuerpo por defecto de axum (2 MB, sin confirmar). Los
   límites por IP de `register` y `authenticate` acotan cuántas veces.
-- **`POST /communities/create` no tiene límite de frecuencia.**
+- **`POST /villages/register` no tiene límite de frecuencia.**
 - **El email no tiene largo máximo** en el dominio.
 - **El email sigue en el `Debug` de `Account`** (pendiente en el roadmap, §9).
 - **El `Debug` de `Fault` imprime la causa completa** (pendiente en el
@@ -471,8 +475,8 @@ No se imprime el valor.
 | `VERIFICATION_CODE_KEY` | Sí | — | 32 bytes o más. Que sea distinta de `JWT_SECRET` no se verifica (§4.3) |
 | `IDENTITY_STORE` | Sí | — | `memory` o `postgres` |
 | `IDENTITY_DATABASE_URL` | Si `IDENTITY_STORE=postgres` | — | No vacía. Si no conecta o no migra, el servidor reporta el `Fault` y sale |
-| `COMMUNITIES_STORE` | Sí | — | `memory` o `postgres` |
-| `COMMUNITIES_DATABASE_URL` | Si `COMMUNITIES_STORE=postgres` | — | Igual que la de `bizmoune` |
+| `DIRECTORY_STORE` | Sí | — | `memory` o `postgres` |
+| `DIRECTORY_DATABASE_URL` | Si `DIRECTORY_STORE=postgres` | — | Igual que la de `bizmoune` |
 | `SMTP_HOST` | Sí | — | No vacía |
 | `SMTP_PORT` | Sí | — | Entero |
 | `SMTP_FROM` | Sí | — | Tiene que ser una dirección (si no, falla `build_app`) |
@@ -520,7 +524,7 @@ nivel, ver §5.4).
 
 | Servicio | Imagen | Puertos | Notas |
 |---|---|---|---|
-| `db` | `postgres:16-alpine` | ninguno publicado | Volumen `db-data`. `init.sql` crea las bases `bizmoune` y `communities` con sus usuarios (contraseñas de desarrollo). Healthcheck `pg_isready` |
+| `db` | `postgres:16-alpine` | ninguno publicado | Volumen `db-data`. `init.sql` crea las bases `bizmoune` y `amenope` con sus usuarios (contraseñas de desarrollo). Healthcheck `pg_isready` |
 | `mailpit` | `axllent/mailpit:v1.35.1` | 8025 (interfaz web), 1025 (SMTP) | Acepta todo y no entrega |
 | `oasis` | build local (`kumenity-backend:dev`) | `${APP_PORT:-3000}:3000` | Espera a `db` y `mailpit` sanos. Almacenes fijos en `postgres`, SMTP a Mailpit sin TLS. `JWT_SECRET` y `VERIFICATION_CODE_KEY` salen de `.env`, sin valor por defecto |
 
@@ -597,7 +601,7 @@ se diga otra cosa, lo que pasaría está **deducido** del código.
 | 2 | **La IP del cliente sale de la conexión** (`RATE_LIMIT_TRUSTED_PROXY_HOPS=0`) | `ClientIpSource` | Detrás de un balanceador, con el valor por defecto, todas las peticiones tienen la IP del balanceador: **los límites por IP pasan a ser globales** (5 altas por hora para todo el mundo, por instancia). Hay que fijar los saltos según la topología, y que el proxy escriba `X-Forwarded-For`. Con un valor mayor que la cantidad real de proxies, el cliente elige su IP. |
 | 3 | **Entrega del correo dentro de la petición** | `RegisterAccountHandler`, `ResendVerificationCodeHandler` | No depende de la cantidad de instancias, pero escala mal: cada alta y cada reenvío mantiene la petición abierta durante el diálogo SMTP (hasta 10 s de timeout). Una caída del proveedor da 201 sin correo en el alta (solo una línea en stderr de una de las N instancias) y 500 en el reenvío. No hay cola ni reintento. |
 | 4 | **Sin eventos de dominio ni outbox** | Ningún contexto emite eventos; `DomainEvent` no tiene implementaciones | Nada se pierde hoy porque nada se publica. Pero el primer flujo entre contextos (baja de la cuenta dueña, nombre del dueño) o la entrega del correo fuera de la petición (disparador de D32) piden una outbox en Postgres y un proceso que la consuma. Con varias instancias, ese consumidor necesita coordinación (bloqueo por fila o un único consumidor). |
-| 5 | **Almacenes en memoria** (`IDENTITY_STORE=memory`, `COMMUNITIES_STORE=memory`) | `InMemory*Adapter` | Cada instancia tendría sus propias cuentas y comunidades: inválido con más de una instancia (y con una, se pierde todo al reiniciar). Solo sirven para `cargo run` y los tests. En compose van fijos a Postgres. |
+| 5 | **Almacenes en memoria** (`IDENTITY_STORE=memory`, `DIRECTORY_STORE=memory`) | `InMemory*Adapter` | Cada instancia tendría sus propias cuentas y comunidades: inválido con más de una instancia (y con una, se pierde todo al reiniciar). Solo sirven para `cargo run` y los tests. En compose van fijos a Postgres. |
 | 6 | **Migraciones al arrancar, en cada instancia** | `PostgresAccountAdapter::connect`, `PostgresVillageEntryAdapter::connect` | Arrancan a la vez y compiten por migrar. sqlx 0.8 toma por defecto un advisory lock de Postgres durante `run` (**sin confirmar**: el código no lo configura y ningún test lo cubre). El riesgo mayor es el despliegue gradual: una migración que borra o renombra columnas (como `hash_verification_code`, con `DROP COLUMN`) rompe las instancias viejas que siguen sirviendo. No hay convención expand/contract ni migraciones de bajada. |
 | 7 | **Hash señuelo por proceso** (D6) | `containers::bizmoune::api` | Cada instancia calcula el suyo al arrancar. No rompe nada: el costo es el mismo. Agrega un hash Argon2 al tiempo de arranque. |
 | 8 | **Reloj del sistema de cada instancia** | `SystemClockAdapter` (vencimiento del código, ventanas), `SystemTime::now()` (`exp` del JWT) | Un desfase entre instancias adelanta o atrasa el vencimiento de 30 min y el `exp` del token. Hace falta NTP en cada nodo. |
@@ -635,7 +639,7 @@ verde y 61 ignorados** (los que corren contra contenedores), sin fallos.
 | Unitarios de los crates Postgres y SMTP sin servicio | 14 | Postgres 3 + 3; SMTP 1 + 3 (`fault_detail`) + 4 (`smtp_dialogue`, un servidor SMTP falso en proceso) |
 | Borde HTTP (`edge-http`, con la batería del limitador) | 38 | `edge-http` |
 | Adaptadores driving (`api`) | 66 | `bizmoune-api` 54 + 4, `amenope-api` 7 + 1 |
-| HTTP de punta a punta (caracterización, con `Router` en proceso) | 104 | `apps/oasis/tests`: `auth_api` 77, `communities_api` 25, `health_api` 1, `serve_api` 1 (sobre un socket real) |
+| HTTP de punta a punta (caracterización, con `Router` en proceso) | 104 | `apps/oasis/tests`: `auth_api` 77, `villages_api` 25, `health_api` 1, `serve_api` 1 (sobre un socket real) |
 | Composition root y servidor (unitarios de `oasis`) | 49 | `apps/oasis/src` (configuración, pánicos, healthcheck) |
 | Infraestructura compartida y kernel | 9 | `stderr` 2, `system` 1, `uuid` 2, `kernel` 4 |
 | Arquitectura (`tools/architecture`) | 164 | 10 archivos: `naming` 35, `output` 23, `ratchet` 23, `contracts` 16, `dependencies` 16, `port_shape` 15, `ports` 15, `persistence` 9, `errors` 8, `kernel` 4 |
@@ -763,7 +767,7 @@ La medición anterior, en P4 (`90b87f0`, antes de Postgres y SMTP), dio
    - sacar el email del `Debug` de `Account` (XS).
 3. **Preparación para producción, independiente del despliegue:** largo
    máximo de la contraseña (XS), rechazar `VERIFICATION_CODE_KEY` igual a
-   `JWT_SECRET` (XS), límite en `POST /communities/create` (S), apagado
+   `JWT_SECRET` (XS), límite en `POST /villages/register` (S), apagado
    ordenado con SIGTERM (S), chequeos de vida y de disponibilidad separados
    (S) y registro de peticiones estructurado (S).
 4. **Dependiente del despliegue:** límites compartidos entre instancias (M),

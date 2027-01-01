@@ -12,9 +12,9 @@ pub struct AppConfig {
     pub verification_code_key: VerificationCodeKey,
     /// Dónde persiste `bizmoune` (`IDENTITY_STORE`, `IDENTITY_DATABASE_URL`).
     pub identity_store: Store,
-    /// Dónde persiste `amenope` (`COMMUNITIES_STORE`,
-    /// `COMMUNITIES_DATABASE_URL`).
-    pub communities_store: Store,
+    /// Dónde persiste `amenope` (`DIRECTORY_STORE`,
+    /// `DIRECTORY_DATABASE_URL`).
+    pub directory_store: Store,
     /// El servidor SMTP que entrega los códigos de verificación (`SMTP_*`,
     /// D23). Su `Debug` no muestra la contraseña.
     pub smtp: SmtpSettings,
@@ -33,15 +33,14 @@ impl AppConfig {
         let jwt = JwtConfig::from_vars(&var)?;
         let verification_code_key = VerificationCodeKey::from_vars(&var)?;
         let identity_store = Store::from_vars(&var, "IDENTITY_STORE", "IDENTITY_DATABASE_URL")?;
-        let communities_store =
-            Store::from_vars(&var, "COMMUNITIES_STORE", "COMMUNITIES_DATABASE_URL")?;
+        let directory_store = Store::from_vars(&var, "DIRECTORY_STORE", "DIRECTORY_DATABASE_URL")?;
         let smtp = smtp::from_vars(&var)?;
         let rate_limits = RateLimitConfig::from_vars(&var)?;
         Ok(Self {
             jwt,
             verification_code_key,
             identity_store,
-            communities_store,
+            directory_store,
             smtp,
             rate_limits,
         })
@@ -76,10 +75,7 @@ mod tests {
 
     /// `vars` with both stores in memory, plus `extra`.
     fn with_stores(extra: &[(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
-        let mut pairs = vec![
-            ("IDENTITY_STORE", "memory"),
-            ("COMMUNITIES_STORE", "memory"),
-        ];
+        let mut pairs = vec![("IDENTITY_STORE", "memory"), ("DIRECTORY_STORE", "memory")];
         pairs.extend_from_slice(extra);
         vars(&pairs)
     }
@@ -88,12 +84,12 @@ mod tests {
     #[test]
     fn requires_a_store_per_context() {
         assert!(matches!(
-            AppConfig::from_vars(vars(&[("COMMUNITIES_STORE", "memory")])),
+            AppConfig::from_vars(vars(&[("DIRECTORY_STORE", "memory")])),
             Err(ConfigError::Missing("IDENTITY_STORE"))
         ));
         assert!(matches!(
             AppConfig::from_vars(vars(&[("IDENTITY_STORE", "memory")])),
-            Err(ConfigError::Missing("COMMUNITIES_STORE"))
+            Err(ConfigError::Missing("DIRECTORY_STORE"))
         ));
     }
 
@@ -102,8 +98,8 @@ mod tests {
         let config = AppConfig::from_vars(vars(&[
             ("IDENTITY_STORE", "postgres"),
             ("IDENTITY_DATABASE_URL", "postgres://db/bizmoune"),
-            ("COMMUNITIES_STORE", "postgres"),
-            ("COMMUNITIES_DATABASE_URL", "postgres://db/communities"),
+            ("DIRECTORY_STORE", "postgres"),
+            ("DIRECTORY_DATABASE_URL", "postgres://db/amenope"),
         ]))
         .expect("configuración válida");
 
@@ -112,8 +108,8 @@ mod tests {
             Store::Postgres { ref url } if url == "postgres://db/bizmoune"
         ));
         assert!(matches!(
-            config.communities_store,
-            Store::Postgres { ref url } if url == "postgres://db/communities"
+            config.directory_store,
+            Store::Postgres { ref url } if url == "postgres://db/amenope"
         ));
     }
 

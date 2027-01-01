@@ -232,6 +232,7 @@ siguiente:
 | crates `communities-*` | `amenope-*` |
 | `CommunitiesApi` | `AmenopeApi` |
 | códigos `COMMUNITIES_*`, `COMMUNITIES_STORE`, `COMMUNITIES_DATABASE_URL` | `DIRECTORY_*`, `DIRECTORY_STORE`, `DIRECTORY_DATABASE_URL` |
+| códigos `COMMUNITIES_INVALID_COMMUNITY_SLUG`, `COMMUNITIES_INVALID_COMMUNITY_NAME` | `DIRECTORY_INVALID_VILLAGE_SLUG`, `DIRECTORY_INVALID_VILLAGE_NAME` (cambian el prefijo y el sufijo; R4b) |
 | `Community` | `VillageEntry` |
 | `CommunityId`, `CommunitySlug`, `CommunityName`, `OwnerId` | `VillageId`, `VillageSlug`, `VillageName`, `RegistrantId` |
 | `InvalidCommunityName`, `InvalidCommunitySlug`, `InvalidOwnerId` | `InvalidVillageName`, `InvalidVillageSlug`, `InvalidRegistrantId` |
@@ -241,6 +242,7 @@ siguiente:
 | adaptadores `{Tecnología}CommunityAdapter` | `{Tecnología}VillageEntryAdapter` |
 | `POST /communities/create` | `POST /villages/register` |
 | tabla `communities` | `village_entries` |
+| prefijos de las bases de prueba `iam_test_` y `communities_test_` | `bizmoune_test_` (R3b) y `amenope_test_` (R4b) |
 | `JWT_SECRET` | Se elimina con los tokens asimétricos |
 
 Las migraciones ya aplicadas no se renombran ni se editan.

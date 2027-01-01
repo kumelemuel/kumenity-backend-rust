@@ -24,7 +24,7 @@ pub const PORT: u16 = 3000;
 /// before serving (the decoy hash of D6).
 ///
 /// Also fails if a store does not connect or migrate (`IDENTITY_STORE`,
-/// `COMMUNITIES_STORE`), or if the SMTP sender is not an address
+/// `DIRECTORY_STORE`), or if the SMTP sender is not an address
 /// (`SMTP_FROM`).
 pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
     let accounts = containers::bizmoune::accounts(&config.identity_store).await?;
@@ -35,8 +35,7 @@ pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
         accounts,
         code_delivery,
     );
-    let village_entry_repository =
-        containers::amenope::repository(&config.communities_store).await?;
+    let village_entry_repository = containers::amenope::repository(&config.directory_store).await?;
     let container =
         AppContainer::build(bizmoune, village_entry_repository, config.rate_limits).await?;
     Ok(Server::build(container))

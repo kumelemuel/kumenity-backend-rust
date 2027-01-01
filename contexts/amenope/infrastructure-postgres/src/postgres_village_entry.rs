@@ -13,9 +13,9 @@ use sqlx::{
     postgres::{PgPool, PgPoolOptions, PgRow},
 };
 
-/// Nombre del índice único del slug (migración `create_communities`): su
+/// Nombre del índice único del slug (migraciones `create_communities` y `rename_communities_to_village_entries`): su
 /// violación es `SlugTaken`; cualquier otra, `Fault` (PER-3).
-const SLUG_KEY: &str = "communities_slug_key";
+const SLUG_KEY: &str = "village_entries_slug_key";
 
 /// Adaptador de `VillageEntryRepository` sobre PostgreSQL.
 pub struct PostgresVillageEntryAdapter {
@@ -34,7 +34,7 @@ impl PostgresVillageEntryAdapter {
     /// El slug guardado de la entrada, si existe. El slug nunca cambia y
     /// no hay bajas: lo que se lee aquí es lo que vio el `UPDATE` anterior.
     async fn stored_slug(&self, id: &VillageId) -> Result<Option<String>, Fault> {
-        sqlx::query_scalar("SELECT slug FROM communities WHERE id = $1")
+        sqlx::query_scalar("SELECT slug FROM village_entries WHERE id = $1")
             .bind(id.as_str())
             .fetch_optional(&self.pool)
             .await
@@ -102,7 +102,7 @@ impl VillageEntryRepository for PostgresVillageEntryAdapter {
     ) -> BoxFuture<'a, Result<Option<VillageEntry>, Fault>> {
         Box::pin(async move {
             let row: Option<VillageEntryRow> = sqlx::query_as(
-                "SELECT id, owner_id, slug, name, is_public, version FROM communities \
+                "SELECT id, owner_id, slug, name, is_public, version FROM village_entries \
                  WHERE slug = $1",
             )
             .bind(slug)
@@ -119,7 +119,7 @@ impl VillageEntryRepository for PostgresVillageEntryAdapter {
     ) -> BoxFuture<'a, Result<VillageEntryInsertion, Fault>> {
         Box::pin(async move {
             let outcome = sqlx::query(
-                "INSERT INTO communities (id, owner_id, slug, name, is_public, version) \
+                "INSERT INTO village_entries (id, owner_id, slug, name, is_public, version) \
                  VALUES ($1, $2, $3, $4, $5, $6)",
             )
             .bind(village_entry.id().as_str())
@@ -154,7 +154,7 @@ impl VillageEntryRepository for PostgresVillageEntryAdapter {
     ) -> BoxFuture<'a, Result<VillageEntrySave, Fault>> {
         Box::pin(async move {
             let updated = sqlx::query(
-                "UPDATE communities SET owner_id = $2, name = $3, is_public = $4, \
+                "UPDATE village_entries SET owner_id = $2, name = $3, is_public = $4, \
                  version = version + 1 \
                  WHERE id = $1 AND slug = $5 AND version = $6",
             )

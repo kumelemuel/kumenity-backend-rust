@@ -1,4 +1,4 @@
-//! Characterization of the protected `/communities/*` HTTP contract and of
+//! Characterization of the protected `/villages/*` HTTP contract and of
 //! the bearer-token middleware, as they are on `main`.
 //!
 //! Tokens are minted here with the same secret and claim format the server
@@ -12,7 +12,7 @@ use common::*;
 use http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 
-const PATH: &str = "/communities/create";
+const PATH: &str = "/villages/register";
 
 fn community(slug: &str, name: &str) -> Value {
     json!({ "slug": slug, "name": name, "is_public": true })
@@ -87,7 +87,7 @@ async fn middleware_runs_before_body_extraction() {
     assert_eq!(response.status, StatusCode::UNAUTHORIZED);
 }
 
-// ---------- /communities/create ----------
+// ---------- /villages/register ----------
 
 #[tokio::test]
 async fn create_returns_200_with_id_name_and_slug() {
@@ -139,7 +139,7 @@ async fn create_rejects_duplicated_slug_with_409() {
     assert_error(
         &response,
         StatusCode::CONFLICT,
-        "COMMUNITIES_SLUG_ALREADY_EXISTS",
+        "DIRECTORY_SLUG_ALREADY_EXISTS",
         "This community slug is already in use.",
     );
 }
@@ -190,7 +190,7 @@ async fn create_rejects_invalid_slugs() {
         assert_error(
             &response,
             StatusCode::BAD_REQUEST,
-            "COMMUNITIES_INVALID_COMMUNITY_SLUG",
+            "DIRECTORY_INVALID_VILLAGE_SLUG",
             "Please enter a valid community slug.",
         );
     }
@@ -206,7 +206,7 @@ async fn create_rejects_invalid_names() {
         assert_error(
             &response,
             StatusCode::BAD_REQUEST,
-            "COMMUNITIES_INVALID_COMMUNITY_NAME",
+            "DIRECTORY_INVALID_VILLAGE_NAME",
             "Please enter a valid community name.",
         );
     }
@@ -233,7 +233,7 @@ async fn create_rejects_name_of_4_multibyte_characters() {
     assert_error(
         &response,
         StatusCode::BAD_REQUEST,
-        "COMMUNITIES_INVALID_COMMUNITY_NAME",
+        "DIRECTORY_INVALID_VILLAGE_NAME",
         "Please enter a valid community name.",
     );
 }
@@ -254,7 +254,7 @@ async fn create_validates_slug_before_name() {
 
     let response = create(&app, community("!", "")).await;
 
-    assert_eq!(response.body["code"], "COMMUNITIES_INVALID_COMMUNITY_SLUG");
+    assert_eq!(response.body["code"], "DIRECTORY_INVALID_VILLAGE_SLUG");
 }
 
 /// The token is valid but its subject is not a UUID.
@@ -309,7 +309,7 @@ async fn create_checks_slug_uniqueness_before_subject_format() {
 
     let response = create_as(&app, "not-a-uuid", community("rustaceans", "Rustaceans")).await;
 
-    assert_eq!(response.body["code"], "COMMUNITIES_SLUG_ALREADY_EXISTS");
+    assert_eq!(response.body["code"], "DIRECTORY_SLUG_ALREADY_EXISTS");
 }
 
 #[tokio::test]
@@ -343,7 +343,14 @@ async fn there_is_no_route_to_list_communities() {
     let app = app().await;
     let auth = format!("Bearer {}", valid_token_for(ACCOUNT_ID));
 
-    for path in ["/communities", "/communities/public", "/communities/list"] {
+    for path in [
+        "/communities",
+        "/communities/public",
+        "/communities/list",
+        "/villages",
+        "/villages/public",
+        "/villages/list",
+    ] {
         let request = Request::get(path)
             .header(header::AUTHORIZATION, &auth)
             .body("".into())
@@ -353,4 +360,23 @@ async fn there_is_no_route_to_list_communities() {
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{path}");
     }
+}
+
+/// R4b: the route moved to `POST /villages/register`, with no alias.
+#[tokio::test]
+async fn the_old_create_route_is_gone() {
+    let app = app().await;
+    let auth = format!("Bearer {}", valid_token_for(ACCOUNT_ID));
+
+    let response = send(
+        &app,
+        post_json_with_auth(
+            "/communities/create",
+            &auth,
+            community("rustaceans", "Rustaceans"),
+        ),
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
 }

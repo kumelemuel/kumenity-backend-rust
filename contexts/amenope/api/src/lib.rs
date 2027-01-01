@@ -27,7 +27,7 @@ impl AmenopeApi {
     /// root les aplica el middleware de autenticación.
     pub fn protected(self) -> Router {
         Router::new()
-            .route("/communities/create", post(register_village::register))
+            .route("/villages/register", post(register_village::register))
             .with_state(self)
     }
 }
