@@ -34,7 +34,7 @@ async fn fault_detail_of(row: Row) -> String {
         .await
         .expect("invariante: la base de prueba acepta conexiones");
     sqlx::query(
-        "INSERT INTO communities (id, owner_id, slug, name, is_public) \
+        "INSERT INTO village_entries (id, owner_id, slug, name, is_public) \
          VALUES ('c-1', $1, $2, $3, true)",
     )
     .bind(row.registrant_id)

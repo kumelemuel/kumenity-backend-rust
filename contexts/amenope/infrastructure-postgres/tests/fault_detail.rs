@@ -52,7 +52,7 @@ async fn adapter_and_connection() -> (PostgresVillageEntryAdapter, PgConnection)
 /// que pasa el dominio viole un `CHECK`.
 async fn reject_the_name(connection: &mut PgConnection) {
     sqlx::query(&format!(
-        "ALTER TABLE communities ADD CONSTRAINT test_rejects_name \
+        "ALTER TABLE village_entries ADD CONSTRAINT test_rejects_name \
          CHECK (name <> '{REJECTED_NAME}')"
     ))
     .execute(connection)
@@ -80,7 +80,7 @@ fn assert_hides(fault: &Fault, values: &[&str], sqlstate: &str, constraint: &str
     for expected in [
         format!("SQLSTATE {sqlstate}"),
         format!("restricción {constraint}"),
-        "tabla communities".to_string(),
+        "tabla village_entries".to_string(),
     ] {
         assert!(detail.contains(&expected), "falta «{expected}»: {detail}");
     }
@@ -107,7 +107,7 @@ fn an_untranslated_unique_violation_is_a_fault_without_the_row() {
             &fault,
             &[ID, REGISTRANT, SLUG, "Comunidad secreta"],
             "23505",
-            "communities_pkey",
+            "village_entries_pkey",
         );
     });
 }
