@@ -36,7 +36,7 @@ impl VerifyAccessTokenUseCase for VerifyAccessTokenHandler {
 
             // `Invalid` is a success of the port that this use case treats as an
             // error (ERR-3). The account id is not validated here: the contexts
-            // that use it decide, as `communities` does with its 400.
+            // that use it decide, as `amenope` does with its 400.
             match verdict {
                 AccessTokenVerdict::Valid { account_id } => {
                     Ok(VerifyAccessTokenResponse { account_id })

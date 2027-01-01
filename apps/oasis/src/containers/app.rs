@@ -1,13 +1,13 @@
 use crate::{
     config::rate_limit::RateLimitConfig,
     containers::{
+        amenope,
         bizmoune::{self, BizmouneAdapters},
-        communities,
     },
 };
+use amenope_api::AmenopeApi;
+use amenope_application::ports::outbound::village_entry_repository::VillageEntryRepository;
 use bizmoune_api::BizmouneApi;
-use communities_api::CommunitiesApi;
-use communities_application::ports::outbound::community_repository::CommunityRepository;
 use infrastructure_stderr::StderrFaultReporterAdapter;
 use kernel::{Fault, FaultReporter};
 use std::sync::Arc;
@@ -17,19 +17,19 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct AppContainer {
     pub bizmoune: BizmouneApi,
-    pub communities: CommunitiesApi,
+    pub amenope: AmenopeApi,
     pub faults: Arc<dyn FaultReporter>,
 }
 
 impl AppContainer {
     pub async fn build(
         bizmoune_adapters: BizmouneAdapters,
-        communities: Arc<dyn CommunityRepository>,
+        amenope: Arc<dyn VillageEntryRepository>,
         rate_limits: RateLimitConfig,
     ) -> Result<Self, Fault> {
         Self::compose(
             bizmoune_adapters,
-            communities,
+            amenope,
             Arc::new(StderrFaultReporterAdapter),
             rate_limits,
         )
@@ -45,7 +45,7 @@ impl AppContainer {
     ) -> Result<Self, Fault> {
         Self::compose(
             bizmoune_adapters,
-            communities::in_memory(),
+            amenope::in_memory(),
             faults,
             RateLimitConfig::default(),
         )
@@ -54,16 +54,16 @@ impl AppContainer {
 
     async fn compose(
         bizmoune_adapters: BizmouneAdapters,
-        community_repository: Arc<dyn CommunityRepository>,
+        village_entry_repository: Arc<dyn VillageEntryRepository>,
         faults: Arc<dyn FaultReporter>,
         rate_limits: RateLimitConfig,
     ) -> Result<Self, Fault> {
         let bizmoune = bizmoune::api(bizmoune_adapters, faults.clone(), rate_limits).await?;
-        let communities = communities::api(community_repository, faults.clone());
+        let amenope = amenope::api(village_entry_repository, faults.clone());
 
         Ok(Self {
             bizmoune,
-            communities,
+            amenope,
             faults,
         })
     }

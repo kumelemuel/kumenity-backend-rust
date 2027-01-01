@@ -35,8 +35,8 @@ pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
         accounts,
         code_delivery,
     );
-    let communities = containers::communities::repository(&config.communities_store).await?;
-    let container = AppContainer::build(bizmoune, communities, config.rate_limits).await?;
+    let amenope = containers::amenope::repository(&config.communities_store).await?;
+    let container = AppContainer::build(bizmoune, amenope, config.rate_limits).await?;
     Ok(Server::build(container))
 }
 
@@ -51,7 +51,7 @@ pub async fn build_app_with(
     rate_limits: RateLimitConfig,
 ) -> Result<Router, Fault> {
     let container =
-        AppContainer::build(bizmoune, containers::communities::in_memory(), rate_limits).await?;
+        AppContainer::build(bizmoune, containers::amenope::in_memory(), rate_limits).await?;
     Ok(Server::build(container))
 }
 

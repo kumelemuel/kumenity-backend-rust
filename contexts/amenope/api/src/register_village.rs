@@ -1,6 +1,13 @@
 use super::{
-    CommunitiesApi, codes, requests::create::CreateCommunityHttpRequest,
-    responses::created::CreateCommunityHttpResponse,
+    AmenopeApi, codes, requests::register::RegisterVillageHttpRequest,
+    responses::registered::RegisterVillageHttpResponse,
+};
+use amenope_application::{
+    commands::register_village::{
+        RegisterVillageCommand, RegisterVillageError, RegisterVillageField,
+        RegisterVillageResource, RegistrantRejection,
+    },
+    errors::{conflict::Conflict, validation::Validation},
 };
 use axum::{
     Extension, Json,
@@ -8,21 +15,14 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use communities_application::{
-    commands::create_community::{
-        CreateCommunityCommand, CreateCommunityError, CreateCommunityField,
-        CreateCommunityResource, OwnerRejection,
-    },
-    errors::{conflict::Conflict, validation::Validation},
-};
 use edge_http::{AuthenticatedAccount, Problem, unexpected};
 use kernel::Failure;
 
 /// `POST /communities/create`.
-pub async fn create(
-    State(api): State<CommunitiesApi>,
+pub async fn register(
+    State(api): State<AmenopeApi>,
     identity: Option<Extension<AuthenticatedAccount>>,
-    Json(request): Json<CreateCommunityHttpRequest>,
+    Json(request): Json<RegisterVillageHttpRequest>,
 ) -> Response {
     // Without the auth middleware there is no identity: 401, not a 500
     // for a missing extension (ERR-4.8).
@@ -31,23 +31,23 @@ pub async fn create(
     };
 
     // The caller's identity goes inside the command (HEX-4).
-    let command = CreateCommunityCommand {
-        owner_id: identity.account_id,
+    let command = RegisterVillageCommand {
+        registrant_id: identity.account_id,
         slug: request.slug,
         name: request.name,
         is_public: request.is_public,
     };
 
     // Exhaustive `fold` of the contract into the transport (ERR-4.5).
-    match api.create_community.execute(command).await {
+    match api.register_village.execute(command).await {
         Ok(result) => (
             StatusCode::OK,
-            Json(CreateCommunityHttpResponse::from(result)),
+            Json(RegisterVillageHttpResponse::from(result)),
         )
             .into_response(),
         Err(Failure::Expected(error)) => match error {
-            CreateCommunityError::Validation(leaf) => validation(leaf),
-            CreateCommunityError::Conflict(leaf) => conflict(leaf),
+            RegisterVillageError::Validation(leaf) => validation(leaf),
+            RegisterVillageError::Conflict(leaf) => conflict(leaf),
         },
         Err(Failure::Unexpected(fault)) => unexpected(&fault, api.faults.as_ref())
             .with_code(codes::INTERNAL_ERROR)
@@ -57,22 +57,22 @@ pub async fn create(
 
 /// One helper per leaf (ERR-4). One code per field, and per reason when the
 /// field has several, with no wildcard: a field the edge does not know does
-/// not compile. The owner keeps the `IDENTITY_` codes of `bizmoune` (D2 a).
-fn validation(leaf: Validation<CreateCommunityField>) -> Response {
+/// not compile. The registrant keeps the `IDENTITY_` codes of `bizmoune` (D2 a).
+fn validation(leaf: Validation<RegisterVillageField>) -> Response {
     let (code, message) = match leaf.field {
-        CreateCommunityField::Slug => (
+        RegisterVillageField::Slug => (
             codes::COMMUNITIES_INVALID_COMMUNITY_SLUG,
             codes::COMMUNITIES_INVALID_COMMUNITY_SLUG_MESSAGE,
         ),
-        CreateCommunityField::Name => (
+        RegisterVillageField::Name => (
             codes::COMMUNITIES_INVALID_COMMUNITY_NAME,
             codes::COMMUNITIES_INVALID_COMMUNITY_NAME_MESSAGE,
         ),
-        CreateCommunityField::Owner(OwnerRejection::Nil) => (
+        RegisterVillageField::Registrant(RegistrantRejection::Nil) => (
             codes::IDENTITY_INVALID_ACCOUNT_ID,
             codes::IDENTITY_INVALID_ACCOUNT_ID_MESSAGE,
         ),
-        CreateCommunityField::Owner(OwnerRejection::WrongFormat) => (
+        RegisterVillageField::Registrant(RegistrantRejection::WrongFormat) => (
             codes::IDENTITY_INVALID_ACCOUNT_ID_FORMAT,
             codes::IDENTITY_INVALID_ACCOUNT_ID_FORMAT_MESSAGE,
         ),
@@ -80,9 +80,9 @@ fn validation(leaf: Validation<CreateCommunityField>) -> Response {
     Problem::validation(message).with_code(code).into_response()
 }
 
-fn conflict(leaf: Conflict<CreateCommunityResource>) -> Response {
+fn conflict(leaf: Conflict<RegisterVillageResource>) -> Response {
     let (code, message) = match leaf.resource {
-        CreateCommunityResource::Slug => (
+        RegisterVillageResource::Slug => (
             codes::COMMUNITIES_SLUG_ALREADY_EXISTS,
             codes::COMMUNITIES_SLUG_ALREADY_EXISTS_MESSAGE,
         ),
@@ -96,9 +96,9 @@ mod tests {
         super::testing::{SpyFaultReporterAdapter, assert_problem, assert_unexpected_problem},
         *,
     };
-    use communities_application::{
-        commands::create_community::CreateCommunityResponse,
-        ports::inbound::create_community_use_case::CreateCommunityUseCase, testing::block_on,
+    use amenope_application::{
+        commands::register_village::RegisterVillageResponse,
+        ports::inbound::register_village_use_case::RegisterVillageUseCase, testing::block_on,
     };
     use kernel::{BoxFuture, Fault};
     use std::{
@@ -106,36 +106,36 @@ mod tests {
         sync::{Arc, Mutex},
     };
 
-    const OWNER: &str = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
+    const REGISTRANT: &str = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
 
     /// Always answers the same failure.
-    struct StubCreateCommunityUseCase(fn() -> Failure<CreateCommunityError>);
+    struct StubRegisterVillageUseCase(fn() -> Failure<RegisterVillageError>);
 
-    impl CreateCommunityUseCase for StubCreateCommunityUseCase {
+    impl RegisterVillageUseCase for StubRegisterVillageUseCase {
         fn execute(
             &self,
-            _command: CreateCommunityCommand,
-        ) -> BoxFuture<'_, Result<CreateCommunityResponse, Failure<CreateCommunityError>>> {
+            _command: RegisterVillageCommand,
+        ) -> BoxFuture<'_, Result<RegisterVillageResponse, Failure<RegisterVillageError>>> {
             Box::pin(ready(Err((self.0)())))
         }
     }
 
-    /// Records the owner of the command it receives and creates it.
+    /// Records the registrant of the command it receives and creates it.
     #[derive(Default)]
-    struct SpyCreateCommunityUseCase {
-        owner_ids: Mutex<Vec<String>>,
+    struct SpyRegisterVillageUseCase {
+        registrant_ids: Mutex<Vec<String>>,
     }
 
-    impl CreateCommunityUseCase for SpyCreateCommunityUseCase {
+    impl RegisterVillageUseCase for SpyRegisterVillageUseCase {
         fn execute(
             &self,
-            command: CreateCommunityCommand,
-        ) -> BoxFuture<'_, Result<CreateCommunityResponse, Failure<CreateCommunityError>>> {
-            self.owner_ids
+            command: RegisterVillageCommand,
+        ) -> BoxFuture<'_, Result<RegisterVillageResponse, Failure<RegisterVillageError>>> {
+            self.registrant_ids
                 .lock()
                 .expect("invariante: mutex sin envenenar")
-                .push(command.owner_id);
-            Box::pin(ready(Ok(CreateCommunityResponse {
+                .push(command.registrant_id);
+            Box::pin(ready(Ok(RegisterVillageResponse {
                 id: "c0ffee00-0000-4000-8000-000000000000".to_string(),
                 name: command.name,
                 slug: command.slug,
@@ -143,45 +143,49 @@ mod tests {
         }
     }
 
-    fn call(use_case: Arc<dyn CreateCommunityUseCase>) -> Response {
+    fn call(use_case: Arc<dyn RegisterVillageUseCase>) -> Response {
         call_reporting_to(use_case, Arc::new(SpyFaultReporterAdapter::default()))
     }
 
     fn call_reporting_to(
-        use_case: Arc<dyn CreateCommunityUseCase>,
+        use_case: Arc<dyn RegisterVillageUseCase>,
         faults: Arc<SpyFaultReporterAdapter>,
     ) -> Response {
         let identity = AuthenticatedAccount {
-            account_id: OWNER.to_string(),
+            account_id: REGISTRANT.to_string(),
         };
-        let request = CreateCommunityHttpRequest {
+        let request = RegisterVillageHttpRequest {
             slug: "rustaceans".to_string(),
             name: "Rustaceans".to_string(),
             is_public: true,
         };
-        let api = CommunitiesApi {
-            create_community: use_case,
+        let api = AmenopeApi {
+            register_village: use_case,
             faults,
         };
-        block_on(create(State(api), Some(Extension(identity)), Json(request)))
+        block_on(register(
+            State(api),
+            Some(Extension(identity)),
+            Json(request),
+        ))
     }
 
-    fn respond(outcome: fn() -> Failure<CreateCommunityError>) -> Response {
-        call(Arc::new(StubCreateCommunityUseCase(outcome)))
+    fn respond(outcome: fn() -> Failure<RegisterVillageError>) -> Response {
+        call(Arc::new(StubRegisterVillageUseCase(outcome)))
     }
 
     #[test]
     fn the_identity_subject_is_the_owner_of_the_command() {
-        let spy = Arc::new(SpyCreateCommunityUseCase::default());
+        let spy = Arc::new(SpyRegisterVillageUseCase::default());
 
         let response = call(spy.clone());
 
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(
-            *spy.owner_ids
+            *spy.registrant_ids
                 .lock()
                 .expect("invariante: mutex sin envenenar"),
-            [OWNER]
+            [REGISTRANT]
         );
     }
 
@@ -190,7 +194,7 @@ mod tests {
         let faults = Arc::new(SpyFaultReporterAdapter::default());
 
         let response = call_reporting_to(
-            Arc::new(StubCreateCommunityUseCase(|| {
+            Arc::new(StubRegisterVillageUseCase(|| {
                 Failure::Unexpected(Fault::new("db.internal:5432 refused"))
             })),
             faults.clone(),
@@ -208,7 +212,7 @@ mod tests {
         assert_problem(
             respond(|| {
                 Failure::expected(Validation {
-                    field: CreateCommunityField::Slug,
+                    field: RegisterVillageField::Slug,
                 })
             }),
             StatusCode::BAD_REQUEST,
@@ -222,7 +226,7 @@ mod tests {
         assert_problem(
             respond(|| {
                 Failure::expected(Validation {
-                    field: CreateCommunityField::Name,
+                    field: RegisterVillageField::Name,
                 })
             }),
             StatusCode::BAD_REQUEST,
@@ -236,7 +240,7 @@ mod tests {
         assert_problem(
             respond(|| {
                 Failure::expected(Conflict {
-                    resource: CreateCommunityResource::Slug,
+                    resource: RegisterVillageResource::Slug,
                 })
             }),
             StatusCode::CONFLICT,
@@ -250,7 +254,7 @@ mod tests {
         assert_problem(
             respond(|| {
                 Failure::expected(Validation {
-                    field: CreateCommunityField::Owner(OwnerRejection::Nil),
+                    field: RegisterVillageField::Registrant(RegistrantRejection::Nil),
                 })
             }),
             StatusCode::BAD_REQUEST,
@@ -264,7 +268,7 @@ mod tests {
         assert_problem(
             respond(|| {
                 Failure::expected(Validation {
-                    field: CreateCommunityField::Owner(OwnerRejection::WrongFormat),
+                    field: RegisterVillageField::Registrant(RegistrantRejection::WrongFormat),
                 })
             }),
             StatusCode::BAD_REQUEST,

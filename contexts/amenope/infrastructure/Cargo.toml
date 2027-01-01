@@ -1,15 +1,16 @@
 [package]
-name = "communities-infrastructure"
+name = "amenope-infrastructure"
 version.workspace = true
 edition.workspace = true
+description = "Driven adapters of amenope, the village directory of the oasis, that need no external service: village entries in memory. Named after the Onomasticon of Amenope, an ancient Egyptian catalogue with a section of towns."
 
 [dependencies]
-communities-application.workspace = true
-communities-domain.workspace = true
+amenope-application.workspace = true
+amenope-domain.workspace = true
 kernel.workspace = true
 
 [dev-dependencies]
-communities-application = { workspace = true, features = ["testing"] }
+amenope-application = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

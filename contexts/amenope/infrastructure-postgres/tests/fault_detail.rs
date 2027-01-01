@@ -6,40 +6,40 @@
 
 mod common;
 
-use common::{fresh_database, on_runtime};
-use communities_application::ports::outbound::community_repository::CommunityRepository;
-use communities_domain::model::community::{
-    Community, community_id::CommunityId, community_name::CommunityName,
-    community_slug::CommunitySlug, owner_id::OwnerId,
+use amenope_application::ports::outbound::village_entry_repository::VillageEntryRepository;
+use amenope_domain::model::village_entry::{
+    VillageEntry, registrant_id::RegistrantId, village_id::VillageId, village_name::VillageName,
+    village_slug::VillageSlug,
 };
-use communities_infrastructure_postgres::PostgresCommunityAdapter;
+use amenope_infrastructure_postgres::PostgresVillageEntryAdapter;
+use common::{fresh_database, on_runtime};
 use kernel::Fault;
 use sqlx::{Connection, PgConnection};
 use std::error::Error;
 
 const ID: &str = "id-fila-secreta";
-const OWNER: &str = "5ec2e7a0-0000-4000-8000-00000000beef";
+const REGISTRANT: &str = "5ec2e7a0-0000-4000-8000-00000000beef";
 const SLUG: &str = "slug-secreto";
 /// Un nombre que la restricción de prueba rechaza.
 const REJECTED_NAME: &str = "Nombre secreto";
 
-fn community(id: &str, slug: &str, name: &str) -> Community {
-    Community::restore(
-        CommunityId::new(id.to_string()),
-        OWNER
-            .parse::<OwnerId>()
+fn village_entry(id: &str, slug: &str, name: &str) -> VillageEntry {
+    VillageEntry::restore(
+        VillageId::new(id.to_string()),
+        REGISTRANT
+            .parse::<RegistrantId>()
             .expect("invariante: dueño de prueba válido"),
-        CommunitySlug::new(slug.to_string()).expect("invariante: slug de prueba válido"),
-        CommunityName::new(name.to_string()).expect("invariante: nombre de prueba válido"),
+        VillageSlug::new(slug.to_string()).expect("invariante: slug de prueba válido"),
+        VillageName::new(name.to_string()).expect("invariante: nombre de prueba válido"),
         true,
         0,
     )
 }
 
 /// El adaptador sobre una base nueva, y una conexión directa a la misma base.
-async fn adapter_and_connection() -> (PostgresCommunityAdapter, PgConnection) {
+async fn adapter_and_connection() -> (PostgresVillageEntryAdapter, PgConnection) {
     let url = fresh_database().await;
-    let adapter = PostgresCommunityAdapter::connect(&url)
+    let adapter = PostgresVillageEntryAdapter::connect(&url)
         .await
         .expect("invariante: la base de prueba acepta conexiones y migra");
     let connection = PgConnection::connect(&url)
@@ -92,20 +92,20 @@ fn an_untranslated_unique_violation_is_a_fault_without_the_row() {
     on_runtime(async {
         let (adapter, _connection) = adapter_and_connection().await;
         adapter
-            .insert(&community(ID, "otra-comunidad", "Otra comunidad"))
+            .insert(&village_entry(ID, "otra-comunidad", "Otra comunidad"))
             .await
             .expect("invariante: la primera alta entra");
 
         // El mismo id con otro slug: viola la clave primaria, que no es una
         // respuesta del puerto.
         let fault = adapter
-            .insert(&community(ID, SLUG, "Comunidad secreta"))
+            .insert(&village_entry(ID, SLUG, "Comunidad secreta"))
             .await
             .expect_err("un id repetido es Fault");
 
         assert_hides(
             &fault,
-            &[ID, OWNER, SLUG, "Comunidad secreta"],
+            &[ID, REGISTRANT, SLUG, "Comunidad secreta"],
             "23505",
             "communities_pkey",
         );
@@ -120,13 +120,13 @@ fn a_check_violation_on_insert_is_a_fault_without_the_row() {
         reject_the_name(&mut connection).await;
 
         let fault = adapter
-            .insert(&community(ID, SLUG, REJECTED_NAME))
+            .insert(&village_entry(ID, SLUG, REJECTED_NAME))
             .await
             .expect_err("una fila que viola un CHECK es Fault");
 
         assert_hides(
             &fault,
-            &[ID, OWNER, SLUG, REJECTED_NAME],
+            &[ID, REGISTRANT, SLUG, REJECTED_NAME],
             "23514",
             "test_rejects_name",
         );
@@ -139,19 +139,19 @@ fn a_check_violation_on_save_is_a_fault_without_the_row() {
     on_runtime(async {
         let (adapter, mut connection) = adapter_and_connection().await;
         adapter
-            .insert(&community(ID, SLUG, "Comunidad secreta"))
+            .insert(&village_entry(ID, SLUG, "Comunidad secreta"))
             .await
             .expect("invariante: el alta entra");
         reject_the_name(&mut connection).await;
 
         let fault = adapter
-            .save(&community(ID, SLUG, REJECTED_NAME))
+            .save(&village_entry(ID, SLUG, REJECTED_NAME))
             .await
             .expect_err("una fila que viola un CHECK es Fault");
 
         assert_hides(
             &fault,
-            &[ID, OWNER, SLUG, REJECTED_NAME],
+            &[ID, REGISTRANT, SLUG, REJECTED_NAME],
             "23514",
             "test_rejects_name",
         );

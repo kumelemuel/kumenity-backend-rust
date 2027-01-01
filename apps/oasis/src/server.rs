@@ -14,7 +14,7 @@ impl Server {
     pub fn build(container: AppContainer) -> Router {
         let AppContainer {
             bizmoune,
-            communities,
+            amenope,
             faults,
         } = container;
 
@@ -22,7 +22,7 @@ impl Server {
 
         // `bizmoune` protects the routes of the other contexts without them
         // depending on it (HEX-1).
-        let protected = bizmoune.protect(communities.protected());
+        let protected = bizmoune.protect(amenope.protected());
 
         let app = Router::new()
             .route("/health", get(health))

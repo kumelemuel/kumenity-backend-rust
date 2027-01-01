@@ -102,7 +102,7 @@ jobs:
           pkgs=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name | select(test("-infrastructure-"))')
           [ -n "$pkgs" ] || { echo "ningún crate *-infrastructure-*"; exit 1; }
           echo "$pkgs" | grep -qx bizmoune-infrastructure-postgres
-          echo "$pkgs" | grep -qx communities-infrastructure-postgres
+          echo "$pkgs" | grep -qx amenope-infrastructure-postgres
           echo "$pkgs" | grep -qx bizmoune-infrastructure-smtp
           : "${TEST_DATABASE_URL:?el job necesita TEST_DATABASE_URL}"
           : "${TEST_SMTP_URL:?el job necesita TEST_SMTP_URL}"

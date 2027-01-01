@@ -1,1 +1,1 @@
-pub mod in_memory_community;
+pub mod in_memory_village_entry;

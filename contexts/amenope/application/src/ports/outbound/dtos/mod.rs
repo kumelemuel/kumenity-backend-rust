@@ -1,1 +1,1 @@
-pub mod community_payloads;
+pub mod village_entry_payloads;

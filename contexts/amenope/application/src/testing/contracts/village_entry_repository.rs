@@ -1,11 +1,11 @@
-//! Contrato de `CommunityRepository`: el comportamiento del que depende el
+//! Contrato de `VillageEntryRepository`: el comportamiento del que depende el
 //! handler. Lo pasan el doble y todos los adaptadores reales.
 //!
 //! El puerto no declara errores (ERR-3): cualquier falla es `Fault`, así que no
 //! hay casos por variante ni escenarios de la fábrica para provocarlas. Las
-//! respuestas de `insert` (`CommunityInsertion`) tienen un caso cada una, y la
-//! unicidad, uno de altas concurrentes (PER-3). Toda comunidad entra por
-//! `insert`; `save` solo actualiza, y solo si la versión de la comunidad
+//! respuestas de `insert` (`VillageEntryInsertion`) tienen un caso cada una, y la
+//! unicidad, uno de altas concurrentes (PER-3). Toda entrada entra por
+//! `insert`; `save` solo actualiza, y solo si la versión de la entrada
 //! sigue siendo la guardada (D26): `Saved` o `Stale`, con un caso cada una y
 //! uno de guardados concurrentes.
 //!
@@ -13,62 +13,68 @@
 //! que un adaptador con IO real cree su pool dentro de `run`.
 
 use super::super::super::ports::outbound::{
-    community_repository::CommunityRepository,
-    dtos::community_payloads::{CommunityInsertion, CommunitySave},
+    dtos::village_entry_payloads::{VillageEntryInsertion, VillageEntrySave},
+    village_entry_repository::VillageEntryRepository,
 };
-use communities_domain::model::community::{
-    Community, community_id::CommunityId, community_name::CommunityName,
-    community_slug::CommunitySlug, owner_id::OwnerId,
+use amenope_domain::model::village_entry::{
+    VillageEntry, registrant_id::RegistrantId, village_id::VillageId, village_name::VillageName,
+    village_slug::VillageSlug,
 };
 use std::future::Future;
 
-const OWNER: &str = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
+const REGISTRANT: &str = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
 
-fn named(id: &str, slug_value: &str, name: &str) -> Community {
-    Community::create(
-        CommunityId::new(id.into()),
-        OWNER
-            .parse::<OwnerId>()
+fn named(id: &str, slug_value: &str, name: &str) -> VillageEntry {
+    VillageEntry::create(
+        VillageId::new(id.into()),
+        REGISTRANT
+            .parse::<RegistrantId>()
             .expect("invariante: dueño de prueba válido"),
-        CommunitySlug::new(slug_value.into()).expect("invariante: slug de prueba válido"),
-        CommunityName::new(name.into()).expect("invariante: nombre de prueba válido"),
+        VillageSlug::new(slug_value.into()).expect("invariante: slug de prueba válido"),
+        VillageName::new(name.into()).expect("invariante: nombre de prueba válido"),
         true,
     )
 }
 
-fn community(id: &str, slug_value: &str) -> Community {
+fn village_entry(id: &str, slug_value: &str) -> VillageEntry {
     named(id, slug_value, "Rust Chile")
 }
 
-/// Lo que expone una comunidad, dueño incluido.
-type Snapshot = (CommunityId, OwnerId, CommunitySlug, CommunityName, bool);
+/// Lo que expone una entrada, registrante incluido.
+type Snapshot = (VillageId, RegistrantId, VillageSlug, VillageName, bool);
 
-/// `Community` no implementa `PartialEq`: se compara por lo que expone.
-fn snapshot(community: &Community) -> Snapshot {
+/// `VillageEntry` no implementa `PartialEq`: se compara por lo que expone.
+fn snapshot(village_entry: &VillageEntry) -> Snapshot {
     (
-        community.id().clone(),
-        community.owner_id().clone(),
-        community.slug().clone(),
-        community.name().clone(),
-        community.is_public(),
+        village_entry.id().clone(),
+        village_entry.registrant_id().clone(),
+        village_entry.slug().clone(),
+        village_entry.name().clone(),
+        village_entry.is_public(),
     )
 }
 
-async fn insert(adapter: &impl CommunityRepository, community: &Community) -> CommunityInsertion {
+async fn insert(
+    adapter: &impl VillageEntryRepository,
+    village_entry: &VillageEntry,
+) -> VillageEntryInsertion {
     adapter
-        .insert(community)
+        .insert(village_entry)
         .await
         .expect("contrato: insert no falla con el adaptador sano")
 }
 
-async fn save(adapter: &impl CommunityRepository, community: &Community) -> CommunitySave {
+async fn save(
+    adapter: &impl VillageEntryRepository,
+    village_entry: &VillageEntry,
+) -> VillageEntrySave {
     adapter
-        .save(community)
+        .save(village_entry)
         .await
         .expect("contrato: save no falla con el adaptador sano")
 }
 
-async fn find(adapter: &impl CommunityRepository, value: &str) -> Option<Snapshot> {
+async fn find(adapter: &impl VillageEntryRepository, value: &str) -> Option<Snapshot> {
     adapter
         .find_by_slug(value)
         .await
@@ -77,21 +83,24 @@ async fn find(adapter: &impl CommunityRepository, value: &str) -> Option<Snapsho
         .map(snapshot)
 }
 
-/// La versión con la que se carga la comunidad del slug, si existe.
-async fn version_of(adapter: &impl CommunityRepository, value: &str) -> Option<u64> {
+/// La versión con la que se carga la entrada del slug, si existe.
+async fn version_of(adapter: &impl VillageEntryRepository, value: &str) -> Option<u64> {
     adapter
         .find_by_slug(value)
         .await
         .expect("contrato: find_by_slug no falla con el adaptador sano")
-        .map(|community| community.version())
+        .map(|village_entry| village_entry.version())
 }
 
 /// Lo que se da de alta se encuentra por su slug, igual a como se guardó.
-pub async fn finds_an_inserted_community_by_slug<R: CommunityRepository, F: Future<Output = R>>(
+pub async fn finds_an_inserted_community_by_slug<
+    R: VillageEntryRepository,
+    F: Future<Output = R>,
+>(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
-    let first = community("c-1", "rust-chile");
+    let first = village_entry("c-1", "rust-chile");
     insert(&adapter, &first).await;
 
     assert_eq!(find(&adapter, "rust-chile").await, Some(snapshot(&first)));
@@ -99,19 +108,19 @@ pub async fn finds_an_inserted_community_by_slug<R: CommunityRepository, F: Futu
 
 /// Un alta nace con la versión 0, y se encuentra con esa versión (D26).
 pub async fn finds_an_inserted_community_at_version_zero<
-    R: CommunityRepository,
+    R: VillageEntryRepository,
     F: Future<Output = R>,
 >(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
-    insert(&adapter, &community("c-1", "rust-chile")).await;
+    insert(&adapter, &village_entry("c-1", "rust-chile")).await;
 
     assert_eq!(version_of(&adapter, "rust-chile").await, Some(0));
 }
 
 /// "No existe" no es un error: `find_by_slug` devuelve `None` (ERR-1).
-pub async fn unknown_slug_is_none_not_an_error<R: CommunityRepository, F: Future<Output = R>>(
+pub async fn unknown_slug_is_none_not_an_error<R: VillageEntryRepository, F: Future<Output = R>>(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
@@ -120,23 +129,29 @@ pub async fn unknown_slug_is_none_not_an_error<R: CommunityRepository, F: Future
 }
 
 /// El slug se compara entero: ni prefijo ni extensión de uno guardado.
-pub async fn find_by_slug_matches_the_whole_slug<R: CommunityRepository, F: Future<Output = R>>(
+pub async fn find_by_slug_matches_the_whole_slug<
+    R: VillageEntryRepository,
+    F: Future<Output = R>,
+>(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
-    insert(&adapter, &community("c-1", "rust-chile")).await;
+    insert(&adapter, &village_entry("c-1", "rust-chile")).await;
 
     assert_eq!(find(&adapter, "rust").await, None);
     assert_eq!(find(&adapter, "rust-chile-sur").await, None);
 }
 
-/// Con varias comunidades, cada slug encuentra la suya.
-pub async fn finds_each_community_by_its_own_slug<R: CommunityRepository, F: Future<Output = R>>(
+/// Con varias entradas, cada slug encuentra la suya.
+pub async fn finds_each_community_by_its_own_slug<
+    R: VillageEntryRepository,
+    F: Future<Output = R>,
+>(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
-    let chile = community("c-1", "rust-chile");
-    let peru = community("c-2", "rust-peru");
+    let chile = village_entry("c-1", "rust-chile");
+    let peru = village_entry("c-2", "rust-peru");
     insert(&adapter, &chile).await;
     insert(&adapter, &peru).await;
 
@@ -145,34 +160,37 @@ pub async fn finds_each_community_by_its_own_slug<R: CommunityRepository, F: Fut
 }
 
 /// Un alta con un slug libre responde `Inserted`.
-pub async fn insert_with_a_free_slug_is_inserted<R: CommunityRepository, F: Future<Output = R>>(
-    new_adapter: impl Fn() -> F,
-) {
-    let adapter = new_adapter().await;
-
-    assert_eq!(
-        insert(&adapter, &community("c-1", "rust-chile")).await,
-        CommunityInsertion::Inserted
-    );
-}
-
-/// Un alta con un slug ocupado responde `SlugTaken` y no guarda nada: la
-/// comunidad que ya tenía el slug sigue intacta.
-pub async fn insert_with_a_taken_slug_is_slug_taken<
-    R: CommunityRepository,
+pub async fn insert_with_a_free_slug_is_inserted<
+    R: VillageEntryRepository,
     F: Future<Output = R>,
 >(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
-    let first = community("c-1", "rust-chile");
+
+    assert_eq!(
+        insert(&adapter, &village_entry("c-1", "rust-chile")).await,
+        VillageEntryInsertion::Inserted
+    );
+}
+
+/// Un alta con un slug ocupado responde `SlugTaken` y no guarda nada: la
+/// entrada que ya tenía el slug sigue intacta.
+pub async fn insert_with_a_taken_slug_is_slug_taken<
+    R: VillageEntryRepository,
+    F: Future<Output = R>,
+>(
+    new_adapter: impl Fn() -> F,
+) {
+    let adapter = new_adapter().await;
+    let first = village_entry("c-1", "rust-chile");
     insert(&adapter, &first).await;
 
     let second = named("c-2", "rust-chile", "Otra comunidad");
 
     assert_eq!(
         insert(&adapter, &second).await,
-        CommunityInsertion::SlugTaken
+        VillageEntryInsertion::SlugTaken
     );
     assert_eq!(find(&adapter, "rust-chile").await, Some(snapshot(&first)));
 }
@@ -180,16 +198,16 @@ pub async fn insert_with_a_taken_slug_is_slug_taken<
 /// Un id repetido no es una respuesta del almacén: es el generador de ids
 /// roto, como una clave primaria violada. Es `Fault` y no reemplaza nada.
 pub async fn insert_with_an_existing_id_is_a_fault<
-    R: CommunityRepository,
+    R: VillageEntryRepository,
     F: Future<Output = R>,
 >(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
-    let first = community("c-1", "rust-chile");
+    let first = village_entry("c-1", "rust-chile");
     insert(&adapter, &first).await;
 
-    let outcome = adapter.insert(&community("c-1", "rust-peru")).await;
+    let outcome = adapter.insert(&village_entry("c-1", "rust-peru")).await;
 
     assert!(
         outcome.is_err(),
@@ -199,10 +217,10 @@ pub async fn insert_with_an_existing_id_is_a_fault<
     assert_eq!(find(&adapter, "rust-chile").await, Some(snapshot(&first)));
 }
 
-/// `save` actualiza la comunidad con el mismo id: no la duplica ni deja
+/// `save` actualiza la entrada con el mismo id: no la duplica ni deja
 /// visible el estado anterior.
 pub async fn save_replaces_the_community_with_the_same_id<
-    R: CommunityRepository,
+    R: VillageEntryRepository,
     F: Future<Output = R>,
 >(
     new_adapter: impl Fn() -> F,
@@ -211,14 +229,14 @@ pub async fn save_replaces_the_community_with_the_same_id<
     insert(&adapter, &named("c-1", "rust-chile", "Rust Chile")).await;
     let renamed = named("c-1", "rust-chile", "Rust en Chile");
 
-    assert_eq!(save(&adapter, &renamed).await, CommunitySave::Saved);
+    assert_eq!(save(&adapter, &renamed).await, VillageEntrySave::Saved);
     assert_eq!(find(&adapter, "rust-chile").await, Some(snapshot(&renamed)));
 }
 
 /// `save` no cambia el slug: es inmutable una vez dado de alta, y cambiarlo
 /// pasaría por alto la unicidad que garantiza `insert` (PER-3). Un `save` con
 /// otro slug es un invariante roto del llamador: `Fault`, sin cambiar nada.
-pub async fn save_with_another_slug_is_a_fault<R: CommunityRepository, F: Future<Output = R>>(
+pub async fn save_with_another_slug_is_a_fault<R: VillageEntryRepository, F: Future<Output = R>>(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
@@ -238,14 +256,14 @@ pub async fn save_with_another_slug_is_a_fault<R: CommunityRepository, F: Future
 }
 
 /// `save` solo actualiza: con un id desconocido es un invariante roto del
-/// llamador (una comunidad entra por `insert`), así que es `Fault` y no crea
+/// llamador (una entrada entra por `insert`), así que es `Fault` y no crea
 /// nada (D26).
-pub async fn save_of_an_unknown_id_is_a_fault<R: CommunityRepository, F: Future<Output = R>>(
+pub async fn save_of_an_unknown_id_is_a_fault<R: VillageEntryRepository, F: Future<Output = R>>(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
 
-    let outcome = adapter.save(&community("c-1", "rust-chile")).await;
+    let outcome = adapter.save(&village_entry("c-1", "rust-chile")).await;
 
     assert!(
         outcome.is_err(),
@@ -254,8 +272,8 @@ pub async fn save_of_an_unknown_id_is_a_fault<R: CommunityRepository, F: Future<
     assert_eq!(find(&adapter, "rust-chile").await, None);
 }
 
-/// La comunidad del slug, como la carga el adaptador (con su versión).
-async fn load(adapter: &impl CommunityRepository, value: &str) -> Community {
+/// La entrada del slug, como la carga el adaptador (con su versión).
+async fn load(adapter: &impl VillageEntryRepository, value: &str) -> VillageEntry {
     adapter
         .find_by_slug(value)
         .await
@@ -263,38 +281,38 @@ async fn load(adapter: &impl CommunityRepository, value: &str) -> Community {
         .expect("invariante: la comunidad del caso está guardada")
 }
 
-/// `community` con otro nombre y la misma versión: lo que guardaría un caso
+/// `village_entry` con otro nombre y la misma versión: lo que guardaría un caso
 /// de uso después de cambiarla.
-fn renamed(community: &Community, name: &str) -> Community {
-    Community::restore(
-        community.id().clone(),
-        community.owner_id().clone(),
-        community.slug().clone(),
-        CommunityName::new(name.into()).expect("invariante: nombre de prueba válido"),
-        community.is_public(),
-        community.version(),
+fn renamed(village_entry: &VillageEntry, name: &str) -> VillageEntry {
+    VillageEntry::restore(
+        village_entry.id().clone(),
+        village_entry.registrant_id().clone(),
+        village_entry.slug().clone(),
+        VillageName::new(name.into()).expect("invariante: nombre de prueba válido"),
+        village_entry.is_public(),
+        village_entry.version(),
     )
 }
 
 /// Guardar con la versión vigente responde `Saved` y sube la versión
-/// guardada en 1; la comunidad recargada se guarda otra vez (D26).
+/// guardada en 1; la entrada recargada se guarda otra vez (D26).
 pub async fn save_with_the_current_version_is_saved_and_bumps_it<
-    R: CommunityRepository,
+    R: VillageEntryRepository,
     F: Future<Output = R>,
 >(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
-    insert(&adapter, &community("c-1", "rust-chile")).await;
+    insert(&adapter, &village_entry("c-1", "rust-chile")).await;
     let loaded = load(&adapter, "rust-chile").await;
     let changed = renamed(&loaded, "Rust en Chile");
 
-    assert_eq!(save(&adapter, &changed).await, CommunitySave::Saved);
+    assert_eq!(save(&adapter, &changed).await, VillageEntrySave::Saved);
     let reloaded = load(&adapter, "rust-chile").await;
     assert_eq!(snapshot(&reloaded), snapshot(&changed));
     assert_eq!(reloaded.version(), loaded.version() + 1);
 
-    assert_eq!(save(&adapter, &reloaded).await, CommunitySave::Saved);
+    assert_eq!(save(&adapter, &reloaded).await, VillageEntrySave::Saved);
     assert_eq!(
         version_of(&adapter, "rust-chile").await,
         Some(loaded.version() + 2)
@@ -303,16 +321,16 @@ pub async fn save_with_the_current_version_is_saved_and_bumps_it<
 
 /// Dos copias cargadas de la misma versión: la primera que se guarda
 /// responde `Saved`, y la segunda, `Stale`, sin guardar nada (D26).
-pub async fn save_of_a_stale_copy_is_stale<R: CommunityRepository, F: Future<Output = R>>(
+pub async fn save_of_a_stale_copy_is_stale<R: VillageEntryRepository, F: Future<Output = R>>(
     new_adapter: impl Fn() -> F,
 ) {
     let adapter = new_adapter().await;
-    insert(&adapter, &community("c-1", "rust-chile")).await;
+    insert(&adapter, &village_entry("c-1", "rust-chile")).await;
     let first = renamed(&load(&adapter, "rust-chile").await, "Rust en Chile");
     let second = renamed(&load(&adapter, "rust-chile").await, "Rust de Chile");
 
-    assert_eq!(save(&adapter, &first).await, CommunitySave::Saved);
-    assert_eq!(save(&adapter, &second).await, CommunitySave::Stale);
+    assert_eq!(save(&adapter, &first).await, VillageEntrySave::Saved);
+    assert_eq!(save(&adapter, &second).await, VillageEntrySave::Stale);
 
     let stored = load(&adapter, "rust-chile").await;
     assert_eq!(snapshot(&stored), snapshot(&first));
@@ -329,34 +347,37 @@ fn save_race_slug(round: usize) -> String {
 }
 
 /// Prepara una ronda del caso concurrente de `save`: da de alta su
-/// comunidad y devuelve la copia cargada que todas las tareas van a guardar.
-pub async fn load_for_a_save_race<R: CommunityRepository>(adapter: &R, round: usize) -> Community {
+/// entrada y devuelve la copia cargada que todas las tareas van a guardar.
+pub async fn load_for_a_save_race<R: VillageEntryRepository>(
+    adapter: &R,
+    round: usize,
+) -> VillageEntry {
     let slug = save_race_slug(round);
-    insert(adapter, &community(&format!("c-save-{round}"), &slug)).await;
+    insert(adapter, &village_entry(&format!("c-save-{round}"), &slug)).await;
     renamed(&load(adapter, &slug).await, "Rust en carrera")
 }
 
 /// Una tarea del caso concurrente de `save`.
-pub async fn race_to_save<R: CommunityRepository>(
+pub async fn race_to_save<R: VillageEntryRepository>(
     adapter: &R,
-    community: &Community,
-) -> CommunitySave {
-    save(adapter, community).await
+    village_entry: &VillageEntry,
+) -> VillageEntrySave {
+    save(adapter, village_entry).await
 }
 
 /// En una ronda, exactamente una tarea responde `Saved` y las demás,
 /// `Stale`; la versión guardada subió una sola vez.
-pub async fn one_save_wins<R: CommunityRepository>(
+pub async fn one_save_wins<R: VillageEntryRepository>(
     adapter: &R,
     round: usize,
-    loaded: &Community,
-    outcomes: &[CommunitySave],
+    loaded: &VillageEntry,
+    outcomes: &[VillageEntrySave],
 ) {
     assert_eq!(outcomes.len(), SAVERS);
     assert_eq!(
         outcomes
             .iter()
-            .filter(|o| **o == CommunitySave::Saved)
+            .filter(|o| **o == VillageEntrySave::Saved)
             .count(),
         1,
         "contrato: un solo save gana en la ronda {round}: {outcomes:?}"
@@ -386,22 +407,22 @@ fn contender_id(round: usize, contender: usize) -> String {
 }
 
 /// Un competidor del caso concurrente: un id propio, el slug de la ronda.
-pub async fn contend_for_a_slug<R: CommunityRepository>(
+pub async fn contend_for_a_slug<R: VillageEntryRepository>(
     adapter: &R,
     round: usize,
     contender: usize,
-) -> CommunityInsertion {
-    let contender_community = community(&contender_id(round, contender), &race_slug(round));
-    insert(adapter, &contender_community).await
+) -> VillageEntryInsertion {
+    let contender_entry = village_entry(&contender_id(round, contender), &race_slug(round));
+    insert(adapter, &contender_entry).await
 }
 
 /// En una ronda, exactamente un competidor guarda; los demás ven `SlugTaken`.
 /// Devuelve el índice del ganador.
-pub fn one_contender_wins(round: usize, outcomes: &[CommunityInsertion]) -> usize {
+pub fn one_contender_wins(round: usize, outcomes: &[VillageEntryInsertion]) -> usize {
     let winners: Vec<usize> = outcomes
         .iter()
         .enumerate()
-        .filter(|(_, o)| **o == CommunityInsertion::Inserted)
+        .filter(|(_, o)| **o == VillageEntryInsertion::Inserted)
         .map(|(i, _)| i)
         .collect();
     assert_eq!(
@@ -414,7 +435,7 @@ pub fn one_contender_wins(round: usize, outcomes: &[CommunityInsertion]) -> usiz
 }
 
 /// Después de la ronda, el slug es del ganador.
-pub async fn the_slug_belongs_to_the_winner<R: CommunityRepository>(
+pub async fn the_slug_belongs_to_the_winner<R: VillageEntryRepository>(
     adapter: &R,
     round: usize,
     winner: usize,
@@ -427,7 +448,7 @@ pub async fn the_slug_belongs_to_the_winner<R: CommunityRepository>(
     );
 }
 
-/// Genera un `#[test]` por caso del contrato de `CommunityRepository`.
+/// Genera un `#[test]` por caso del contrato de `VillageEntryRepository`.
 ///
 /// - `new_adapter`: expresión que construye un adaptador nuevo y vacío. Se
 ///   evalúa en un módulo hijo del que invoca la macro (`use super::*`), y
@@ -442,9 +463,9 @@ pub async fn the_slug_belongs_to_the_winner<R: CommunityRepository>(
 ///
 /// Un caso nuevo se agrega aquí y como `async fn` arriba.
 #[macro_export]
-macro_rules! community_repository_contract {
+macro_rules! village_entry_repository_contract {
     (new_adapter: $new_adapter:expr, run: $run:expr $(,)?) => {
-        $crate::community_repository_contract! {
+        $crate::village_entry_repository_contract! {
             new_adapter: $new_adapter,
             run: $run,
             attributes: [],
@@ -455,10 +476,10 @@ macro_rules! community_repository_contract {
         run: $run:expr,
         attributes: [$($attribute:meta),* $(,)?] $(,)?
     ) => {
-        mod community_repository_contract {
+        mod village_entry_repository_contract {
             #[allow(unused_imports)]
             use super::*;
-            use $crate::testing::contracts::community_repository as contract;
+            use $crate::testing::contracts::village_entry_repository as contract;
 
             #[test]
             $(#[$attribute])*

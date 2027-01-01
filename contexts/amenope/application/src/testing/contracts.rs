@@ -5,4 +5,4 @@
 //! casos son `async fn` y la macro recibe el `run` del caller, como en el
 //! template.
 
-pub mod community_repository;
+pub mod village_entry_repository;

@@ -9,6 +9,51 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
+name = "amenope-api"
+version = "0.1.0"
+dependencies = [
+ "amenope-application",
+ "axum",
+ "edge-http",
+ "kernel",
+ "serde",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "amenope-application"
+version = "0.1.0"
+dependencies = [
+ "amenope-domain",
+ "kernel",
+]
+
+[[package]]
+name = "amenope-domain"
+version = "0.1.0"
+
+[[package]]
+name = "amenope-infrastructure"
+version = "0.1.0"
+dependencies = [
+ "amenope-application",
+ "amenope-domain",
+ "kernel",
+]
+
+[[package]]
+name = "amenope-infrastructure-postgres"
+version = "0.1.0"
+dependencies = [
+ "amenope-application",
+ "amenope-domain",
+ "kernel",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
 name = "architecture"
 version = "0.1.0"
 dependencies = [
@@ -259,51 +304,6 @@ name = "cfg-if"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
-
-[[package]]
-name = "communities-api"
-version = "0.1.0"
-dependencies = [
- "axum",
- "communities-application",
- "edge-http",
- "kernel",
- "serde",
- "tokio",
- "tower",
-]
-
-[[package]]
-name = "communities-application"
-version = "0.1.0"
-dependencies = [
- "communities-domain",
- "kernel",
-]
-
-[[package]]
-name = "communities-domain"
-version = "0.1.0"
-
-[[package]]
-name = "communities-infrastructure"
-version = "0.1.0"
-dependencies = [
- "communities-application",
- "communities-domain",
- "kernel",
-]
-
-[[package]]
-name = "communities-infrastructure-postgres"
-version = "0.1.0"
-dependencies = [
- "communities-application",
- "communities-domain",
- "kernel",
- "sqlx",
- "tokio",
-]
 
 [[package]]
 name = "const-oid"
@@ -1182,16 +1182,16 @@ dependencies = [
 name = "oasis"
 version = "0.1.0"
 dependencies = [
+ "amenope-api",
+ "amenope-application",
+ "amenope-infrastructure",
+ "amenope-infrastructure-postgres",
  "axum",
  "bizmoune-api",
  "bizmoune-application",
  "bizmoune-infrastructure",
  "bizmoune-infrastructure-postgres",
  "bizmoune-infrastructure-smtp",
- "communities-api",
- "communities-application",
- "communities-infrastructure",
- "communities-infrastructure-postgres",
  "dotenvy",
  "edge-http",
  "http",

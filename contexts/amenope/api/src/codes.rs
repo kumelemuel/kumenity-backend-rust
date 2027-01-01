@@ -5,7 +5,7 @@
 /// `code` of the 500 for a `Fault` (D14), without `detail`.
 pub const INTERNAL_ERROR: &str = "INTERNAL_ERROR";
 
-// `POST /communities/create` (CreateCommunity).
+// `POST /communities/create` (RegisterVillage).
 pub const COMMUNITIES_INVALID_COMMUNITY_SLUG: &str = "COMMUNITIES_INVALID_COMMUNITY_SLUG";
 pub const COMMUNITIES_INVALID_COMMUNITY_SLUG_MESSAGE: &str = "Please enter a valid community slug.";
 pub const COMMUNITIES_INVALID_COMMUNITY_NAME: &str = "COMMUNITIES_INVALID_COMMUNITY_NAME";
@@ -13,7 +13,7 @@ pub const COMMUNITIES_INVALID_COMMUNITY_NAME_MESSAGE: &str = "Please enter a val
 pub const COMMUNITIES_SLUG_ALREADY_EXISTS: &str = "COMMUNITIES_SLUG_ALREADY_EXISTS";
 pub const COMMUNITIES_SLUG_ALREADY_EXISTS_MESSAGE: &str = "This community slug is already in use.";
 
-// D2 a): an invalid owner keeps the `IDENTITY_` codes that
+// D2 a): an invalid registrant keeps the `IDENTITY_` codes that
 // `apps/oasis/tests/communities_api.rs` fixes, even though this is not `bizmoune`.
 pub const IDENTITY_INVALID_ACCOUNT_ID: &str = "IDENTITY_INVALID_ACCOUNT_ID";
 pub const IDENTITY_INVALID_ACCOUNT_ID_MESSAGE: &str = "The account ID is invalid.";

@@ -1,2 +1,2 @@
-pub mod community_repository;
 pub mod dtos;
+pub mod village_entry_repository;

@@ -10,10 +10,10 @@ dotenvy.workspace = true
 tokio = { workspace = true, features = ["full"] }
 tower-http.workspace = true
 
-communities-api.workspace = true
-communities-application.workspace = true
-communities-infrastructure.workspace = true
-communities-infrastructure-postgres.workspace = true
+amenope-api.workspace = true
+amenope-application.workspace = true
+amenope-infrastructure.workspace = true
+amenope-infrastructure-postgres.workspace = true
 edge-http.workspace = true
 bizmoune-api.workspace = true
 bizmoune-application.workspace = true

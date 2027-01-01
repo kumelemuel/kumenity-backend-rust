@@ -14,11 +14,11 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
-communities-domain = { path = "contexts/communities/domain" }
-communities-application = { path = "contexts/communities/application" }
-communities-infrastructure = { path = "contexts/communities/infrastructure" }
-communities-infrastructure-postgres = { path = "contexts/communities/infrastructure-postgres" }
-communities-api = { path = "contexts/communities/api" }
+amenope-domain = { path = "contexts/amenope/domain" }
+amenope-application = { path = "contexts/amenope/application" }
+amenope-infrastructure = { path = "contexts/amenope/infrastructure" }
+amenope-infrastructure-postgres = { path = "contexts/amenope/infrastructure-postgres" }
+amenope-api = { path = "contexts/amenope/api" }
 bizmoune-domain = { path = "contexts/bizmoune/domain" }
 bizmoune-application = { path = "contexts/bizmoune/application" }
 bizmoune-infrastructure = { path = "contexts/bizmoune/infrastructure" }

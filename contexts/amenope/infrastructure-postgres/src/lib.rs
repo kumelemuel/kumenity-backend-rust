@@ -1,6 +1,6 @@
-//! Persistencia de `communities` en PostgreSQL (PER-4).
+//! Persistencia de `amenope` en PostgreSQL (PER-4).
 
-mod postgres_community;
+mod postgres_village_entry;
 mod sql_fault;
 
-pub use postgres_community::PostgresCommunityAdapter;
+pub use postgres_village_entry::PostgresVillageEntryAdapter;

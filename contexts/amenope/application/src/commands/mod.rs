@@ -1,1 +1,1 @@
-pub mod create_community;
+pub mod register_village;

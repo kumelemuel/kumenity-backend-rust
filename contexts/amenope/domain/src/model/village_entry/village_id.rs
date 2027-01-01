@@ -1,8 +1,8 @@
-/// The id of a community, as the `IdGenerator` gives it.
+/// The id of a village entry, as the `IdGenerator` gives it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CommunityId(String);
+pub struct VillageId(String);
 
-impl CommunityId {
+impl VillageId {
     pub fn new(value: String) -> Self {
         Self(value)
     }
@@ -18,7 +18,7 @@ mod tests {
 
     #[test]
     fn keeps_the_given_value() {
-        let id = CommunityId::new("com-1".to_string());
+        let id = VillageId::new("com-1".to_string());
 
         assert_eq!(id.as_str(), "com-1");
     }

@@ -109,7 +109,7 @@ impl BizmouneApi {
     /// llegar a la ruta. También envuelve el fallback de `routes`: una ruta
     /// desconocida sin token responde 401.
     ///
-    /// El composition root la aplica: `bizmoune.protect(communities.protected())`.
+    /// El composition root la aplica: `bizmoune.protect(amenope.protected())`.
     /// Así ningún otro contexto depende de `bizmoune` (HEX-1).
     pub fn protect(self, routes: Router) -> Router {
         routes.layer(from_fn_with_state(self, authenticate::handle))

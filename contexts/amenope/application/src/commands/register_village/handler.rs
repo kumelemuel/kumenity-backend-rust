@@ -2,65 +2,65 @@ use super::{
     super::super::{
         errors::{conflict::Conflict, validation::Validation},
         ports::{
-            inbound::create_community_use_case::CreateCommunityUseCase,
+            inbound::register_village_use_case::RegisterVillageUseCase,
             outbound::{
-                community_repository::CommunityRepository,
-                dtos::community_payloads::CommunityInsertion,
+                dtos::village_entry_payloads::VillageEntryInsertion,
+                village_entry_repository::VillageEntryRepository,
             },
         },
     },
-    CreateCommunityCommand, CreateCommunityError, CreateCommunityField, CreateCommunityResource,
-    CreateCommunityResponse, OwnerRejection,
+    RegisterVillageCommand, RegisterVillageError, RegisterVillageField, RegisterVillageResource,
+    RegisterVillageResponse, RegistrantRejection,
 };
-use communities_domain::{
+use amenope_domain::{
     errors::{
-        invalid_community_name::InvalidCommunityName, invalid_community_slug::InvalidCommunitySlug,
-        invalid_owner_id::InvalidOwnerId,
+        invalid_registrant_id::InvalidRegistrantId, invalid_village_name::InvalidVillageName,
+        invalid_village_slug::InvalidVillageSlug,
     },
-    model::community::{
-        Community, community_id::CommunityId, community_name::CommunityName,
-        community_slug::CommunitySlug, owner_id::OwnerId,
+    model::village_entry::{
+        VillageEntry, registrant_id::RegistrantId, village_id::VillageId,
+        village_name::VillageName, village_slug::VillageSlug,
     },
 };
 use kernel::{BoxFuture, Failure, IdGenerator};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): builds the value objects, checks the slug for a
-/// conflict, creates the community, inserts it and maps it.
+/// conflict, creates the village entry, inserts it and maps it.
 ///
 /// The read of the slug only fails fast, in the order below; the guarantee is
 /// the answer of `insert` (PER-3).
 ///
 /// The order is fixed by `apps/oasis/tests/`: the slug, then its conflict
-/// (`create_checks_slug_uniqueness_before_subject_format`), then the owner,
+/// (`create_checks_slug_uniqueness_before_subject_format`), then the registrant,
 /// then the name.
-pub struct CreateCommunityHandler {
-    community_repository: Arc<dyn CommunityRepository>,
+pub struct RegisterVillageHandler {
+    village_entry_repository: Arc<dyn VillageEntryRepository>,
     id_generator: Arc<dyn IdGenerator>,
 }
 
-impl CreateCommunityHandler {
+impl RegisterVillageHandler {
     pub fn new(
-        community_repository: Arc<dyn CommunityRepository>,
+        village_entry_repository: Arc<dyn VillageEntryRepository>,
         id_generator: Arc<dyn IdGenerator>,
     ) -> Self {
         Self {
-            community_repository,
+            village_entry_repository,
             id_generator,
         }
     }
 }
 
-impl CreateCommunityUseCase for CreateCommunityHandler {
+impl RegisterVillageUseCase for RegisterVillageHandler {
     fn execute(
         &self,
-        command: CreateCommunityCommand,
-    ) -> BoxFuture<'_, Result<CreateCommunityResponse, Failure<CreateCommunityError>>> {
+        command: RegisterVillageCommand,
+    ) -> BoxFuture<'_, Result<RegisterVillageResponse, Failure<RegisterVillageError>>> {
         Box::pin(async move {
             // Domain errors → flat leaf of the contract, by variant (ERR-2).
-            let slug = CommunitySlug::new(command.slug).map_err(|InvalidCommunitySlug| {
+            let slug = VillageSlug::new(command.slug).map_err(|InvalidVillageSlug| {
                 Failure::expected(Validation {
-                    field: CreateCommunityField::Slug,
+                    field: RegisterVillageField::Slug,
                 })
             })?;
 
@@ -68,52 +68,55 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
             // existing is a conflict (ERR-1). `?` propagates the `Fault` as
             // tree B.
             if self
-                .community_repository
+                .village_entry_repository
                 .find_by_slug(slug.as_str())
                 .await?
                 .is_some()
             {
                 return Err(Failure::expected(Conflict {
-                    resource: CreateCommunityResource::Slug,
+                    resource: RegisterVillageResource::Slug,
                 }));
             }
 
-            let owner_id = command.owner_id.parse::<OwnerId>().map_err(|error| {
-                let reason = match error {
-                    InvalidOwnerId::Nil => OwnerRejection::Nil,
-                    InvalidOwnerId::WrongFormat => OwnerRejection::WrongFormat,
-                };
+            let registrant_id = command
+                .registrant_id
+                .parse::<RegistrantId>()
+                .map_err(|error| {
+                    let reason = match error {
+                        InvalidRegistrantId::Nil => RegistrantRejection::Nil,
+                        InvalidRegistrantId::WrongFormat => RegistrantRejection::WrongFormat,
+                    };
+                    Failure::expected(Validation {
+                        field: RegisterVillageField::Registrant(reason),
+                    })
+                })?;
+            let name = VillageName::new(command.name).map_err(|InvalidVillageName| {
                 Failure::expected(Validation {
-                    field: CreateCommunityField::Owner(reason),
-                })
-            })?;
-            let name = CommunityName::new(command.name).map_err(|InvalidCommunityName| {
-                Failure::expected(Validation {
-                    field: CreateCommunityField::Name,
+                    field: RegisterVillageField::Name,
                 })
             })?;
 
-            let community = Community::create(
-                CommunityId::new(self.id_generator.next_id()),
-                owner_id,
+            let village_entry = VillageEntry::create(
+                VillageId::new(self.id_generator.next_id()),
+                registrant_id,
                 slug,
                 name,
                 command.is_public,
             );
 
-            match self.community_repository.insert(&community).await? {
-                CommunityInsertion::Inserted => {}
-                CommunityInsertion::SlugTaken => {
+            match self.village_entry_repository.insert(&village_entry).await? {
+                VillageEntryInsertion::Inserted => {}
+                VillageEntryInsertion::SlugTaken => {
                     return Err(Failure::expected(Conflict {
-                        resource: CreateCommunityResource::Slug,
+                        resource: RegisterVillageResource::Slug,
                     }));
                 }
             }
 
-            Ok(CreateCommunityResponse {
-                id: community.id().as_str().to_string(),
-                name: community.name().as_str().to_string(),
-                slug: community.slug().as_str().to_string(),
+            Ok(RegisterVillageResponse {
+                id: village_entry.id().as_str().to_string(),
+                name: village_entry.name().as_str().to_string(),
+                slug: village_entry.slug().as_str().to_string(),
             })
         })
     }
@@ -123,38 +126,38 @@ impl CreateCommunityUseCase for CreateCommunityHandler {
 mod tests {
     use super::{
         super::super::super::testing::{
-            CommunityOperation, FakeCommunityAdapter, FixedIdGeneratorAdapter, block_on,
+            FakeVillageEntryAdapter, FixedIdGeneratorAdapter, VillageEntryOperation, block_on,
         },
         *,
     };
 
-    type Outcome = Result<CreateCommunityResponse, Failure<CreateCommunityError>>;
+    type Outcome = Result<RegisterVillageResponse, Failure<RegisterVillageError>>;
 
-    const OWNER: &str = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
+    const REGISTRANT: &str = "6f1c2a4e-8b3d-4c5e-9f7a-1b2c3d4e5f60";
     const ID: &str = "com-1";
 
-    fn valid_input() -> CreateCommunityCommand {
-        with(OWNER, "Community-Test", "Community Test")
+    fn valid_input() -> RegisterVillageCommand {
+        with(REGISTRANT, "Community-Test", "Community Test")
     }
 
-    fn with(owner_id: &str, slug: &str, name: &str) -> CreateCommunityCommand {
-        CreateCommunityCommand {
-            owner_id: owner_id.to_string(),
+    fn with(registrant_id: &str, slug: &str, name: &str) -> RegisterVillageCommand {
+        RegisterVillageCommand {
+            registrant_id: registrant_id.to_string(),
             slug: slug.to_string(),
             name: name.to_string(),
             is_public: true,
         }
     }
 
-    fn create_with(repo: Arc<FakeCommunityAdapter>, input: CreateCommunityCommand) -> Outcome {
+    fn create_with(repo: Arc<FakeVillageEntryAdapter>, input: RegisterVillageCommand) -> Outcome {
         block_on(
-            CreateCommunityHandler::new(repo, Arc::new(FixedIdGeneratorAdapter(ID))).execute(input),
+            RegisterVillageHandler::new(repo, Arc::new(FixedIdGeneratorAdapter(ID))).execute(input),
         )
     }
 
     #[test]
     fn create_community_successfully() {
-        let repo = Arc::new(FakeCommunityAdapter::empty());
+        let repo = Arc::new(FakeVillageEntryAdapter::empty());
 
         let result = create_with(repo.clone(), valid_input());
 
@@ -164,12 +167,12 @@ mod tests {
         let saved = block_on(repo.find_by_slug("community-test"))
             .expect("invariante: el doble sano no falla")
             .expect("the community is saved");
-        assert_eq!(saved.owner_id().as_str(), OWNER);
+        assert_eq!(saved.registrant_id().as_str(), REGISTRANT);
     }
 
     #[test]
     fn creates_with_the_generated_id() {
-        let repo = Arc::new(FakeCommunityAdapter::empty());
+        let repo = Arc::new(FakeVillageEntryAdapter::empty());
 
         let response = create_with(repo.clone(), valid_input()).expect("the community is created");
 
@@ -183,16 +186,16 @@ mod tests {
     #[test]
     fn fails_with_validation_on_invalid_slug() {
         let result = create_with(
-            Arc::new(FakeCommunityAdapter::empty()),
-            with(OWNER, "", "Community Test"),
+            Arc::new(FakeVillageEntryAdapter::empty()),
+            with(REGISTRANT, "", "Community Test"),
         );
 
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(CreateCommunityError::Validation(
+                Err(Failure::Expected(RegisterVillageError::Validation(
                     Validation {
-                        field: CreateCommunityField::Slug
+                        field: RegisterVillageField::Slug
                     }
                 )))
             ),
@@ -203,16 +206,16 @@ mod tests {
     #[test]
     fn fails_with_validation_on_invalid_name() {
         let result = create_with(
-            Arc::new(FakeCommunityAdapter::empty()),
-            with(OWNER, "Community-Test", ""),
+            Arc::new(FakeVillageEntryAdapter::empty()),
+            with(REGISTRANT, "Community-Test", ""),
         );
 
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(CreateCommunityError::Validation(
+                Err(Failure::Expected(RegisterVillageError::Validation(
                     Validation {
-                        field: CreateCommunityField::Name
+                        field: RegisterVillageField::Name
                     }
                 )))
             ),
@@ -222,7 +225,7 @@ mod tests {
 
     #[test]
     fn fails_with_conflict_on_taken_slug() {
-        let repo = Arc::new(FakeCommunityAdapter::empty());
+        let repo = Arc::new(FakeVillageEntryAdapter::empty());
         create_with(repo.clone(), valid_input())
             .expect("the first community with this slug is created");
 
@@ -231,9 +234,9 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(CreateCommunityError::Conflict(
+                Err(Failure::Expected(RegisterVillageError::Conflict(
                     Conflict {
-                        resource: CreateCommunityResource::Slug
+                        resource: RegisterVillageResource::Slug
                     }
                 )))
             ),
@@ -244,16 +247,16 @@ mod tests {
     #[test]
     fn fails_when_owner_id_is_invalid() {
         let result = create_with(
-            Arc::new(FakeCommunityAdapter::empty()),
+            Arc::new(FakeVillageEntryAdapter::empty()),
             with("not-a-uuid", "Community-Test", "Community Test"),
         );
 
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(CreateCommunityError::Validation(
+                Err(Failure::Expected(RegisterVillageError::Validation(
                     Validation {
-                        field: CreateCommunityField::Owner(OwnerRejection::WrongFormat)
+                        field: RegisterVillageField::Registrant(RegistrantRejection::WrongFormat)
                     }
                 )))
             ),
@@ -264,7 +267,7 @@ mod tests {
     #[test]
     fn fails_when_owner_id_is_nil() {
         let result = create_with(
-            Arc::new(FakeCommunityAdapter::empty()),
+            Arc::new(FakeVillageEntryAdapter::empty()),
             with(
                 "00000000-0000-0000-0000-000000000000",
                 "Community-Test",
@@ -275,9 +278,9 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(CreateCommunityError::Validation(
+                Err(Failure::Expected(RegisterVillageError::Validation(
                     Validation {
-                        field: CreateCommunityField::Owner(OwnerRejection::Nil)
+                        field: RegisterVillageField::Registrant(RegistrantRejection::Nil)
                     }
                 )))
             ),
@@ -285,11 +288,11 @@ mod tests {
         );
     }
 
-    /// Slug, then conflict, then owner: as
+    /// Slug, then conflict, then registrant: as
     /// `create_checks_slug_uniqueness_before_subject_format` fixes.
     #[test]
     fn fails_with_conflict_on_taken_slug_before_checking_the_owner() {
-        let repo = Arc::new(FakeCommunityAdapter::empty());
+        let repo = Arc::new(FakeVillageEntryAdapter::empty());
         create_with(repo.clone(), valid_input())
             .expect("the first community with this slug is created");
 
@@ -298,9 +301,9 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(CreateCommunityError::Conflict(
+                Err(Failure::Expected(RegisterVillageError::Conflict(
                     Conflict {
-                        resource: CreateCommunityResource::Slug
+                        resource: RegisterVillageResource::Slug
                     }
                 )))
             ),
@@ -308,20 +311,20 @@ mod tests {
         );
     }
 
-    /// The owner, then the name: the order of today.
+    /// The registrant, then the name: the order of today.
     #[test]
     fn fails_when_owner_id_is_invalid_before_validating_the_name() {
         let result = create_with(
-            Arc::new(FakeCommunityAdapter::empty()),
+            Arc::new(FakeVillageEntryAdapter::empty()),
             with("not-a-uuid", "Community-Test", ""),
         );
 
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(CreateCommunityError::Validation(
+                Err(Failure::Expected(RegisterVillageError::Validation(
                     Validation {
-                        field: CreateCommunityField::Owner(OwnerRejection::WrongFormat)
+                        field: RegisterVillageField::Registrant(RegistrantRejection::WrongFormat)
                     }
                 )))
             ),
@@ -331,8 +334,9 @@ mod tests {
 
     #[test]
     fn fails_with_unexpected_when_find_by_slug_fails() {
-        let repo =
-            Arc::new(FakeCommunityAdapter::empty().failing_on(CommunityOperation::FindBySlug));
+        let repo = Arc::new(
+            FakeVillageEntryAdapter::empty().failing_on(VillageEntryOperation::FindBySlug),
+        );
 
         let result = create_with(repo, valid_input());
 
@@ -341,7 +345,8 @@ mod tests {
 
     #[test]
     fn fails_with_unexpected_when_insert_fails() {
-        let repo = Arc::new(FakeCommunityAdapter::empty().failing_on(CommunityOperation::Insert));
+        let repo =
+            Arc::new(FakeVillageEntryAdapter::empty().failing_on(VillageEntryOperation::Insert));
 
         let result = create_with(repo, valid_input());
 
@@ -352,9 +357,9 @@ mod tests {
     /// the read and the insert, and the answer of `insert` decides (PER-3).
     #[test]
     fn a_slug_taken_between_the_read_and_the_insert_is_a_conflict() {
-        let repo = Arc::new(FakeCommunityAdapter::empty().stale_reads());
+        let repo = Arc::new(FakeVillageEntryAdapter::empty().stale_reads());
         let with_id = |id: &'static str| {
-            CreateCommunityHandler::new(repo.clone(), Arc::new(FixedIdGeneratorAdapter(id)))
+            RegisterVillageHandler::new(repo.clone(), Arc::new(FixedIdGeneratorAdapter(id)))
         };
         block_on(with_id("com-1").execute(valid_input()))
             .expect("the first community with this slug is created");
@@ -364,9 +369,9 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(CreateCommunityError::Conflict(
+                Err(Failure::Expected(RegisterVillageError::Conflict(
                     Conflict {
-                        resource: CreateCommunityResource::Slug
+                        resource: RegisterVillageResource::Slug
                     }
                 )))
             ),

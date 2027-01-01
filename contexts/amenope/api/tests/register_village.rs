@@ -1,16 +1,16 @@
-//! `POST /communities/create` through `CommunitiesApi::protected()`, with a
+//! `POST /communities/create` through `AmenopeApi::protected()`, with a
 //! stub use case (TDD-2): the api is tested without domain or infrastructure.
 
+use amenope_api::AmenopeApi;
+use amenope_application::{
+    commands::register_village::{
+        RegisterVillageCommand, RegisterVillageError, RegisterVillageResponse,
+    },
+    ports::inbound::register_village_use_case::RegisterVillageUseCase,
+};
 use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode, header::CONTENT_TYPE},
-};
-use communities_api::CommunitiesApi;
-use communities_application::{
-    commands::create_community::{
-        CreateCommunityCommand, CreateCommunityError, CreateCommunityResponse,
-    },
-    ports::inbound::create_community_use_case::CreateCommunityUseCase,
 };
 use kernel::{BoxFuture, Failure, Fault, FaultReporter};
 use std::sync::Arc;
@@ -18,13 +18,13 @@ use tower::ServiceExt;
 
 /// Without an identity the use case is never reached: if it were, the test
 /// would see a 500.
-struct StubCreateCommunityUseCase;
+struct StubRegisterVillageUseCase;
 
-impl CreateCommunityUseCase for StubCreateCommunityUseCase {
+impl RegisterVillageUseCase for StubRegisterVillageUseCase {
     fn execute(
         &self,
-        _command: CreateCommunityCommand,
-    ) -> BoxFuture<'_, Result<CreateCommunityResponse, Failure<CreateCommunityError>>> {
+        _command: RegisterVillageCommand,
+    ) -> BoxFuture<'_, Result<RegisterVillageResponse, Failure<RegisterVillageError>>> {
         Box::pin(async { Err(Failure::Unexpected(Fault::new("not reached"))) })
     }
 }
@@ -39,8 +39,8 @@ impl FaultReporter for StubFaultReporterAdapter {
 /// ERR-4.8: a route left without the auth middleware answers 401, not 500.
 #[tokio::test]
 async fn responds_401_without_authenticated_account() {
-    let app = CommunitiesApi {
-        create_community: Arc::new(StubCreateCommunityUseCase),
+    let app = AmenopeApi {
+        register_village: Arc::new(StubRegisterVillageUseCase),
         faults: Arc::new(StubFaultReporterAdapter),
     }
     .protected();

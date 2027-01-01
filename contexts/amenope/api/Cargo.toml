@@ -1,19 +1,20 @@
 [package]
-name = "communities-api"
+name = "amenope-api"
 version.workspace = true
 edition.workspace = true
+description = "HTTP driving adapter of amenope, the village directory of the oasis: the route that registers a village. Named after the Onomasticon of Amenope, an ancient Egyptian catalogue with a section of towns."
 
 # Adaptador driving HTTP del contexto. Solo ve su propio application (HEX-1).
 [dependencies]
 axum.workspace = true
 serde.workspace = true
 
-communities-application.workspace = true
+amenope-application.workspace = true
 edge-http.workspace = true
 kernel.workspace = true
 
 [dev-dependencies]
-communities-application = { workspace = true, features = ["testing"] }
+amenope-application = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["full"] }
 tower = { workspace = true, features = ["util"] }
 

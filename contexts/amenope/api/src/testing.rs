@@ -1,11 +1,11 @@
 //! Test support for the HTTP adapter. The endpoints run with
 //! `application::testing::block_on`: the doubles answer without real I/O.
 
+use amenope_application::testing::block_on;
 use axum::{
     http::{StatusCode, header::CONTENT_TYPE},
     response::Response,
 };
-use communities_application::testing::block_on;
 use kernel::{Fault, FaultReporter};
 use std::sync::Mutex;
 

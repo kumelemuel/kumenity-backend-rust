@@ -1,1 +1,1 @@
-pub mod create_community_use_case;
+pub mod register_village_use_case;
