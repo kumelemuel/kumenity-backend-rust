@@ -2,8 +2,11 @@
 
 > *(2027-01-01)* **Es una instantánea de `d6329bf`** (2026-12-24). Sigue
 > siendo válida para el código, que no cambió en lo que describe salvo R1
-> (#111) y R2 (`apps/oasis`, paquete y binario `oasis`, que esta
-> instantánea ya nombra), pero no para el producto: es anterior a ADR 0003
+> (#111), R2 (`apps/oasis`, paquete y binario `oasis`) y R3 (el contexto
+> `bizmoune` en `contexts/bizmoune`, con los crates `bizmoune-*`), que esta
+> instantánea ya nombra. La base, el usuario, las variables `IAM_*`, los
+> códigos `IAM_*`, el prefijo `iam:` de los límites y el del HMAC siguen
+> con `iam` hasta R3b. No es válida para el producto: es anterior a ADR 0003
 > a 0006, que rediseñaron la federación, los pillars, la comunicación entre
 > villages y los nombres (el producto se llama Meseret). Lo vigente está en
 > [`docs/vision.md`](vision.md), [`docs/roadmap.md`](roadmap.md) y
@@ -47,12 +50,12 @@ Son 18 crates (`Cargo.toml`, `members`). La toolchain es
 | `infrastructure/stderr` (`infrastructure-stderr`) | Infraestructura compartida (capacidad del kernel) | `kernel` |
 | `infrastructure/system` (`infrastructure-system`) | Infraestructura compartida | `kernel` |
 | `infrastructure/uuid` (`infrastructure-uuid`) | Infraestructura compartida | `kernel`, `uuid` (v4) |
-| `contexts/iam/domain` (`iam-domain`) | Contexto `iam`, dominio | `kernel` |
-| `contexts/iam/application` (`iam-application`) | Contexto `iam`, aplicación | `iam-domain`, `kernel` |
-| `contexts/iam/infrastructure` (`iam-infrastructure`) | Contexto `iam`, infraestructura (en memoria y seguridad) | `iam-application`, `iam-domain`, `kernel`, `argon2`, `hmac`, `sha2`, `jsonwebtoken`, `rand`, `tokio` (`full`) |
-| `contexts/iam/infrastructure-postgres` | Contexto `iam`, infraestructura de tecnología | `iam-application`, `iam-domain`, `kernel`, `sqlx`, `time` |
-| `contexts/iam/infrastructure-smtp` | Contexto `iam`, infraestructura de tecnología | `iam-application`, `iam-domain`, `kernel`, `lettre` (tokio y rustls) |
-| `contexts/iam/api` (`iam-api`) | Contexto `iam`, adaptador driving HTTP | `iam-application`, `edge-http`, `kernel`, `axum`, `serde` |
+| `contexts/bizmoune/domain` (`bizmoune-domain`) | Contexto `bizmoune`, dominio | `kernel` |
+| `contexts/bizmoune/application` (`bizmoune-application`) | Contexto `bizmoune`, aplicación | `bizmoune-domain`, `kernel` |
+| `contexts/bizmoune/infrastructure` (`bizmoune-infrastructure`) | Contexto `bizmoune`, infraestructura (en memoria y seguridad) | `bizmoune-application`, `bizmoune-domain`, `kernel`, `argon2`, `hmac`, `sha2`, `jsonwebtoken`, `rand`, `tokio` (`full`) |
+| `contexts/bizmoune/infrastructure-postgres` | Contexto `bizmoune`, infraestructura de tecnología | `bizmoune-application`, `bizmoune-domain`, `kernel`, `sqlx`, `time` |
+| `contexts/bizmoune/infrastructure-smtp` | Contexto `bizmoune`, infraestructura de tecnología | `bizmoune-application`, `bizmoune-domain`, `kernel`, `lettre` (tokio y rustls) |
+| `contexts/bizmoune/api` (`bizmoune-api`) | Contexto `bizmoune`, adaptador driving HTTP | `bizmoune-application`, `edge-http`, `kernel`, `axum`, `serde` |
 | `contexts/communities/domain` | Contexto `communities`, dominio | nada (ni siquiera `kernel`) |
 | `contexts/communities/application` | Contexto `communities`, aplicación | `communities-domain`, `kernel` |
 | `contexts/communities/infrastructure` | Contexto `communities`, infraestructura (en memoria) | `communities-application`, `communities-domain`, `kernel` |
@@ -70,7 +73,7 @@ ningún tipo lo implementa: no hay eventos.
 
 | Contexto | Responsabilidad | Agregados | Casos de uso |
 |---|---|---|---|
-| `iam` | Cuentas, credenciales y acceso: alta, verificación por código, login y emisión y verificación del JWT | `Account` | `RegisterAccount`, `VerifyAccount`, `ResendVerificationCode`, `AuthenticateAccount` (comandos); `IdentifyAccount`, `VerifyAccessToken` (consultas); `IssueVerificationCodeWorkflow` (lo comparten alta y reenvío) |
+| `bizmoune` | Cuentas, credenciales y acceso: alta, verificación por código, login y emisión y verificación del JWT | `Account` | `RegisterAccount`, `VerifyAccount`, `ResendVerificationCode`, `AuthenticateAccount` (comandos); `IdentifyAccount`, `VerifyAccessToken` (consultas); `IssueVerificationCodeWorkflow` (lo comparten alta y reenvío) |
 | `communities` | Comunidades: alta con slug único | `Community` | `CreateCommunity` |
 
 **Cómo se relacionan.** No hay llamadas, puertos ni eventos entre contextos.
@@ -78,8 +81,8 @@ La única relación pasa por el borde HTTP:
 
 - `IamApi::protect` envuelve las rutas de `communities` con el middleware de
   autenticación. Verifica el `Bearer` e inserta `edge_http::AuthenticatedAccount
-  { account_id }` como extensión. `communities` no depende de `iam`
-  (HEX-1): lo arma el composition root (`iam.protect(communities.protected())`).
+  { account_id }` como extensión. `communities` no depende de `bizmoune`
+  (HEX-1): lo arma el composition root (`bizmoune.protect(communities.protected())`).
 - `communities` guarda el `sub` del token como `OwnerId` (UUID canónico, no
   nil). No comprueba que la cuenta exista: lo fija
   `create_does_not_require_the_subject_to_be_a_registered_account`.
@@ -100,10 +103,10 @@ La única relación pasa por el borde HTTP:
    variables (§5.1). Un error escribe `Configuration error: …` en stderr y
    sale con 1.
 3. `build_app(&config)`:
-   - `containers::iam::accounts(&iam_store)`: `InMemoryAccountAdapter` o
+   - `containers::bizmoune::accounts(&iam_store)`: `InMemoryAccountAdapter` o
      `PostgresAccountAdapter::connect(url)`, que abre el pool y aplica las
      migraciones.
-   - `containers::iam::code_delivery(&smtp)`: `SmtpVerificationCodeDeliveryAdapter`.
+   - `containers::bizmoune::code_delivery(&smtp)`: `SmtpVerificationCodeDeliveryAdapter`.
      No conecta al construirse. Un `SMTP_FROM` que no es una dirección es un
      error de arranque.
    - `IamAdapters::production(...)`: Argon2, UUID v4, código con `rand`,
@@ -114,7 +117,7 @@ La única relación pasa por el borde HTTP:
      proceso** el hash señuelo de Argon2 (D6) y crea **un**
      `InMemoryRateLimiterAdapter` compartido por todas las rutas limitadas.
      Fija `StderrFaultReporterAdapter` como `FaultReporter`.
-   - `Server::build`: `/health`, rutas públicas de `iam` y rutas protegidas
+   - `Server::build`: `/health`, rutas públicas de `bizmoune` y rutas protegidas
      de `communities`. Capas: `CatchPanicLayer` (500 `INTERNAL_ERROR` y
      reporte) por dentro de `TraceLayer`.
    - Un `Fault` aquí se reporta en stderr y el proceso sale con 1.
@@ -157,7 +160,7 @@ Todos los errores propios son Problem Details (`application/problem+json`):
 Una ruta desconocida responde 401 sin token y 404 con un token válido,
 porque el middleware también envuelve el fallback.
 
-Los límites se aplican en `iam-api`, antes del caso de uso, en ventanas
+Los límites se aplican en `bizmoune-api`, antes del caso de uso, en ventanas
 fijas por instancia (D31). Al superarlos: 429 `IAM_RATE_LIMITED` con
 `Retry-After` en segundos (redondeado hacia arriba, mínimo 1).
 
@@ -249,7 +252,7 @@ guarda estado entre ellos):
 
 ### 2.3 Modelo de dominio
 
-**`Account` (`iam`).** Campos: `AccountId`, `Username`, `Email`,
+**`Account` (`bizmoune`).** Campos: `AccountId`, `Username`, `Email`,
 `HashedPassword`, `AccountStatus` y `version`.
 
 | Elemento | Invariantes |
@@ -337,9 +340,9 @@ por cada instancia al arrancar, en la tabla `_sqlx_migrations` de cada base):
 
 | Contexto | Migración | Qué hace |
 |---|---|---|
-| `iam` | `20261211000000_create_accounts` | Tabla con `verification_code INTEGER` en claro |
-| `iam` | `20261222000000_add_accounts_version` | Columna `version` (D26) |
-| `iam` | `20261223000000_hash_verification_code` | Pasa a `code_digest`, `code_issued_at` y `code_failed_attempts`; invalida los códigos en claro; **`DROP COLUMN verification_code`** |
+| `bizmoune` | `20261211000000_create_accounts` | Tabla con `verification_code INTEGER` en claro |
+| `bizmoune` | `20261222000000_add_accounts_version` | Columna `version` (D26) |
+| `bizmoune` | `20261223000000_hash_verification_code` | Pasa a `code_digest`, `code_issued_at` y `code_failed_attempts`; invalida los códigos en claro; **`DROP COLUMN verification_code`** |
 | `communities` | `20261211000000_create_communities` | Tabla |
 | `communities` | `20261222000000_add_communities_version` | Columna `version` |
 
@@ -364,13 +367,13 @@ proceso sale.
 
 | Puerto (capa) | Producción | Otros adaptadores | Dobles de test (`testing`) | Cómo se elige |
 |---|---|---|---|---|
-| `AccountRepository` (iam) | `PostgresAccountAdapter` | `InMemoryAccountAdapter` | `FakeAccountAdapter` (`stale_saves`, `overtaken_on_save_by`) | `IAM_STORE` (`memory` o `postgres`), obligatoria |
+| `AccountRepository` (bizmoune) | `PostgresAccountAdapter` | `InMemoryAccountAdapter` | `FakeAccountAdapter` (`stale_saves`, `overtaken_on_save_by`) | `IAM_STORE` (`memory` o `postgres`), obligatoria |
 | `CommunityRepository` (communities) | `PostgresCommunityAdapter` | `InMemoryCommunityAdapter` | `FakeCommunityAdapter` | `COMMUNITIES_STORE`, obligatoria |
-| `PasswordHashingService` (iam) | `Argon2PasswordHashingAdapter` | — | `FixedPasswordHashingAdapter`, `SpyPasswordHashingAdapter` | Fijo |
-| `VerificationCodeService` (iam) | `RandVerificationCodeAdapter` | — | `FixedVerificationCodeAdapter`, `FakeVerificationCodeAdapter` | Fijo |
-| `VerificationCodeHashingService` (iam) | `HmacVerificationCodeHashingAdapter` | — | `SpyVerificationCodeHashingAdapter` | Fijo |
-| `VerificationCodeDeliveryGateway` (iam) | `SmtpVerificationCodeDeliveryAdapter` | — | `SpyVerificationCodeDeliveryAdapter` | Fijo; el servidor por `SMTP_*` |
-| `AccessTokenService` (iam) | `JwtAccessTokenAdapter` | — | `FakeAccessTokenAdapter` | Fijo |
+| `PasswordHashingService` (bizmoune) | `Argon2PasswordHashingAdapter` | — | `FixedPasswordHashingAdapter`, `SpyPasswordHashingAdapter` | Fijo |
+| `VerificationCodeService` (bizmoune) | `RandVerificationCodeAdapter` | — | `FixedVerificationCodeAdapter`, `FakeVerificationCodeAdapter` | Fijo |
+| `VerificationCodeHashingService` (bizmoune) | `HmacVerificationCodeHashingAdapter` | — | `SpyVerificationCodeHashingAdapter` | Fijo |
+| `VerificationCodeDeliveryGateway` (bizmoune) | `SmtpVerificationCodeDeliveryAdapter` | — | `SpyVerificationCodeDeliveryAdapter` | Fijo; el servidor por `SMTP_*` |
+| `AccessTokenService` (bizmoune) | `JwtAccessTokenAdapter` | — | `FakeAccessTokenAdapter` | Fijo |
 | `Clock` (kernel) | `SystemClockAdapter` | — | `FakeClockAdapter` | Fijo |
 | `IdGenerator` (kernel) | `UuidIdGeneratorAdapter` | — | sí | Fijo |
 | `FaultReporter` (kernel) | `StderrFaultReporterAdapter` | — | spies en los tests | Fijo |
@@ -410,10 +413,10 @@ filas). Las de Postgres crean una base nueva por test desde
 | Tema | Cómo está hoy | Fuente |
 |---|---|---|
 | Contraseñas | Argon2 con `Argon2::default()` y sal aleatoria (`OsRng`), en `spawn_blocking`. Los parámetros son los por defecto del crate `argon2` 0.5 (Argon2id, m = 19 MiB, t = 2, p = 1; **sin confirmar**, el código no los fija). Mínimo 8 caracteres, sin máximo | `argon2_password_hashing.rs` |
-| Login sin enumeración por tiempo | Una cuenta inexistente verifica contra un hash señuelo calculado al arrancar, con los mismos parámetros (D6). Si falla el hash del señuelo, el servidor no arranca | `containers/iam.rs`, `AuthenticateAccountHandler` |
+| Login sin enumeración por tiempo | Una cuenta inexistente verifica contra un hash señuelo calculado al arrancar, con los mismos parámetros (D6). Si falla el hash del señuelo, el servidor no arranca | `containers/bizmoune.rs`, `AuthenticateAccountHandler` |
 | JWT | HS256 con `JWT_SECRET` (32 bytes o más). Claims `sub` y `exp`, obligatorios; sin `iss`, `aud`, `iat` ni `jti`. Vida: `JWT_EXPIRATION_TIME` segundos. Sin refresco, sin revocación y sin rotación de clave (una sola clave, sin `kid`). Margen de reloj: el por defecto de `jsonwebtoken` 9 (60 s, **sin confirmar**). Todo rechazo del token es el mismo 401 (D22) | `jwt_access_token.rs`, `authenticate.rs` |
 | Código de verificación | 6 dígitos uniformes (`rand::thread_rng`). Se guarda solo su HMAC-SHA256 con `VERIFICATION_CODE_KEY` (32 bytes o más), sobre un prefijo de dominio, el largo del id (8 bytes), el id y el código. Comparación en tiempo constante. Vence a los 30 min. Se agota al quinto fallo, que se guarda antes de responder (D24, D25, D29). Cambiar la clave invalida los códigos pendientes | `hmac_verification_code_hashing.rs`, `pending_code.rs` |
-| Límites de frecuencia | Ventana fija por clave, en memoria, por instancia (D31; ver §2.1). IPv6 se agrupa por /64. `X-Forwarded-For` solo se usa con `RATE_LIMIT_TRUSTED_PROXY_HOPS` > 0. Las claves que vienen del texto del cliente son un digest de 64 bits. Tope de claves: `RATE_LIMIT_MAX_ENTRIES`; al alcanzarlo, una clave nueva responde 500 | `edge/http/src/rate_limit.rs`, `client_ip.rs`, `iam-api/src/rate_limits.rs` |
+| Límites de frecuencia | Ventana fija por clave, en memoria, por instancia (D31; ver §2.1). IPv6 se agrupa por /64. `X-Forwarded-For` solo se usa con `RATE_LIMIT_TRUSTED_PROXY_HOPS` > 0. Las claves que vienen del texto del cliente son un digest de 64 bits. Tope de claves: `RATE_LIMIT_MAX_ENTRIES`; al alcanzarlo, una clave nueva responde 500 | `edge/http/src/rate_limit.rs`, `client_ip.rs`, `bizmoune-api/src/rate_limits.rs` |
 | Saneamiento de errores | `Fault` es opaco: `Display` dice `unexpected failure`. El 500 no lleva `detail`. Postgres: `sql_fault` guarda solo SQLSTATE, restricción y tabla, sin `DETAIL` ni mensaje. SMTP: solo la clase y el código de respuesta. El `Debug` de `JwtConfig`, `Store` (URL), `VerificationCodeKey`, los DTOs con contraseña o código, `HashedPassword`, `CodeValidation` y `CodeDigest` oculta el secreto | `kernel/src/fault.rs`, `sql_fault.rs`, `smtp_fault.rs` |
 | Problem Details | RFC 9457 en `edge-http` (`Problem`, `UnexpectedProblem`). Solo `unexpected()` construye un 500, y siempre lo reporta. Los pánicos van por `CatchPanicLayer` al mismo 500 | `edge/http/src/problem.rs`, `server.rs` |
 | Secretos en la imagen | Ninguno: todo llega por variables de entorno; `.env` está en `.dockerignore` y fuera del índice. `JWT_SECRET` se rotó después de salir del repo (ERR-4.1, confirmado en P4) | `Dockerfile`, `docs/harness-adoption.md` |
@@ -426,7 +429,7 @@ filas). Las de Postgres crean una base nueva por test desde
 | Límite por cuenta del reenvío antes de saber si existe (D31) | Un tercero puede gastar los 5 por hora de una víctima desde varias IPs; lo frena el límite por IP | Abuso del reenvío |
 | Límite por identificador de `authenticate` por identificador más IP (D31) | Evita que alguien bloquee el login de otra persona; se acepta que un ataque distribuido avance más | Intentos distribuidos contra una cuenta (salida prevista: contador global solo de fallos) |
 | Ventanas fijas (D31) | Lo más simple; en el borde entre ventanas pueden pasar hasta el doble del umbral | Que moleste: ventana deslizante detrás de la misma interfaz |
-| Limitador en `edge-http` con adaptador en memoria (desviación de RS-1, HEX-5, HEX-7) | No hay otro lugar válido en el harness para un puerto del borde con adaptador compartido. La clave del email del reenvío repite la normalización de `Email::new` en `iam-api`, y ningún test detecta si divergen | Respuesta de ai-harness a la propuesta, o más de una instancia |
+| Limitador en `edge-http` con adaptador en memoria (desviación de RS-1, HEX-5, HEX-7) | No hay otro lugar válido en el harness para un puerto del borde con adaptador compartido. La clave del email del reenvío repite la normalización de `Email::new` en `bizmoune-api`, y ningún test detecta si divergen | Respuesta de ai-harness a la propuesta, o más de una instancia |
 | `RegisterAccountHandler` invoca el `FaultReporter` (desviación de ERR-4, D32) | La cuenta ya está guardada; un 500 mentiría sobre un alta que ocurrió | Eventos de dominio y outbox |
 | `verify` guarda el intento fallido y responde una hoja de error (desviación de ERR-2) | El intento fallido es el estado que exige D25 | Respuesta de ai-harness, u otro caso de uso que guarde antes de responder un error |
 | Señuelo y parámetros de Argon2 (R2) | Hoy cuestan lo mismo | Subir `argon2` o cambiar sus parámetros |
@@ -594,7 +597,7 @@ se diga otra cosa, lo que pasaría está **deducido** del código.
 | 4 | **Sin eventos de dominio ni outbox** | Ningún contexto emite eventos; `DomainEvent` no tiene implementaciones | Nada se pierde hoy porque nada se publica. Pero el primer flujo entre contextos (baja de la cuenta dueña, nombre del dueño) o la entrega del correo fuera de la petición (disparador de D32) piden una outbox en Postgres y un proceso que la consuma. Con varias instancias, ese consumidor necesita coordinación (bloqueo por fila o un único consumidor). |
 | 5 | **Almacenes en memoria** (`IAM_STORE=memory`, `COMMUNITIES_STORE=memory`) | `InMemory*Adapter` | Cada instancia tendría sus propias cuentas y comunidades: inválido con más de una instancia (y con una, se pierde todo al reiniciar). Solo sirven para `cargo run` y los tests. En compose van fijos a Postgres. |
 | 6 | **Migraciones al arrancar, en cada instancia** | `PostgresAccountAdapter::connect`, `PostgresCommunityAdapter::connect` | Arrancan a la vez y compiten por migrar. sqlx 0.8 toma por defecto un advisory lock de Postgres durante `run` (**sin confirmar**: el código no lo configura y ningún test lo cubre). El riesgo mayor es el despliegue gradual: una migración que borra o renombra columnas (como `hash_verification_code`, con `DROP COLUMN`) rompe las instancias viejas que siguen sirviendo. No hay convención expand/contract ni migraciones de bajada. |
-| 7 | **Hash señuelo por proceso** (D6) | `containers::iam::api` | Cada instancia calcula el suyo al arrancar. No rompe nada: el costo es el mismo. Agrega un hash Argon2 al tiempo de arranque. |
+| 7 | **Hash señuelo por proceso** (D6) | `containers::bizmoune::api` | Cada instancia calcula el suyo al arrancar. No rompe nada: el costo es el mismo. Agrega un hash Argon2 al tiempo de arranque. |
 | 8 | **Reloj del sistema de cada instancia** | `SystemClockAdapter` (vencimiento del código, ventanas), `SystemTime::now()` (`exp` del JWT) | Un desfase entre instancias adelanta o atrasa el vencimiento de 30 min y el `exp` del token. Hace falta NTP en cada nodo. |
 | 9 | **Secretos compartidos** | `JWT_SECRET`, `VERIFICATION_CODE_KEY` | Todas las instancias necesitan los mismos valores: un token o un código emitido en una tiene que validarse en otra. Rotar `JWT_SECRET` invalida todos los tokens a la vez (no hay `kid` ni clave anterior). Rotar `VERIFICATION_CODE_KEY` invalida los códigos pendientes. |
 | 10 | **Sesión sin estado** | JWT HS256 sin revocación | Escala horizontalmente sin estado compartido, que es una ventaja. A cambio, un token robado vale hasta su `exp`, y una cuenta no se puede cerrar de forma remota. |
@@ -624,17 +627,17 @@ verde y 61 ignorados** (los que corren contra contenedores), sin fallos.
 
 | Tipo | Cantidad | Dónde |
 |---|---|---|
-| Unitarios de dominio | 115 | `iam-domain` 82, `communities-domain` 33 |
-| Unitarios de aplicación (handlers con dobles, más las baterías sobre los Fake) | 187 | `iam-application` 156, `communities-application` 31 |
-| Adaptadores en proceso (en memoria, Argon2, JWT, HMAC, `rand`, con sus baterías) | 75 | `iam-infrastructure` 52 + 8 (`account_lifecycle`), `communities-infrastructure` 15 |
+| Unitarios de dominio | 115 | `bizmoune-domain` 82, `communities-domain` 33 |
+| Unitarios de aplicación (handlers con dobles, más las baterías sobre los Fake) | 187 | `bizmoune-application` 156, `communities-application` 31 |
+| Adaptadores en proceso (en memoria, Argon2, JWT, HMAC, `rand`, con sus baterías) | 75 | `bizmoune-infrastructure` 52 + 8 (`account_lifecycle`), `communities-infrastructure` 15 |
 | Unitarios de los crates Postgres y SMTP sin servicio | 14 | Postgres 3 + 3; SMTP 1 + 3 (`fault_detail`) + 4 (`smtp_dialogue`, un servidor SMTP falso en proceso) |
 | Borde HTTP (`edge-http`, con la batería del limitador) | 38 | `edge-http` |
-| Adaptadores driving (`api`) | 66 | `iam-api` 54 + 4, `communities-api` 7 + 1 |
+| Adaptadores driving (`api`) | 66 | `bizmoune-api` 54 + 4, `communities-api` 7 + 1 |
 | HTTP de punta a punta (caracterización, con `Router` en proceso) | 104 | `apps/oasis/tests`: `auth_api` 77, `communities_api` 25, `health_api` 1, `serve_api` 1 (sobre un socket real) |
 | Composition root y servidor (unitarios de `oasis`) | 49 | `apps/oasis/src` (configuración, pánicos, healthcheck) |
 | Infraestructura compartida y kernel | 9 | `stderr` 2, `system` 1, `uuid` 2, `kernel` 4 |
 | Arquitectura (`tools/architecture`) | 164 | 10 archivos: `naming` 35, `output` 23, `ratchet` 23, `contracts` 16, `dependencies` 16, `port_shape` 15, `ports` 15, `persistence` 9, `errors` 8, `kernel` 4 |
-| **Contra contenedores** (`#[ignore]`, solo en `rust-containers`) | 61 | `iam-infrastructure-postgres` 25 + 6 + 3, `communities-infrastructure-postgres` 15 + 3 + 3, `iam-infrastructure-smtp` 2 + 3 + 1 |
+| **Contra contenedores** (`#[ignore]`, solo en `rust-containers`) | 61 | `bizmoune-infrastructure-postgres` 25 + 6 + 3, `communities-infrastructure-postgres` 15 + 3 + 3, `bizmoune-infrastructure-smtp` 2 + 3 + 1 |
 
 Los 61 ignorados no se corrieron localmente para este documento. El CI los
 exige en cada PR (`rust-containers` es obligatorio).
@@ -772,10 +775,10 @@ La medición anterior, en P4 (`90b87f0`, antes de Postgres y SMTP), dio
      Argon2;
    - #5: renombrar `InvalidVerification` a `WrongVerificationCode`;
    - #6: renombrar el paquete `app` a `server`;
-   - #7: las features de `tokio` en `iam-infrastructure`, `communities-api`
+   - #7: las features de `tokio` en `bizmoune-infrastructure`, `communities-api`
      y `apps/server`.
 6. **Siguiente funcionalidad del dominio:** `Membership` en `communities`
-   (resuelve T2) y sesiones o tokens de refresco en `iam` (T1).
+   (resuelve T2) y sesiones o tokens de refresco en `bizmoune` (T1).
 7. **Sincronizaciones con ai-harness** cuando salga un tag posterior a
    v1.6.1.
 
