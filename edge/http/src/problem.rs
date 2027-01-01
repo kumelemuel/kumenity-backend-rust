@@ -206,7 +206,7 @@ mod tests {
     #[tokio::test]
     async fn too_many_requests_is_a_429_with_retry_after_and_the_code() {
         let response = Problem::too_many_requests("slow down", Duration::from_secs(42))
-            .with_code("IAM_RATE_LIMITED")
+            .with_code("IDENTITY_RATE_LIMITED")
             .into_response();
 
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
@@ -214,7 +214,7 @@ mod tests {
         assert_eq!(response.headers()[CONTENT_TYPE], CONTENT_TYPE_PROBLEM);
         assert_eq!(
             body(response).await,
-            r#"{"type":"/problems/too-many-requests","title":"Too many requests","status":429,"detail":"slow down","code":"IAM_RATE_LIMITED"}"#
+            r#"{"type":"/problems/too-many-requests","title":"Too many requests","status":429,"detail":"slow down","code":"IDENTITY_RATE_LIMITED"}"#
         );
     }
 

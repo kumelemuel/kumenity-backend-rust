@@ -280,7 +280,7 @@ pub fn assert_unauthenticated(response: &TestResponse) {
             "type": "/problems/unauthorized",
             "title": "Unauthorized",
             "status": 401,
-            "code": "IAM_UNAUTHENTICATED",
+            "code": "IDENTITY_UNAUTHENTICATED",
         })
     );
 }

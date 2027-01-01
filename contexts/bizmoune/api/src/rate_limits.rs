@@ -91,8 +91,8 @@ pub(crate) fn fault(error: &Fault, faults: &dyn FaultReporter) -> Response {
 
 /// D31: 429 with `Retry-After`.
 fn rate_limited(retry_after: Duration) -> Response {
-    Problem::too_many_requests(codes::IAM_RATE_LIMITED_MESSAGE, retry_after)
-        .with_code(codes::IAM_RATE_LIMITED)
+    Problem::too_many_requests(codes::IDENTITY_RATE_LIMITED_MESSAGE, retry_after)
+        .with_code(codes::IDENTITY_RATE_LIMITED)
         .into_response()
 }
 

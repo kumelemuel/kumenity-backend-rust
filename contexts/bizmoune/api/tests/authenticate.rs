@@ -62,7 +62,7 @@ use tower::ServiceExt;
 const UNEXPECTED_PROBLEM: &str = r#"{"type":"/problems/unexpected","title":"Unexpected error","status":500,"code":"INTERNAL_ERROR"}"#;
 
 /// Body of every 401 of `protect` (D22).
-const UNAUTHENTICATED_PROBLEM: &str = r#"{"type":"/problems/unauthorized","title":"Unauthorized","status":401,"code":"IAM_UNAUTHENTICATED"}"#;
+const UNAUTHENTICATED_PROBLEM: &str = r#"{"type":"/problems/unauthorized","title":"Unauthorized","status":401,"code":"IDENTITY_UNAUTHENTICATED"}"#;
 
 const PROBLEM_JSON: &str = "application/problem+json";
 
@@ -263,7 +263,7 @@ fn protect_inserts_authenticated_account() {
     assert_eq!(sent.tokens, vec!["abc.def.ghi".to_string()]);
 }
 
-/// D22: the 401 carries a Problem with `IAM_UNAUTHENTICATED`.
+/// D22: the 401 carries a Problem with `IDENTITY_UNAUTHENTICATED`.
 #[test]
 fn protect_rejects_missing_token_with_401() {
     let sent = get_protected(alice, None);

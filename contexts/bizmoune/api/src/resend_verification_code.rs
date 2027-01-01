@@ -100,16 +100,16 @@ pub async fn resend(
 fn not_found(leaf: NotFound<ResendVerificationCodeResource>) -> Response {
     match leaf.resource {
         ResendVerificationCodeResource::Account => {
-            Problem::not_found(codes::IAM_ACCOUNT_NOT_FOUND_MESSAGE)
-                .with_code(codes::IAM_ACCOUNT_NOT_FOUND)
+            Problem::not_found(codes::IDENTITY_ACCOUNT_NOT_FOUND_MESSAGE)
+                .with_code(codes::IDENTITY_ACCOUNT_NOT_FOUND)
                 .into_response()
         }
     }
 }
 
 fn already_verified(_leaf: AlreadyVerified) -> Response {
-    Problem::conflict(codes::IAM_ACCOUNT_ALREADY_VERIFIED_MESSAGE)
-        .with_code(codes::IAM_ACCOUNT_ALREADY_VERIFIED)
+    Problem::conflict(codes::IDENTITY_ACCOUNT_ALREADY_VERIFIED_MESSAGE)
+        .with_code(codes::IDENTITY_ACCOUNT_ALREADY_VERIFIED)
         .into_response()
 }
 
@@ -268,7 +268,7 @@ mod tests {
 
     /// D27: as in verify.
     #[test]
-    fn an_account_not_found_returns_404_iam_account_not_found() {
+    fn an_account_not_found_returns_404_identity_account_not_found() {
         let endpoint = endpoint(
             || {
                 Err(Failure::expected(NotFound {
@@ -281,19 +281,19 @@ mod tests {
         assert_problem(
             endpoint.post("ana@example.com"),
             StatusCode::NOT_FOUND,
-            "IAM_ACCOUNT_NOT_FOUND",
+            "IDENTITY_ACCOUNT_NOT_FOUND",
             "No account was found with the provided information.",
         );
     }
 
     #[test]
-    fn an_already_verified_account_returns_409_iam_account_already_verified() {
+    fn an_already_verified_account_returns_409_identity_account_already_verified() {
         let endpoint = endpoint(|| Err(Failure::expected(AlreadyVerified)), d31());
 
         assert_problem(
             endpoint.post("ana@example.com"),
             StatusCode::CONFLICT,
-            "IAM_ACCOUNT_ALREADY_VERIFIED",
+            "IDENTITY_ACCOUNT_ALREADY_VERIFIED",
             "This account is already verified.",
         );
     }

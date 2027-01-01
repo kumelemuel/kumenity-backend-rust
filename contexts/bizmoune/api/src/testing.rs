@@ -156,6 +156,6 @@ pub fn assert_rate_limited(response: Response, retry_after: &str) {
     assert_eq!(response.headers()[RETRY_AFTER], retry_after);
     assert_eq!(
         body_of(response),
-        r#"{"type":"/problems/too-many-requests","title":"Too many requests","status":429,"detail":"Too many requests. Please try again later.","code":"IAM_RATE_LIMITED"}"#
+        r#"{"type":"/problems/too-many-requests","title":"Too many requests","status":429,"detail":"Too many requests. Please try again later.","code":"IDENTITY_RATE_LIMITED"}"#
     );
 }

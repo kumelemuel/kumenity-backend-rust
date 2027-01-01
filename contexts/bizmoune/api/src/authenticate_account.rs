@@ -92,15 +92,15 @@ pub async fn authenticate(
 /// One helper per leaf (ERR-4).
 fn sign_in_failed(_leaf: SignInFailed) -> Response {
     Problem::unauthorized()
-        .with_detail(codes::IAM_LOGIN_FAILED_MESSAGE)
-        .with_code(codes::IAM_LOGIN_FAILED)
+        .with_detail(codes::IDENTITY_LOGIN_FAILED_MESSAGE)
+        .with_code(codes::IDENTITY_LOGIN_FAILED)
         .into_response()
 }
 
 fn authentication_not_allowed(_leaf: AuthenticationNotAllowed) -> Response {
     Problem::unauthorized()
-        .with_detail(codes::IAM_CANNOT_AUTHENTICATE_MESSAGE)
-        .with_code(codes::IAM_CANNOT_AUTHENTICATE)
+        .with_detail(codes::IDENTITY_CANNOT_AUTHENTICATE_MESSAGE)
+        .with_code(codes::IDENTITY_CANNOT_AUTHENTICATE)
         .into_response()
 }
 
@@ -352,21 +352,21 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_in_failed_returns_401_iam_login_failed() {
+    fn a_sign_in_failed_returns_401_identity_login_failed() {
         assert_problem(
             respond(sign_in_failed),
             StatusCode::UNAUTHORIZED,
-            "IAM_LOGIN_FAILED",
+            "IDENTITY_LOGIN_FAILED",
             "The username or password is incorrect.",
         );
     }
 
     #[test]
-    fn an_authentication_not_allowed_returns_401_iam_cannot_authenticate() {
+    fn an_authentication_not_allowed_returns_401_identity_cannot_authenticate() {
         assert_problem(
             respond(|| Err(Failure::expected(AuthenticationNotAllowed))),
             StatusCode::UNAUTHORIZED,
-            "IAM_CANNOT_AUTHENTICATE",
+            "IDENTITY_CANNOT_AUTHENTICATE",
             "This account is not allowed to sign in at the moment.",
         );
     }

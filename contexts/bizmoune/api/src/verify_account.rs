@@ -85,38 +85,42 @@ pub async fn verify(
 /// One helper per leaf (ERR-4), naming every variant, with no wildcard.
 fn not_found(leaf: NotFound<VerifyAccountResource>) -> Response {
     match leaf.resource {
-        VerifyAccountResource::Account => Problem::not_found(codes::IAM_ACCOUNT_NOT_FOUND_MESSAGE)
-            .with_code(codes::IAM_ACCOUNT_NOT_FOUND)
-            .into_response(),
+        VerifyAccountResource::Account => {
+            Problem::not_found(codes::IDENTITY_ACCOUNT_NOT_FOUND_MESSAGE)
+                .with_code(codes::IDENTITY_ACCOUNT_NOT_FOUND)
+                .into_response()
+        }
     }
 }
 
 fn validation(leaf: Validation<VerifyAccountField>) -> Response {
     match leaf.field {
-        VerifyAccountField::Code => Problem::validation(codes::IAM_INVALID_CODE_VALIDATION_MESSAGE)
-            .with_code(codes::IAM_INVALID_CODE_VALIDATION)
-            .into_response(),
+        VerifyAccountField::Code => {
+            Problem::validation(codes::IDENTITY_INVALID_CODE_VALIDATION_MESSAGE)
+                .with_code(codes::IDENTITY_INVALID_CODE_VALIDATION)
+                .into_response()
+        }
     }
 }
 
 fn wrong_verification_code(_leaf: WrongVerificationCode) -> Response {
-    Problem::validation(codes::IAM_ACCOUNT_INVALID_VERIFICATION_MESSAGE)
-        .with_code(codes::IAM_ACCOUNT_INVALID_VERIFICATION)
+    Problem::validation(codes::IDENTITY_WRONG_VERIFICATION_CODE_MESSAGE)
+        .with_code(codes::IDENTITY_WRONG_VERIFICATION_CODE)
         .into_response()
 }
 
 /// D29: the code expired or ran out of attempts, the same answer for both.
 /// The client asks for a new one (`/auth/verification-code/resend`).
 fn code_expired(_leaf: CodeExpired) -> Response {
-    Problem::validation(codes::IAM_VERIFICATION_CODE_EXPIRED_MESSAGE)
-        .with_code(codes::IAM_VERIFICATION_CODE_EXPIRED)
+    Problem::validation(codes::IDENTITY_VERIFICATION_CODE_EXPIRED_MESSAGE)
+        .with_code(codes::IDENTITY_VERIFICATION_CODE_EXPIRED)
         .into_response()
 }
 
 /// D21: the account was already verified; a wrong code stays a 400.
 fn already_verified(_leaf: AlreadyVerified) -> Response {
-    Problem::conflict(codes::IAM_ACCOUNT_ALREADY_VERIFIED_MESSAGE)
-        .with_code(codes::IAM_ACCOUNT_ALREADY_VERIFIED)
+    Problem::conflict(codes::IDENTITY_ACCOUNT_ALREADY_VERIFIED_MESSAGE)
+        .with_code(codes::IDENTITY_ACCOUNT_ALREADY_VERIFIED)
         .into_response()
 }
 
@@ -279,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn an_account_not_found_returns_404_iam_account_not_found() {
+    fn an_account_not_found_returns_404_identity_account_not_found() {
         assert_problem(
             respond(|| {
                 Err(Failure::expected(NotFound {
@@ -287,13 +291,13 @@ mod tests {
                 }))
             }),
             StatusCode::NOT_FOUND,
-            "IAM_ACCOUNT_NOT_FOUND",
+            "IDENTITY_ACCOUNT_NOT_FOUND",
             "No account was found with the provided information.",
         );
     }
 
     #[test]
-    fn a_code_validation_returns_400_iam_invalid_code_validation() {
+    fn a_code_validation_returns_400_identity_invalid_code_validation() {
         assert_problem(
             respond(|| {
                 Err(Failure::expected(Validation {
@@ -301,7 +305,7 @@ mod tests {
                 }))
             }),
             StatusCode::BAD_REQUEST,
-            "IAM_INVALID_CODE_VALIDATION",
+            "IDENTITY_INVALID_CODE_VALIDATION",
             "The verification code is invalid.",
         );
     }
@@ -309,32 +313,32 @@ mod tests {
     /// D21: an account already verified is a 409, not the 400 of a wrong
     /// code.
     #[test]
-    fn an_already_verified_account_returns_409_iam_account_already_verified() {
+    fn an_already_verified_account_returns_409_identity_account_already_verified() {
         assert_problem(
             respond(|| Err(Failure::expected(AlreadyVerified))),
             StatusCode::CONFLICT,
-            "IAM_ACCOUNT_ALREADY_VERIFIED",
+            "IDENTITY_ACCOUNT_ALREADY_VERIFIED",
             "This account is already verified.",
         );
     }
 
     /// D29: an expired or spent code, the same 400 for both.
     #[test]
-    fn a_code_expired_returns_400_iam_verification_code_expired() {
+    fn a_code_expired_returns_400_identity_verification_code_expired() {
         assert_problem(
             respond(|| Err(Failure::expected(CodeExpired))),
             StatusCode::BAD_REQUEST,
-            "IAM_VERIFICATION_CODE_EXPIRED",
+            "IDENTITY_VERIFICATION_CODE_EXPIRED",
             "The verification code has expired. Please request a new one.",
         );
     }
 
     #[test]
-    fn a_wrong_verification_code_returns_400_iam_account_invalid_verification() {
+    fn a_wrong_verification_code_returns_400_identity_wrong_verification_code() {
         assert_problem(
             respond(|| Err(Failure::expected(WrongVerificationCode))),
             StatusCode::BAD_REQUEST,
-            "IAM_ACCOUNT_INVALID_VERIFICATION",
+            "IDENTITY_WRONG_VERIFICATION_CODE",
             "Verification process is invalid.",
         );
     }
