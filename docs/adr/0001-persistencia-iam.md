@@ -17,7 +17,7 @@
 > (D42 de `docs/roadmap.md`).
 
 > *(2027-01-01)* **D48 suma una tabla a la base `bizmoune`: `account_outbox`**
-> (`docs/roadmap.md`, #TBD). La cuenta y sus eventos se guardan en la misma
+> (`docs/roadmap.md`, #122). La cuenta y sus eventos se guardan en la misma
 > transacción, como ya preveía este ADR para los eventos. La decisión no
 > cambia: todo sigue en PostgreSQL, en la misma base. La fila guarda el
 > código de verificación sellado con AES-256-GCM (`IDENTITY_OUTBOX_KEY`),
