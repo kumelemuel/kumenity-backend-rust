@@ -184,7 +184,7 @@ async fn the_jwks_needs_no_token() {
 
     let response = send(&app, get(JWKS)).await;
 
-    assert_ne!(response.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw_body);
 }
 
 /// What a third party does: takes from the JWKS the key of the `kid` and

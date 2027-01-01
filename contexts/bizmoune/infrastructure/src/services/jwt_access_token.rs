@@ -199,6 +199,9 @@ impl JwtAccessTokenAdapter {
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
         validation.set_issuer(&[&issuer]);
         validation.set_audience(&[&issuer]);
+        // The server never writes `nbf`, but one in the future is not yet
+        // valid.
+        validation.validate_nbf = true;
         Self {
             keys,
             issuer,
@@ -688,6 +691,25 @@ mod tests {
                 "without {claim}: {result:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_token_not_yet_valid_is_invalid() {
+        let mut claims = claims_for(ALICE);
+        claims["nbf"] = json!(get_current_timestamp() + 3600);
+
+        assert_invalid(&service(), &signed(rs256_header(KID_A), &claims, KEY_A));
+    }
+
+    /// RFC 7515, §4.1.11: an extension in `crit` that the verifier does not
+    /// understand makes the token invalid. Fixed here in case the library
+    /// changes.
+    #[test]
+    fn a_token_with_an_unknown_crit_is_invalid() {
+        let mut header = rs256_header(KID_A);
+        header.crit = Some(vec!["an-unknown-extension".to_string()]);
+
+        assert_invalid(&service(), &signed(header, &claims_for(ALICE), KEY_A));
     }
 
     #[test]

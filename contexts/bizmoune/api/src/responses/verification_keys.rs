@@ -5,7 +5,7 @@ use serde::Serialize;
 
 /// A JWK Set (RFC 7517, §5): the public keys that verify the access tokens.
 #[derive(Serialize)]
-pub struct JwkSetHttpResponse {
+pub struct ListVerificationKeysHttpResponse {
     pub keys: Vec<RsaJwkHttpResponse>,
 }
 
@@ -22,7 +22,7 @@ pub struct RsaJwkHttpResponse {
     pub e: String,
 }
 
-impl From<ListVerificationKeysResponse> for JwkSetHttpResponse {
+impl From<ListVerificationKeysResponse> for ListVerificationKeysHttpResponse {
     fn from(dto: ListVerificationKeysResponse) -> Self {
         Self {
             keys: dto.keys.into_iter().map(RsaJwkHttpResponse::from).collect(),

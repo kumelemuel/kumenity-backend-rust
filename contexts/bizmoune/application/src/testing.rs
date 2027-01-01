@@ -458,11 +458,12 @@ pub struct FakeAccessTokenAdapter {
 }
 
 impl FakeAccessTokenAdapter {
-    /// The `kid` of the one key `verification_keys` answers.
-    pub const KID: &str = "fake-verification-key";
-    /// Its modulus (`n`), opaque: the double does not sign with it.
+    /// The `kid` of the two keys `verification_keys` answers, in order:
+    /// the one that signs and one that only verifies, as after a rotation.
+    pub const KIDS: [&str; 2] = ["fake-active-key", "fake-previous-key"];
+    /// Their modulus (`n`), opaque: the double does not sign with it.
     pub const MODULUS: &str = "ZmFrZS1tb2R1bHVz";
-    /// Its public exponent (`e`): 65537.
+    /// Their public exponent (`e`): 65537.
     pub const EXPONENT: &str = "AQAB";
 
     pub fn new() -> Self {
@@ -546,12 +547,15 @@ impl AccessTokenService for FakeAccessTokenAdapter {
     fn verification_keys(&self) -> BoxFuture<'_, Result<Vec<VerificationKey>, Fault>> {
         Box::pin(async move {
             self.check(AccessTokenOperation::VerificationKeys)?;
-            Ok(vec![VerificationKey {
-                kid: Self::KID.to_string(),
-                alg: "RS256".to_string(),
-                modulus: Self::MODULUS.to_string(),
-                exponent: Self::EXPONENT.to_string(),
-            }])
+            Ok(Self::KIDS
+                .iter()
+                .map(|kid| VerificationKey {
+                    kid: kid.to_string(),
+                    alg: "RS256".to_string(),
+                    modulus: Self::MODULUS.to_string(),
+                    exponent: Self::EXPONENT.to_string(),
+                })
+                .collect())
         })
     }
 }

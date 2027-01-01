@@ -44,9 +44,7 @@ use bizmoune_application::{
     },
     queries::{
         identify_account::{IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResponse},
-        list_verification_keys::{
-            ListVerificationKeysError, ListVerificationKeysQuery, ListVerificationKeysResponse,
-        },
+        list_verification_keys::{ListVerificationKeysQuery, ListVerificationKeysResponse},
         verify_access_token::{
             VerifyAccessTokenError, VerifyAccessTokenQuery, VerifyAccessTokenResponse,
         },
@@ -121,9 +119,8 @@ impl ListVerificationKeysUseCase for StubListVerificationKeysUseCase {
     fn execute(
         &self,
         _query: ListVerificationKeysQuery,
-    ) -> BoxFuture<'_, Result<ListVerificationKeysResponse, Failure<ListVerificationKeysError>>>
-    {
-        unreached()
+    ) -> BoxFuture<'_, Result<ListVerificationKeysResponse, Fault>> {
+        Box::pin(ready(Err(Fault::new("not reached"))))
     }
 }
 

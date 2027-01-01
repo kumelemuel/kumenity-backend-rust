@@ -1,4 +1,4 @@
-use super::{rate_limits::fault, responses::verification_keys::JwkSetHttpResponse};
+use super::{rate_limits::fault, responses::verification_keys::ListVerificationKeysHttpResponse};
 use axum::{
     Json,
     extract::State,
@@ -9,7 +9,7 @@ use bizmoune_application::{
     ports::inbound::list_verification_keys_use_case::ListVerificationKeysUseCase,
     queries::list_verification_keys::ListVerificationKeysQuery,
 };
-use kernel::{Failure, FaultReporter};
+use kernel::FaultReporter;
 use std::sync::Arc;
 
 /// What `jwks` needs: its use case and the reporter of tree B.
@@ -23,12 +23,14 @@ pub struct ListVerificationKeysState {
 /// verify the access tokens, without authentication. Anyone can verify a
 /// token with it; nobody can issue one.
 pub async fn jwks(State(state): State<ListVerificationKeysState>) -> Response {
-    // Exhaustive `fold` of the contract into the transport (ERR-4.5): the
-    // contract has no expected error.
+    // The contract has no tree A (ERR-1): a key set or a `Fault`.
     match state.use_case.execute(ListVerificationKeysQuery).await {
-        Ok(keys) => (StatusCode::OK, Json(JwkSetHttpResponse::from(keys))).into_response(),
-        Err(Failure::Expected(error)) => match error {},
-        Err(Failure::Unexpected(error)) => fault(&error, state.faults.as_ref()),
+        Ok(keys) => (
+            StatusCode::OK,
+            Json(ListVerificationKeysHttpResponse::from(keys)),
+        )
+            .into_response(),
+        Err(error) => fault(&error, state.faults.as_ref()),
     }
 }
 
@@ -39,15 +41,13 @@ mod tests {
         *,
     };
     use bizmoune_application::{
-        queries::list_verification_keys::{
-            ListVerificationKeysError, ListVerificationKeysResponse, PublishedVerificationKey,
-        },
+        queries::list_verification_keys::{ListVerificationKeysResponse, PublishedVerificationKey},
         testing::block_on,
     };
     use kernel::{BoxFuture, Fault};
     use std::future::ready;
 
-    type Outcome = Result<ListVerificationKeysResponse, Failure<ListVerificationKeysError>>;
+    type Outcome = Result<ListVerificationKeysResponse, Fault>;
 
     struct StubListVerificationKeysUseCase(fn() -> Outcome);
 
@@ -105,10 +105,7 @@ mod tests {
     fn a_fault_returns_500_with_the_unexpected_problem_and_reports_it() {
         let faults = Arc::new(SpyFaultReporterAdapter::default());
 
-        let response = respond(
-            || Err(Failure::Unexpected(Fault::new("key store unreachable"))),
-            faults.clone(),
-        );
+        let response = respond(|| Err(Fault::new("key store unreachable")), faults.clone());
 
         assert_unexpected_problem(response);
         assert_eq!(faults.reported(), vec!["key store unreachable".to_string()]);

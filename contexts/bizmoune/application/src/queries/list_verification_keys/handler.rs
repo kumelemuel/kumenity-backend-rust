@@ -3,10 +3,9 @@ use super::{
         inbound::list_verification_keys_use_case::ListVerificationKeysUseCase,
         outbound::access_token_service::AccessTokenService,
     },
-    ListVerificationKeysError, ListVerificationKeysQuery, ListVerificationKeysResponse,
-    PublishedVerificationKey,
+    ListVerificationKeysQuery, ListVerificationKeysResponse, PublishedVerificationKey,
 };
-use kernel::{BoxFuture, Failure};
+use kernel::{BoxFuture, Fault};
 use std::sync::Arc;
 
 /// Orchestrates (HEX-7): asks the service for its public keys and maps
@@ -25,10 +24,8 @@ impl ListVerificationKeysUseCase for ListVerificationKeysHandler {
     fn execute(
         &self,
         _query: ListVerificationKeysQuery,
-    ) -> BoxFuture<'_, Result<ListVerificationKeysResponse, Failure<ListVerificationKeysError>>>
-    {
+    ) -> BoxFuture<'_, Result<ListVerificationKeysResponse, Fault>> {
         Box::pin(async move {
-            // `?` propagates the `Fault` as tree B.
             let keys = self.access_tokens.verification_keys().await?;
             Ok(ListVerificationKeysResponse {
                 keys: keys
@@ -52,9 +49,7 @@ mod tests {
         *,
     };
 
-    fn list(
-        access_tokens: FakeAccessTokenAdapter,
-    ) -> Result<ListVerificationKeysResponse, Failure<ListVerificationKeysError>> {
+    fn list(access_tokens: FakeAccessTokenAdapter) -> Result<ListVerificationKeysResponse, Fault> {
         block_on(
             ListVerificationKeysHandler::new(Arc::new(access_tokens))
                 .execute(ListVerificationKeysQuery),
@@ -62,18 +57,19 @@ mod tests {
     }
 
     #[test]
-    fn answers_every_key_of_the_service() {
+    fn answers_every_key_of_the_service_in_order() {
         let result = list(FakeAccessTokenAdapter::new());
 
+        let published = |kid: &str| PublishedVerificationKey {
+            kid: kid.to_string(),
+            alg: "RS256".to_string(),
+            modulus: FakeAccessTokenAdapter::MODULUS.to_string(),
+            exponent: FakeAccessTokenAdapter::EXPONENT.to_string(),
+        };
         assert_eq!(
             result.ok(),
             Some(ListVerificationKeysResponse {
-                keys: vec![PublishedVerificationKey {
-                    kid: FakeAccessTokenAdapter::KID.to_string(),
-                    alg: "RS256".to_string(),
-                    modulus: FakeAccessTokenAdapter::MODULUS.to_string(),
-                    exponent: FakeAccessTokenAdapter::EXPONENT.to_string(),
-                }],
+                keys: FakeAccessTokenAdapter::KIDS.map(published).to_vec(),
             })
         );
     }
@@ -83,6 +79,6 @@ mod tests {
         let result =
             list(FakeAccessTokenAdapter::new().failing_on(AccessTokenOperation::VerificationKeys));
 
-        assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
+        assert!(result.is_err(), "{result:?}");
     }
 }
