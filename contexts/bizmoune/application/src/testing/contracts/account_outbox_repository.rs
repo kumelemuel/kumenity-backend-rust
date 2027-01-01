@@ -383,6 +383,32 @@ pub async fn a_processed_event_is_never_claimed_again<
     assert_eq!(claim(&outbox, at(3600)).await, Vec::new());
 }
 
+/// Procesar otra vez un evento ya procesado no falla ni lo cambia: con
+/// varias instancias, o con un turno vencido, otra pudo procesarlo antes. Lo
+/// mismo un reintento: no lo devuelve a la cola.
+pub async fn a_processed_event_ignores_a_second_mark_and_a_retry<
+    R: AccountRepository,
+    O: AccountOutboxRepository,
+    F: Future<Output = (R, O)>,
+>(
+    new_adapters: impl Fn() -> F,
+) {
+    let (adapter, outbox) = new_adapters().await;
+    insert(&adapter, &created("ana", 7)).await;
+    let claimed = claim(&outbox, at(1)).await;
+    outbox
+        .mark_processed(claimed[0].id)
+        .await
+        .expect("contrato: mark_processed no falla con un id tomado");
+
+    let marked_again = outbox.mark_processed(claimed[0].id).await;
+    let retried = outbox.schedule_retry(claimed[0].id, 1, at(2)).await;
+
+    assert!(marked_again.is_ok(), "{marked_again:?}");
+    assert!(retried.is_ok(), "{retried:?}");
+    assert_eq!(claim(&outbox, at(3600)).await, Vec::new());
+}
+
 /// Un evento que falló vuelve en su turno, con sus intentos, y no antes.
 pub async fn a_retried_event_is_due_at_its_retry_time<
     R: AccountRepository,
@@ -508,6 +534,12 @@ macro_rules! account_outbox_repository_contract {
             $(#[$attribute])*
             fn a_processed_event_is_never_claimed_again() {
                 ($run)(contract::a_processed_event_is_never_claimed_again(|| async { $new_adapters }));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn a_processed_event_ignores_a_second_mark_and_a_retry() {
+                ($run)(contract::a_processed_event_ignores_a_second_mark_and_a_retry(|| async { $new_adapters }));
             }
 
             #[test]

@@ -68,7 +68,7 @@ impl IssueVerificationCodeWorkflow {
 mod tests {
     use super::{
         super::super::super::testing::{
-            FakeClockAdapter, FakeVerificationCodeSealingAdapter, FixedVerificationCodeAdapter,
+            FakeClockAdapter, FixedVerificationCodeAdapter, FixedVerificationCodeSealingAdapter,
             SpyVerificationCodeHashingAdapter, block_on,
         },
         *,
@@ -86,7 +86,7 @@ mod tests {
     fn workflow_with(
         codes: FixedVerificationCodeAdapter,
         hasher: Arc<SpyVerificationCodeHashingAdapter>,
-        sealer: FakeVerificationCodeSealingAdapter,
+        sealer: FixedVerificationCodeSealingAdapter,
     ) -> IssueVerificationCodeWorkflow {
         IssueVerificationCodeWorkflow::new(
             Arc::new(codes),
@@ -100,7 +100,7 @@ mod tests {
         workflow_with(
             codes,
             Arc::new(SpyVerificationCodeHashingAdapter::new()),
-            FakeVerificationCodeSealingAdapter::new(),
+            FixedVerificationCodeSealingAdapter::new(),
         )
     }
 
@@ -113,7 +113,7 @@ mod tests {
             workflow_with(
                 FixedVerificationCodeAdapter::new(456_456),
                 hasher.clone(),
-                FakeVerificationCodeSealingAdapter::new(),
+                FixedVerificationCodeSealingAdapter::new(),
             )
             .run(&account()),
         )
@@ -135,7 +135,7 @@ mod tests {
         );
         assert_eq!(
             issued.sealed,
-            FakeVerificationCodeSealingAdapter::sealed_of(456_456)
+            FixedVerificationCodeSealingAdapter::sealed_of(456_456)
         );
         assert_eq!(issued.issued_at, now());
     }
@@ -164,7 +164,7 @@ mod tests {
             workflow_with(
                 FixedVerificationCodeAdapter::new(456_456),
                 Arc::new(SpyVerificationCodeHashingAdapter::failing()),
-                FakeVerificationCodeSealingAdapter::new(),
+                FixedVerificationCodeSealingAdapter::new(),
             )
             .run(&account()),
         );
@@ -178,7 +178,7 @@ mod tests {
             workflow_with(
                 FixedVerificationCodeAdapter::new(456_456),
                 Arc::new(SpyVerificationCodeHashingAdapter::new()),
-                FakeVerificationCodeSealingAdapter::failing(),
+                FixedVerificationCodeSealingAdapter::failing(),
             )
             .run(&account()),
         );

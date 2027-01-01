@@ -59,9 +59,11 @@ use kernel::{Failure, IdGenerator};
 use std::{future::Future, sync::Arc, time::SystemTime};
 
 /// Runs a future on a real, single-threaded tokio runtime, like the Argon2
-/// battery: the hasher works on tokio's blocking pool, which needs one.
+/// battery: the hasher works on tokio's blocking pool, which needs one, and
+/// the dispatcher bounds each event with a tokio timer (`EVENT_TIMEOUT`).
 fn on_tokio<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
+        .enable_time()
         .build()
         .expect("invariante: el runtime de tokio de los tests arranca")
         .block_on(future)

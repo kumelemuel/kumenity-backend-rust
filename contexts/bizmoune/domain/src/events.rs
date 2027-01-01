@@ -1,7 +1,7 @@
 //! Domain events of `Account` (HEX-7, D48).
 
 use super::model::account::{
-    account_id::AccountId, email::Email, pending_code::CODE_LIFETIME, sealed_code::SealedCode,
+    account_id::AccountId, email::Email, pending_code::is_past_lifetime, sealed_code::SealedCode,
 };
 use kernel::DomainEvent;
 use std::time::SystemTime;
@@ -28,17 +28,17 @@ pub struct VerificationCodeIssued {
 
 impl VerificationCodeIssued {
     /// Past `CODE_LIFETIME` at `now`, as the code it carries (D24): the
-    /// code no longer confirms, so it is not worth delivering (D48). A `now`
-    /// before the issue (a clock that went back) counts as no time passed.
+    /// code no longer confirms, so it is not worth delivering (D48). The same
+    /// rule as the pending code (`is_past_lifetime`).
     pub fn is_expired(&self, now: SystemTime) -> bool {
-        now.duration_since(self.issued_at)
-            .is_ok_and(|age| age > CODE_LIFETIME)
+        is_past_lifetime(self.issued_at, now)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::account::pending_code::CODE_LIFETIME;
     use std::time::Duration;
 
     fn issued_at() -> SystemTime {

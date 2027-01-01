@@ -145,9 +145,9 @@ impl RegisterAccountUseCase for RegisterAccountHandler {
 mod tests {
     use super::{
         super::super::super::testing::{
-            AccountOperation, FakeAccountAdapter, FakeClockAdapter,
-            FakeVerificationCodeSealingAdapter, FixedIdGeneratorAdapter,
-            FixedPasswordHashingAdapter, FixedVerificationCodeAdapter, PasswordHashingOperation,
+            AccountOperation, FakeAccountAdapter, FakeClockAdapter, FixedIdGeneratorAdapter,
+            FixedPasswordHashingAdapter, FixedVerificationCodeAdapter,
+            FixedVerificationCodeSealingAdapter, PasswordHashingOperation,
             SpyVerificationCodeHashingAdapter, block_on,
         },
         *,
@@ -189,7 +189,7 @@ mod tests {
         Arc::new(IssueVerificationCodeWorkflow::new(
             Arc::new(codes),
             Arc::new(SpyVerificationCodeHashingAdapter::new()),
-            Arc::new(FakeVerificationCodeSealingAdapter::new()),
+            Arc::new(FixedVerificationCodeSealingAdapter::new()),
             Arc::new(FakeClockAdapter::at(now())),
         ))
     }
@@ -206,7 +206,7 @@ mod tests {
             draft,
             HashedPassword::new(HASH.to_string()).expect("invariante: hash de prueba válido"),
             SpyVerificationCodeHashingAdapter::digest_of(CODE),
-            FakeVerificationCodeSealingAdapter::sealed_of(CODE),
+            FixedVerificationCodeSealingAdapter::sealed_of(CODE),
             now(),
         )
     }
@@ -242,7 +242,7 @@ mod tests {
                 VerificationCodeIssued {
                     account_id: AccountId::new(ID.to_string()),
                     email: Email::new("john@example.com".to_string()).expect("a valid email"),
-                    sealed_code: FakeVerificationCodeSealingAdapter::sealed_of(CODE),
+                    sealed_code: FixedVerificationCodeSealingAdapter::sealed_of(CODE),
                     issued_at: now(),
                 }
             )]
@@ -291,7 +291,7 @@ mod tests {
         let issuance = Arc::new(IssueVerificationCodeWorkflow::new(
             Arc::new(FixedVerificationCodeAdapter::new(CODE)),
             hasher.clone(),
-            Arc::new(FakeVerificationCodeSealingAdapter::new()),
+            Arc::new(FixedVerificationCodeSealingAdapter::new()),
             Arc::new(FakeClockAdapter::at(now())),
         ));
 

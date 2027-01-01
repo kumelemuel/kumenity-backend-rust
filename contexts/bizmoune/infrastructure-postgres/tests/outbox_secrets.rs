@@ -9,7 +9,7 @@ use bizmoune_application::{
     ports::outbound::{
         account_outbox_repository::AccountOutboxRepository, account_repository::AccountRepository,
     },
-    testing::FakeVerificationCodeSealingAdapter,
+    testing::FixedVerificationCodeSealingAdapter,
 };
 use bizmoune_domain::model::account::{
     Account, account_factory::AccountFactory, account_id::AccountId, code_digest::CodeDigest,
@@ -39,7 +39,7 @@ fn created() -> Account {
             .expect("invariante: borrador de prueba válido"),
         HashedPassword::new(HASH.into()).expect("invariante: hash de prueba válido"),
         CodeDigest::new([1; CodeDigest::LEN]),
-        FakeVerificationCodeSealingAdapter::sealed_of(CODE),
+        FixedVerificationCodeSealingAdapter::sealed_of(CODE),
         now(),
     )
 }
@@ -94,7 +94,7 @@ fn the_outbox_never_stores_the_code_in_clear() {
         assert_eq!(
             sealed_codes(&mut connection).await,
             [Some(
-                FakeVerificationCodeSealingAdapter::sealed_of(CODE)
+                FixedVerificationCodeSealingAdapter::sealed_of(CODE)
                     .as_bytes()
                     .to_vec()
             )]

@@ -64,7 +64,7 @@ impl AccountEventSubscriber for DeliverVerificationCodeSubscriber {
 mod tests {
     use super::{
         super::super::testing::{
-            FakeClockAdapter, FakeVerificationCodeSealingAdapter,
+            FakeClockAdapter, FixedVerificationCodeSealingAdapter,
             SpyVerificationCodeDeliveryAdapter, block_on,
         },
         *,
@@ -93,7 +93,7 @@ mod tests {
 
     fn subscriber_at(
         now: SystemTime,
-        sealing: FakeVerificationCodeSealingAdapter,
+        sealing: FixedVerificationCodeSealingAdapter,
         delivery: Arc<SpyVerificationCodeDeliveryAdapter>,
     ) -> DeliverVerificationCodeSubscriber {
         DeliverVerificationCodeSubscriber::new(
@@ -104,7 +104,7 @@ mod tests {
     }
 
     fn subscriber(
-        sealing: FakeVerificationCodeSealingAdapter,
+        sealing: FixedVerificationCodeSealingAdapter,
         delivery: Arc<SpyVerificationCodeDeliveryAdapter>,
     ) -> DeliverVerificationCodeSubscriber {
         subscriber_at(issued_at(), sealing, delivery)
@@ -118,10 +118,10 @@ mod tests {
         let result = block_on(
             subscriber_at(
                 issued_at() + CODE_LIFETIME,
-                FakeVerificationCodeSealingAdapter::new(),
+                FixedVerificationCodeSealingAdapter::new(),
                 delivery.clone(),
             )
-            .on(&issued(FakeVerificationCodeSealingAdapter::sealed_of(
+            .on(&issued(FixedVerificationCodeSealingAdapter::sealed_of(
                 424_242,
             ))),
         );
@@ -140,10 +140,10 @@ mod tests {
         let result = block_on(
             subscriber_at(
                 issued_at() + CODE_LIFETIME + Duration::from_secs(1),
-                FakeVerificationCodeSealingAdapter::failing(),
+                FixedVerificationCodeSealingAdapter::failing(),
                 delivery.clone(),
             )
-            .on(&issued(FakeVerificationCodeSealingAdapter::sealed_of(
+            .on(&issued(FixedVerificationCodeSealingAdapter::sealed_of(
                 424_242,
             ))),
         );
@@ -158,8 +158,8 @@ mod tests {
         let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
 
         let result = block_on(
-            subscriber(FakeVerificationCodeSealingAdapter::new(), delivery.clone()).on(&issued(
-                FakeVerificationCodeSealingAdapter::sealed_of(424_242),
+            subscriber(FixedVerificationCodeSealingAdapter::new(), delivery.clone()).on(&issued(
+                FixedVerificationCodeSealingAdapter::sealed_of(424_242),
             )),
         );
 
@@ -176,7 +176,7 @@ mod tests {
         let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
 
         let result = block_on(
-            subscriber(FakeVerificationCodeSealingAdapter::new(), delivery.clone())
+            subscriber(FixedVerificationCodeSealingAdapter::new(), delivery.clone())
                 .on(&issued(SealedCode::new(b"not sealed".to_vec()))),
         );
 
@@ -190,10 +190,10 @@ mod tests {
 
         let result = block_on(
             subscriber(
-                FakeVerificationCodeSealingAdapter::failing(),
+                FixedVerificationCodeSealingAdapter::failing(),
                 delivery.clone(),
             )
-            .on(&issued(FakeVerificationCodeSealingAdapter::sealed_of(
+            .on(&issued(FixedVerificationCodeSealingAdapter::sealed_of(
                 424_242,
             ))),
         );
@@ -208,10 +208,10 @@ mod tests {
     fn fails_when_the_delivery_fails() {
         let result = block_on(
             subscriber(
-                FakeVerificationCodeSealingAdapter::new(),
+                FixedVerificationCodeSealingAdapter::new(),
                 Arc::new(SpyVerificationCodeDeliveryAdapter::failing()),
             )
-            .on(&issued(FakeVerificationCodeSealingAdapter::sealed_of(
+            .on(&issued(FixedVerificationCodeSealingAdapter::sealed_of(
                 424_242,
             ))),
         );

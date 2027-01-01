@@ -430,6 +430,26 @@ fn outbox_id(id: u64) -> Result<i64, Fault> {
     i64::try_from(id).map_err(|_| Fault::new("id de outbox fuera de rango"))
 }
 
+impl PostgresAccountOutboxAdapter {
+    /// Después de un `UPDATE` que no tocó ninguna fila pendiente: `Ok` si el
+    /// evento existe y ya se procesó (otra instancia se adelantó, contrato),
+    /// `Fault` si el id no existe.
+    async fn already_processed(&self, id: u64, operation: &str) -> Result<(), Fault> {
+        let processed: Option<bool> =
+            sqlx::query_scalar("SELECT processed_at IS NOT NULL FROM account_outbox WHERE id = $1")
+                .bind(outbox_id(id)?)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(fault)?;
+        match processed {
+            Some(true) => Ok(()),
+            _ => Err(Fault::new(format!(
+                "{operation} de un id de outbox desconocido"
+            ))),
+        }
+    }
+}
+
 impl AccountOutboxRepository for PostgresAccountOutboxAdapter {
     /// Toma y corre el turno en un solo `UPDATE`, con `FOR UPDATE SKIP
     /// LOCKED`: dos despachadores a la vez no toman el mismo evento.
@@ -463,7 +483,8 @@ impl AccountOutboxRepository for PostgresAccountOutboxAdapter {
         })
     }
 
-    /// Marca el evento y borra su código sellado (D48).
+    /// Marca el evento y borra su código sellado (D48). Uno ya procesado
+    /// queda como está (contrato).
     fn mark_processed<'a>(&'a self, id: u64) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
             let updated = sqlx::query(
@@ -476,9 +497,7 @@ impl AccountOutboxRepository for PostgresAccountOutboxAdapter {
             .map_err(fault)?
             .rows_affected();
             if updated == 0 {
-                return Err(Fault::new(
-                    "mark_processed de un evento que no está pendiente",
-                ));
+                return self.already_processed(id, "mark_processed").await;
             }
             Ok(())
         })
@@ -504,9 +523,7 @@ impl AccountOutboxRepository for PostgresAccountOutboxAdapter {
             .map_err(fault)?
             .rows_affected();
             if updated == 0 {
-                return Err(Fault::new(
-                    "schedule_retry de un evento que no está pendiente",
-                ));
+                return self.already_processed(id, "schedule_retry").await;
             }
             Ok(())
         })

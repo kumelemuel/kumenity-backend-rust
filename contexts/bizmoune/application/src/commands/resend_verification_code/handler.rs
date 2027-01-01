@@ -113,9 +113,8 @@ impl ResendVerificationCodeUseCase for ResendVerificationCodeHandler {
 mod tests {
     use super::{
         super::super::super::testing::{
-            AccountOperation, FakeAccountAdapter, FakeClockAdapter,
-            FakeVerificationCodeSealingAdapter, FixedVerificationCodeAdapter,
-            SpyVerificationCodeHashingAdapter, block_on,
+            AccountOperation, FakeAccountAdapter, FakeClockAdapter, FixedVerificationCodeAdapter,
+            FixedVerificationCodeSealingAdapter, SpyVerificationCodeHashingAdapter, block_on,
         },
         *,
     };
@@ -169,7 +168,7 @@ mod tests {
         let issuance = Arc::new(IssueVerificationCodeWorkflow::new(
             codes,
             Arc::new(SpyVerificationCodeHashingAdapter::new()),
-            Arc::new(FakeVerificationCodeSealingAdapter::new()),
+            Arc::new(FixedVerificationCodeSealingAdapter::new()),
             Arc::new(FakeClockAdapter::at(now())),
         ));
         block_on(ResendVerificationCodeHandler::new(repo, issuance).execute(command))
@@ -191,7 +190,7 @@ mod tests {
             .map(|event| match event {
                 AccountEvent::VerificationCodeIssued(issued) => {
                     let code = block_on(
-                        FakeVerificationCodeSealingAdapter::new()
+                        FixedVerificationCodeSealingAdapter::new()
                             .open(&issued.account_id, &issued.sealed_code),
                     )
                     .expect("invariante: lo selló el doble");
@@ -245,7 +244,7 @@ mod tests {
         let issuance = Arc::new(IssueVerificationCodeWorkflow::new(
             Arc::new(FixedVerificationCodeAdapter::new(NEW_CODE)),
             hasher.clone(),
-            Arc::new(FakeVerificationCodeSealingAdapter::new()),
+            Arc::new(FixedVerificationCodeSealingAdapter::new()),
             Arc::new(FakeClockAdapter::at(now())),
         ));
 

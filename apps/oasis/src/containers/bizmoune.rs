@@ -161,17 +161,17 @@ impl BizmouneAdapters {
     /// Doubles of `bizmoune_application::testing`: healthy, without real I/O.
     pub(crate) fn doubles() -> Self {
         use bizmoune_application::testing::{
-            FakeAccessTokenAdapter, FakeAccountAdapter, FakeClockAdapter,
-            FakeVerificationCodeSealingAdapter, FixedIdGeneratorAdapter,
+            FakeAccessTokenAdapter, FakeAccountAdapter, FakeClockAdapter, FixedIdGeneratorAdapter,
             FixedPasswordHashingAdapter, FixedVerificationCodeAdapter,
-            SpyVerificationCodeDeliveryAdapter, SpyVerificationCodeHashingAdapter,
+            FixedVerificationCodeSealingAdapter, SpyVerificationCodeDeliveryAdapter,
+            SpyVerificationCodeHashingAdapter,
         };
 
         let accounts = FakeAccountAdapter::empty();
         Self {
             outbox: Arc::new(accounts.outbox_adapter()),
             accounts: Arc::new(accounts),
-            code_sealing: Arc::new(FakeVerificationCodeSealingAdapter::new()),
+            code_sealing: Arc::new(FixedVerificationCodeSealingAdapter::new()),
             password_hasher: Arc::new(FixedPasswordHashingAdapter::new()),
             ids: Arc::new(FixedIdGeneratorAdapter(
                 "6f1c1a9e-3a3e-4d7b-9d0c-2f5b0f6a7c11",

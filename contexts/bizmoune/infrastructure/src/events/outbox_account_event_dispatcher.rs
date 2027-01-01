@@ -10,10 +10,16 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::watch;
 
 /// How many events one pass takes at most.
-pub const BATCH: usize = 50;
+pub const BATCH: usize = 10;
+/// How long the subscribers have for one event: past it, the event counts as
+/// failed and is scheduled again. It bounds a pass, so that `LEASE` covers it.
+pub const EVENT_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a taken event stays taken (D48): if the process dies before
-/// answering, another pass takes it again after that. At least once.
-pub const LEASE: Duration = Duration::from_secs(60);
+/// answering, another pass takes it again after that. At least once. It
+/// covers a whole pass (`BATCH` events of `EVENT_TIMEOUT` each, with room
+/// for the outbox), so no other dispatcher takes an event of a pass still
+/// in course.
+pub const LEASE: Duration = Duration::from_secs(6 * 60);
 /// How long the loop waits when there was nothing to do.
 pub const POLL: Duration = Duration::from_secs(1);
 /// The first wait after a failed delivery; it doubles with each failure.
@@ -82,7 +88,8 @@ impl OutboxAccountEventDispatcher {
 
     /// One pass over the events due now. Fails with the `Fault` of the outbox
     /// (to take, mark or schedule); the `Fault` of a subscriber is reported
-    /// and the event scheduled again.
+    /// and the event scheduled again. Runs on tokio with its timers: each
+    /// event has `EVENT_TIMEOUT`.
     pub async fn dispatch_due(&self) -> Result<Dispatched, Fault> {
         self.dispatch(|| false).await
     }
@@ -101,7 +108,14 @@ impl OutboxAccountEventDispatcher {
             if stopping() {
                 break;
             }
-            match self.hand(&entry).await {
+            let handed = tokio::time::timeout(EVENT_TIMEOUT, self.hand(&entry))
+                .await
+                .unwrap_or_else(|_| {
+                    Err(Fault::new(
+                        "outbox: the subscribers took longer than the event timeout",
+                    ))
+                });
+            match handed {
                 Ok(()) => {
                     self.outbox.mark_processed(entry.id).await?;
                     dispatched.delivered += 1;
@@ -166,7 +180,8 @@ mod tests {
     use bizmoune_application::{
         ports::outbound::account_repository::AccountRepository,
         testing::{
-            FakeAccountAdapter, FakeAccountOutboxAdapter, FakeClockAdapter, SpyFaultReporterAdapter,
+            AccountOperation, FakeAccountAdapter, FakeAccountOutboxAdapter, FakeClockAdapter,
+            SpyFaultReporterAdapter,
         },
     };
     use bizmoune_domain::{
@@ -186,6 +201,8 @@ mod tests {
     #[derive(Default)]
     struct SpyAccountEventSubscriber {
         failing: std::sync::atomic::AtomicBool,
+        /// `on` never answers: a mail server that hangs.
+        hanging: bool,
         received: Mutex<Vec<AccountEvent>>,
     }
 
@@ -199,6 +216,14 @@ mod tests {
             let spy = Self::default();
             spy.set_failing(true);
             spy
+        }
+
+        /// Each `on` records the event and never answers.
+        pub fn hanging() -> Self {
+            Self {
+                hanging: true,
+                ..Self::default()
+            }
         }
 
         pub fn set_failing(&self, failing: bool) {
@@ -222,6 +247,9 @@ mod tests {
                     .lock()
                     .expect("invariante: mutex sin envenenar")
                     .push(event.clone());
+                if self.hanging {
+                    std::future::pending::<()>().await;
+                }
                 if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
                     return Err(Fault::new("spy account event subscriber outage"));
                 }
@@ -294,6 +322,94 @@ mod tests {
             .to_vec();
 
         assert_eq!(delays, [1, 2, 4, 8, 256, 300, 300, 300]);
+    }
+
+    /// D48: the lease of an event outlasts the longest pass, so no other
+    /// dispatcher takes an event of a pass still in course.
+    #[test]
+    fn the_lease_covers_a_whole_pass_at_the_event_timeout() {
+        let longest_pass = EVENT_TIMEOUT * u32::try_from(BATCH).expect("a small batch");
+
+        assert!(LEASE > longest_pass, "{LEASE:?} <= {longest_pass:?}");
+    }
+
+    /// A subscriber that hangs does not hold the pass: past `EVENT_TIMEOUT`
+    /// the event counts as failed, is reported and comes back in its retry.
+    #[tokio::test(start_paused = true)]
+    async fn a_subscriber_that_hangs_fails_the_event_after_its_timeout() {
+        let hanging = Arc::new(SpyAccountEventSubscriber::hanging());
+        let setup = setup(vec![hanging.clone()]);
+        register(&setup, "ana").await;
+
+        let started = tokio::time::Instant::now();
+        let dispatched = setup.dispatcher.dispatch_due().await.expect("dispatches");
+        let waited = started.elapsed();
+        setup.clock.advance(retry_delay(1));
+        let retried = setup.dispatcher.dispatch_due().await.expect("dispatches");
+
+        assert_eq!((dispatched.claimed, dispatched.failed), (1, 1));
+        assert_eq!(waited, EVENT_TIMEOUT);
+        assert_eq!(setup.faults.reported().len(), 2);
+        assert_eq!(retried.claimed, 1);
+        assert_eq!(hanging.received().len(), 2);
+    }
+
+    /// The dispatcher over a `FakeAccountAdapter` whose outbox fails on
+    /// `operation`, with one event of "ana" due.
+    async fn failing_outbox_on(
+        operation: AccountOperation,
+        subscriber: Arc<SpyAccountEventSubscriber>,
+    ) -> (FakeAccountAdapter, OutboxAccountEventDispatcher) {
+        let accounts = FakeAccountAdapter::empty().failing_on(operation);
+        accounts.insert(&created("ana")).await.expect("inserts");
+        let dispatcher = OutboxAccountEventDispatcher::new(
+            Arc::new(accounts.outbox_adapter()),
+            vec![subscriber],
+            Arc::new(FakeClockAdapter::at(start())),
+            Arc::new(SpyFaultReporterAdapter::new()),
+        );
+        (accounts, dispatcher)
+    }
+
+    /// A `Fault` marking a delivered event is the pass's, and the event stays
+    /// pending: it comes back after its lease (at least once).
+    #[tokio::test]
+    async fn a_fault_marking_an_event_is_returned_and_the_event_stays_pending() {
+        let subscriber = Arc::new(SpyAccountEventSubscriber::new());
+        let (accounts, dispatcher) =
+            failing_outbox_on(AccountOperation::MarkProcessed, subscriber.clone()).await;
+
+        let result = dispatcher.dispatch_due().await;
+
+        assert!(result.is_err(), "{result:?}");
+        assert_eq!(subscriber.received().len(), 1);
+        assert_eq!(accounts.outbox().len(), 1);
+        let pending = accounts
+            .outbox_adapter()
+            .claim_due(start() + LEASE, start() + LEASE + LEASE, BATCH)
+            .await
+            .expect("claims");
+        assert_eq!(pending.len(), 1);
+    }
+
+    /// A `Fault` scheduling a failed event again is the pass's, and the event
+    /// stays pending: it comes back after its lease.
+    #[tokio::test]
+    async fn a_fault_scheduling_a_retry_is_returned_and_the_event_stays_pending() {
+        let subscriber = Arc::new(SpyAccountEventSubscriber::failing());
+        let (accounts, dispatcher) =
+            failing_outbox_on(AccountOperation::ScheduleRetry, subscriber).await;
+
+        let result = dispatcher.dispatch_due().await;
+
+        assert!(result.is_err(), "{result:?}");
+        let pending = accounts
+            .outbox_adapter()
+            .claim_due(start() + LEASE, start() + LEASE + LEASE, BATCH)
+            .await
+            .expect("claims");
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].attempts, 0);
     }
 
     /// D48: every subscriber gets the event, once, and a processed event is
@@ -448,11 +564,13 @@ mod tests {
             let dispatcher = dispatcher.clone();
             async move { dispatcher.run(stopped).await }
         });
+        // Two reports: it went on after the first one.
+        tokio::time::pause();
         for _ in 0..100 {
-            if !faults.reported().is_empty() {
+            if faults.reported().len() >= 2 {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            tokio::time::sleep(POLL).await;
         }
         stop.send(true).expect("the loop listens");
 
@@ -460,6 +578,7 @@ mod tests {
             .await
             .expect("stops in time")
             .expect("does not panic");
+        assert!(faults.reported().len() >= 2, "{:?}", faults.reported());
         assert_eq!(faults.reported()[0], "fake repository outage");
     }
 

@@ -39,7 +39,7 @@ impl AccountFactory {
 
     /// The sealed code of the tests for `code`: `fake-sealed:` and the code
     /// XOR `0xa5a5a5a5`, in hex, so that the digits do not show. It is
-    /// the one `FakeVerificationCodeSealingAdapter` seals
+    /// the one `FixedVerificationCodeSealingAdapter` seals
     /// (`bizmoune_application::testing`), and a test there checks they match.
     /// Not cryptographic: only for tests.
     pub fn sealed_of(code: u32) -> SealedCode {

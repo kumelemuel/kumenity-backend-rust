@@ -247,8 +247,11 @@ impl AccountOutboxRepository for InMemoryAccountOutboxAdapter {
         Box::pin(async move {
             let mut store = self.store();
             let record = store.record(id)?;
-            record.attempts = attempts;
-            record.due = Some(retry_at);
+            // Uno ya procesado queda como está (contrato).
+            if record.event.is_some() {
+                record.attempts = attempts;
+                record.due = Some(retry_at);
+            }
             Ok(())
         })
     }

@@ -437,8 +437,11 @@ impl AccountOutboxRepository for FakeAccountOutboxAdapter {
         Box::pin(async move {
             let mut store = self.store(AccountOperation::ScheduleRetry)?;
             let record = store.record(id)?;
-            record.attempts = attempts;
-            record.due = Some(retry_at);
+            // Uno ya procesado queda como está (contrato).
+            if record.event.is_some() {
+                record.attempts = attempts;
+                record.due = Some(retry_at);
+            }
             Ok(())
         })
     }
@@ -882,11 +885,11 @@ impl VerificationCodeHashingService for SpyVerificationCodeHashingAdapter {
 ///
 /// No es criptográfico: la máscara es fija. Solo para tests.
 #[derive(Default)]
-pub struct FakeVerificationCodeSealingAdapter {
+pub struct FixedVerificationCodeSealingAdapter {
     failing: bool,
 }
 
-impl FakeVerificationCodeSealingAdapter {
+impl FixedVerificationCodeSealingAdapter {
     const MASK: u32 = 0xa5a5_a5a5;
 
     /// Lo que sella para `code`, sin pasar por el puerto.
@@ -905,7 +908,7 @@ impl FakeVerificationCodeSealingAdapter {
     }
 }
 
-impl VerificationCodeSealingService for FakeVerificationCodeSealingAdapter {
+impl VerificationCodeSealingService for FixedVerificationCodeSealingAdapter {
     fn seal<'a>(
         &'a self,
         _account: &'a AccountId,
@@ -1169,23 +1172,23 @@ mod tests {
         }
 
         crate::verification_code_sealing_service_contract! {
-            new_service: FakeVerificationCodeSealingAdapter::new(),
+            new_service: FixedVerificationCodeSealingAdapter::new(),
             run: block_on,
         }
 
         /// `AccountFactory::sealed_of` is what the double seals.
         #[test]
-        fn the_fake_seals_as_the_account_factory() {
+        fn the_fixed_sealing_seals_as_the_account_factory() {
             let code = CodeValidation::new(424_242).expect("a valid code");
 
             let sealed = block_on(
-                FakeVerificationCodeSealingAdapter::new()
+                FixedVerificationCodeSealingAdapter::new()
                     .seal(&AccountId::new("id-ana".to_string()), &code),
             );
 
             assert_eq!(sealed.ok(), Some(AccountFactory::sealed_of(424_242)));
             assert_eq!(
-                FakeVerificationCodeSealingAdapter::sealed_of(424_242),
+                FixedVerificationCodeSealingAdapter::sealed_of(424_242),
                 AccountFactory::sealed_of(424_242)
             );
         }

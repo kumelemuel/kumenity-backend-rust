@@ -6,6 +6,15 @@ use std::time::{Duration, SystemTime};
 /// still confirms; past it, it has expired.
 pub const CODE_LIFETIME: Duration = Duration::from_secs(30 * 60);
 
+/// A code issued at `issued_at` is past its life at `now` (D24): older than
+/// `CODE_LIFETIME`. A `now` before the issue (a clock that went back)
+/// counts as no time passed. The pending code and the event that carries it
+/// to its delivery (D48) share this rule.
+pub fn is_past_lifetime(issued_at: SystemTime, now: SystemTime) -> bool {
+    now.duration_since(issued_at)
+        .is_ok_and(|age| age > CODE_LIFETIME)
+}
+
 /// Failed attempts a code admits (D25). The one that reaches it spends the
 /// code: from then on, not even the right code confirms.
 pub const MAX_FAILED_ATTEMPTS: u8 = 5;
@@ -55,10 +64,7 @@ impl PendingCode {
     /// Expired or exhausted at `now`: it no longer confirms (D29). A `now`
     /// before the issue (a clock that went back) counts as no time passed.
     pub(super) fn is_spent(&self, now: SystemTime) -> bool {
-        let expired = now
-            .duration_since(self.issued_at)
-            .is_ok_and(|age| age > CODE_LIFETIME);
-        expired || self.is_exhausted()
+        is_past_lifetime(self.issued_at, now) || self.is_exhausted()
     }
 
     pub(super) fn is_exhausted(&self) -> bool {
