@@ -157,7 +157,7 @@ mod tests {
                     "s3cret-verification-code-key-never-logged".into(),
                 )
                 .expect("valid key"),
-                iam_store: crate::config::store::Store::Memory,
+                identity_store: crate::config::store::Store::Memory,
                 communities_store: crate::config::store::Store::Memory,
                 smtp: bizmoune_infrastructure_smtp::SmtpSettings {
                     host: "mailpit".into(),

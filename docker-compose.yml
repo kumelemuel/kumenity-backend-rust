@@ -50,8 +50,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-}
       JWT_EXPIRATION_TIME: ${JWT_EXPIRATION_TIME:-3600}
       VERIFICATION_CODE_KEY: ${VERIFICATION_CODE_KEY:-}
-      IAM_STORE: postgres
-      IAM_DATABASE_URL: postgres://iam:iam@db:5432/iam
+      IDENTITY_STORE: postgres
+      IDENTITY_DATABASE_URL: postgres://bizmoune:bizmoune@db:5432/bizmoune
       COMMUNITIES_STORE: postgres
       COMMUNITIES_DATABASE_URL: postgres://communities:communities@db:5432/communities
       SMTP_HOST: mailpit

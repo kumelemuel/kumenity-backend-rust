@@ -15,7 +15,7 @@
 //!
 //! Sin la variable, cada test falla con este mismo mensaje: nunca se salta en
 //! silencio. Cada caso usa una base nueva
-//! (`iam_test_{segundos}_{pid}_{n}`): los casos corren en paralelo y
+//! (`bizmoune_test_{segundos}_{pid}_{n}`): los casos corren en paralelo y
 //! repiten slugs. Al primer uso de cada proceso se borran las bases de más de
 //! una hora con exactamente esa forma, las que dejaron corridas anteriores; una
 //! base ajena del mismo servidor no tiene ese prefijo y no se toca. Aun así,
@@ -34,7 +34,7 @@ use tokio::sync::OnceCell;
 
 const URL_VARIABLE: &str = "TEST_DATABASE_URL";
 /// Prefijo de las bases que crea esta batería: la limpieza solo toca esas.
-const PREFIX: &str = "iam_test_";
+const PREFIX: &str = "bizmoune_test_";
 const STALE_SECONDS: u64 = 60 * 60;
 
 /// Runtime compartido de varios hilos: el caso concurrente llama a `run`
@@ -69,11 +69,12 @@ async fn admin(server: &str) -> PgConnection {
 /// Bases de prueba de corridas anteriores, de más de una hora.
 async fn drop_stale_databases(server: &str) {
     let mut connection = admin(server).await;
-    let names: Vec<String> =
-        sqlx::query_scalar("SELECT datname FROM pg_database WHERE datname LIKE 'iam\\_test\\_%'")
-            .fetch_all(&mut connection)
-            .await
-            .expect("invariante: el servidor de prueba lista sus bases");
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT datname FROM pg_database WHERE datname LIKE 'bizmoune\\_test\\_%'",
+    )
+    .fetch_all(&mut connection)
+    .await
+    .expect("invariante: el servidor de prueba lista sus bases");
     let cutoff = now_seconds().saturating_sub(STALE_SECONDS);
     for name in names {
         // Exactamente `{PREFIX}{segundos}_{pid}_{n}`, los tres números.

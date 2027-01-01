@@ -23,11 +23,11 @@ pub const PORT: u16 = 3000;
 /// Fails with the `Fault` of any adapter the composition root has to call
 /// before serving (the decoy hash of D6).
 ///
-/// Also fails if a store does not connect or migrate (`IAM_STORE`,
+/// Also fails if a store does not connect or migrate (`IDENTITY_STORE`,
 /// `COMMUNITIES_STORE`), or if the SMTP sender is not an address
 /// (`SMTP_FROM`).
 pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
-    let accounts = containers::bizmoune::accounts(&config.iam_store).await?;
+    let accounts = containers::bizmoune::accounts(&config.identity_store).await?;
     let code_delivery = containers::bizmoune::code_delivery(&config.smtp)?;
     let bizmoune = BizmouneAdapters::production(
         &config.jwt,
