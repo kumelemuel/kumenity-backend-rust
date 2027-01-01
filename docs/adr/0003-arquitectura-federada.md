@@ -22,6 +22,19 @@
 > claves y la dirección de entrega del directorio, mete la comunicación entre
 > comunidades en el MVP y suma Rupu al hub. Cada parte lleva su nota, y la
 > lista completa está en «Lo que cambia en ADR 0003 y 0004», en ADR 0005.
+>
+> *(2026-12-31)* **ADR 0006 ([nombres](0006-nombres.md)) renombra las piezas
+> de este ADR y cambia partes de su diseño.** El producto kumenity pasa a
+> llamarse Meseret, el hub es el `oasis` y el servidor de comunidad, la
+> `village`. `iam` pasa a `bizmoune`; `communities` y `directory`, a
+> `amenope`; `membership`, a `ochre`; `access`, a `gatehouse`. El texto de
+> este ADR conserva los nombres de su fecha, y la equivalencia completa está
+> en [`docs/nombres.md`](../nombres.md). Cambian el login (dos entradas y
+> paso automático, decisión 1), la membresía (el `oasis` guarda el vínculo
+> con cada village en `footpath`, decisión 4), la continuidad (se elimina el
+> modo emergencia, decisión 5) y el reparto de contextos y aplicaciones
+> (decisión 7). Cada parte lleva su nota, y la lista completa está en
+> «Cambios de arquitectura», en ADR 0006.
 
 ## Contexto
 
@@ -156,6 +169,17 @@ Reemplaza al JWT HS256 con secreto compartido: `JWT_SECRET` desaparece.
   sin secretos compartidos. Autentica a la comunidad como cliente OIDC y no
   da identidad a ninguna persona (ADR 0005, D10).
 
+*(2026-12-31)* **Con ADR 0006 (cambios 1 y 2): dos logins.**
+
+- **El login del `oasis`** lista las villages de la persona y permite buscar
+  otras y pedir membresía. El `oasis` necesita sesión propia
+  (`OasisSession`, en `bizmoune`).
+- **Paso automático a la village.** Desde el `oasis` se entra a una village
+  con un clic (`OasisSignIn`, en `gatehouse`): la village le pide al `oasis`
+  que confirme la identidad. Ningún token viaja en la redirección.
+- **El login de cada village** (`LocalSignIn`, en `gatehouse`) es
+  independiente y está siempre disponible (ver la decisión 5).
+
 ### 2. Emisor fijo
 
 El servidor de comunidad solo acepta como emisor (`iss`) al hub de kumenity.
@@ -217,6 +241,20 @@ su firma y que otra comunidad aceptara un sobre firmado.
   no viajan datos de contacto; siguen pasando solo por los consentimientos.
   La política de privacidad del hub declara los metadatos que ve Rupu: quién
   habla con quién, cuándo y cuánto, y los bloqueos.
+- *(2026-12-31)* **Con ADR 0006 (cambios 5, 6 y 8): el `oasis` guarda el
+  vínculo con cada village.** Esto cambia «el hub no guarda membresías»:
+  - `footpath`, un contexto nuevo del `oasis`, guarda la lista de villages de
+    cada persona, sus solicitudes y el estado de cada vínculo (solicitada,
+    activa o terminada), que informa la village;
+  - la village sigue siendo la autoridad sobre la membresía (`ochre`). Lo que
+    informa es una declaración suya, que no otorga identidad, sesión ni
+    permisos fuera de ella (ADR 0005, D10);
+  - **solicitud de membresía:** la búsqueda y el consentimiento ocurren en el
+    `oasis`; la solicitud se completa en la village, con sus reglas;
+  - **`bizmoune` y `footpath` se coordinan con eventos.** Retirar el
+    consentimiento cierra el sendero, y terminar la membresía detiene la
+    entrega de datos nuevos. Si se contradicen, manda `bizmoune`: ningún dato
+    sale sin consentimiento vigente.
 
 ### 5. Continuidad ante la caída del hub
 
@@ -249,6 +287,20 @@ su firma y que otra comunidad aceptara un sobre firmado.
   maliciosa, que controla su propio servidor y puede abrir sesiones a
   voluntad. Protege al usuario frente a otros usuarios mientras el hub está
   caído.
+- *(2026-12-31)* **Con ADR 0006 (cambios 3 y 4): se elimina el modo
+  emergencia.** El acceso de emergencia pasa a ser `LocalSignIn`, el login
+  propio de la village, en `gatehouse`, y está siempre disponible, no solo
+  durante una caída del `oasis`. Conserva el mecanismo de arriba (código por
+  email, guardado con HMAC-SHA256, con vencimiento e intentos limitados); lo
+  que desaparece es la condición «solo en modo emergencia». Sus límites:
+  - solo sirve a quien ya es miembro;
+  - cada village puede desactivarlo con su gobernanza;
+  - nadie crea una cuenta en una village sin pasar por el `oasis`.
+
+  Ya no hay que detectar si el `oasis` está caído: se cierra esa pregunta
+  abierta (ver «Lo que este ADR deja abierto»). Queda abierto cómo usa
+  `LocalSignIn` el `LastKnownAccountStatus`, ahora que el login es
+  permanente (ADR 0006, «Pendientes»).
 
 ### 6. Alcance del MVP
 
@@ -288,6 +340,12 @@ su firma y que otra comunidad aceptara un sobre firmado.
   `docs/roadmap.md`). ADR 0005, D15, aporta las causas tasadas por las que
   interviene el hub, entre ellas la suplantación en el directorio, sin
   cerrarlo.
+
+*(2026-12-31)* **Con ADR 0006:** el acceso de emergencia de la tabla es
+`LocalSignIn`, permanente (decisión 5). El `oasis` suma `footpath` y su
+propia sesión (`OasisSession`), y la village separa `gatehouse` (cliente
+OIDC, `OasisSignIn`, `LocalSignIn` y `VillageSession`) de `ochre` (la
+membresía).
 
 Fuera del MVP, cada uno con su disparador:
 
@@ -342,6 +400,24 @@ tools/architecture/          copia fiel del harness
   del contrato de pilares. Los pilares viven en dos repositorios aparte
   (libres y privados). En el servidor de comunidad, `membership` y la sesión
   son del núcleo; las gemas son contextos de los pilares.
+- *(2026-12-31)* **Con ADR 0006 (cambios 7 y 9):**
+  - **Contextos del `oasis`:** `bizmoune` (hoy `iam`, con los
+    consentimientos), `amenope` (el `directory` de arriba, que reemplaza a
+    `communities`) y `footpath`, nuevo. `agadir` (antes `rupu`) tiene
+    despliegue propio.
+  - **Contextos de la village:** `ochre` (la membresía, el `membership` de
+    arriba) y `gatehouse` (el acceso, que se separa de la membresía: cliente
+    OIDC, los dos logins y la sesión local). Los dos son de `foundation`, con
+    `crossroads` (antes `witral`).
+  - **Aplicaciones:** `apps/hub` pasa a `apps/oasis` (hoy `apps/server`, con
+    el paquete `app`) y `apps/community`, a `apps/village`. `agadir` vive en
+    `apps/agadir`. La prohibición se mantiene con los nombres nuevos:
+    `apps/oasis` nunca depende de `ochre` ni de `gatehouse`, y `apps/village`
+    nunca depende de `bizmoune`, `amenope` ni `footpath`.
+  - **`protocol/`** se llama `oasis-protocol`. Dónde vive en el harness sigue
+    abierto.
+  - **Imágenes:** `meseret-oasis`, `meseret-village` y `meseret-agadir`, con
+    el renombre del producto (`docs/roadmap.md`).
 
 ### 8. Lo que sirve en cualquier escenario, a implementar primero
 
@@ -372,11 +448,17 @@ de `docs/roadmap.md`:
   *(2026-12-28)* El contrato de pilares se versiona aparte (ADR 0004,
   decisión 8). *(2026-12-30)* Los sobres y los contratos de comunicación
   siguen ADR 0005, D17;
-- cómo detecta la comunidad que el hub está caído para entrar en modo
-  emergencia;
-- el modelo de sesión del propio hub (la sesión de SSO);
-- si los consentimientos y el cliente OIDC van en contextos propios;
-- los ADR de persistencia de `directory` y de `membership`.
+- ~~cómo detecta la comunidad que el hub está caído para entrar en modo
+  emergencia~~. *(2026-12-31)* **Cerrado por ADR 0006:** el modo emergencia
+  se elimina, y el login de la village es permanente (ver la decisión 5);
+- el modelo de sesión del propio hub (la sesión de SSO). *(2026-12-31)* Se
+  llama `OasisSession` y vive en `bizmoune` (ADR 0006); su modelo sigue
+  abierto;
+- ~~si los consentimientos y el cliente OIDC van en contextos propios~~.
+  *(2026-12-31)* **Cerrado por ADR 0006:** los consentimientos quedan en
+  `bizmoune`, y el cliente OIDC, en `gatehouse`;
+- los ADR de persistencia de `directory` y de `membership`. *(2026-12-31)*
+  Con ADR 0006, los de `amenope` y de `ochre`.
 
 ## Alternativas consideradas
 
@@ -481,6 +563,7 @@ antiguas.
   - `apps/hub` y `apps/community` no comparten contextos, solo el kernel, el
     borde y la infraestructura compartida. Hasta que haya un test (ver la
     decisión 7), lo revisa `craft-backend:architecture-reviewer`.
+    *(2026-12-31)* Con ADR 0006, son `apps/oasis` y `apps/village`.
   - Cada cambio del protocolo sube su versión y conserva la anterior. Lo
     verifica una batería de contrato del protocolo que corre contra la
     versión actual y la anterior.
@@ -518,3 +601,10 @@ uno lleva notas fechadas que apuntan a este ADR.
 | Incidente en modo emergencia (decisión 5, T2) | Reporte de una comunidad o del usuario afectado | Una cuenta suspendida entra por acceso de emergencia, o se usa el modo emergencia sin caída del hub para saltar una suspensión | El riesgo aceptado: acortar la validez del último estado, o quitar el modo activado por el administrador |
 | Reclamo sobre datos personales (T3) | Reclamo de un usuario o de una autoridad sobre una comunidad | Uno | Lo que el hub entrega con la membresía, el registro de consentimientos y la exclusión de comunidades del directorio |
 | Versiones antiguas del protocolo (T5) | Versión que informa cada servidor de comunidad al hub | Más del 30 % de los servidores activos en una versión con más de 12 meses | La política de compatibilidad: retirar versiones o acompañar las actualizaciones |
+
+*(2026-12-31)* **Con ADR 0006,** el modo emergencia ya no existe (decisión
+5). En «Incidente en modo emergencia», la primera parte de la señal (una
+cuenta suspendida entra por el login de la village) sigue aplicando a
+`LocalSignIn`, y la segunda (usar el modo sin una caída del hub) pierde el
+sentido. La fila se revisa con la pregunta abierta sobre
+`LastKnownAccountStatus` (ADR 0006, «Pendientes»).

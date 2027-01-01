@@ -1,14 +1,19 @@
-# Roadmap de kumenity-backend
+# Roadmap de Meseret (repositorio `kumenity-backend-rust`)
 
 La visión de producto (propósito, principios, modelo y glosario) está en
-[`docs/vision.md`](vision.md).
+[`docs/vision.md`](vision.md), y el registro de nombres, en
+[`docs/nombres.md`](nombres.md). Desde ADR 0006, este documento usa los
+nombres nuevos (`oasis`, `village`, `bizmoune`, `amenope`…) para lo
+pendiente, y conserva los de su fecha en «Hecho» y en las decisiones
+cerradas. El código sigue con los nombres anteriores hasta los renombres
+(«Renombres», abajo).
 
 Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 **Cada PR de funcionalidad o de infraestructura actualiza este documento** en
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2026-12-30, con ADR 0005 (comunicación entre comunidades). Suma la etapa 5 del MVP y la comunicación entre comunidades (punto 12), pone Witral interno en la etapa 3 y la prueba de JOSE en la etapa 2, cierra la autenticación del servidor de comunidad ante el hub (`private_key_jwt`) y agrega sus decisiones abiertas y diferidas. La revisión anterior (2026-12-28, ADR 0004) ordenó lo pendiente en las etapas del MVP y sumó los pilares (punto 10) y la gobernanza (punto 11).
+Última revisión: 2026-12-31, con ADR 0006 (nombres). El producto pasa a llamarse Meseret. Suma los cinco renombres (R1 a R5) como trabajos aparte, antes de las funcionalidades, y reemplaza con ellos los puntos 8 #5 y #6. Pone los nombres nuevos en las etapas y en los puntos, cierra tres decisiones abiertas (el nombre del hub, cómo se detecta la caída del hub para el modo emergencia, que se elimina, y dónde van los consentimientos, el cliente OIDC y el acceso) y suma las preguntas abiertas de ADR 0006 y una propuesta a ai-harness para verificar los nombres. La revisión anterior (2026-12-30, ADR 0005) suma la etapa 5 del MVP y la comunicación entre comunidades (punto 12), pone Witral interno en la etapa 3 y la prueba de JOSE en la etapa 2, cierra la autenticación del servidor de comunidad ante el hub (`private_key_jwt`) y agrega sus decisiones abiertas y diferidas. La revisión anterior (2026-12-28, ADR 0004) ordenó lo pendiente en las etapas del MVP y sumó los pilares (punto 10) y la gobernanza (punto 11).
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -44,6 +49,7 @@ después de la adopción van en «Decisiones cerradas», en este documento.
 | ADR 0003: arquitectura federada | Se eligió M2: un hub con la identidad global (proveedor OIDC sobre `iam`, solo código de autorización con PKCE, firma asimétrica con `kid` y audiencia por comunidad, suite de conformidad antes de abrir a terceros), los consentimientos y el directorio de comunidades, y servidores de comunidad independientes, instalados por terceros, con cliente OIDC, sesión local, membresía y acceso de emergencia. Se descartaron M1, M3, M4 y M5, con la tabla de criterios y el motivo frente a M5. Marca en ADR 0001 y 0002 las partes que cambian: `communities` pasa a ser `directory` en el hub, y `Membership`, al servidor de comunidad. Activa el disparador de D32 (el outbox deja de ser opcional). Solo documentación. | #106 |
 | ADR 0004: pilares y gemas | El servidor de comunidad es un núcleo (membresía, sesión, interfaz, carga de pilares y reparto de mensajes) más pilares que se instalan, cada uno con gemas que se activan (gema = contexto = crate = esquema). Un pilar es un `.so` cargado en el proceso, con ABI de C y mensajes versionados; solo nosotros publicamos, firmados en la CI y listados en un índice del hub, con los archivos en GHCR. Sin pilares de base: Comunicación, Gobernanza y Organización son pilares libres, y los tres forman el MVP. Autorización con tres respuestas (permitido, denegado o requiere una decisión). Una base por pilar y un esquema por gema en el servidor de comunidad, como excepción a PER-1. Eventos, consultas y órdenes entre gemas. Interfaz declarativa en el núcleo. Tres repositorios. MVP en cuatro etapas. Notas fechadas en ADR 0002 y 0003, y pilares y gemas en `docs/vision.md`. Solo documentación. | #108 |
 | ADR 0005: comunicación entre comunidades | Sobre genérico en el núcleo y contratos de comunicación versionados en las gemas, con dos primitivas (mensaje dirigido y publicación). **Witral**, contexto del núcleo con base propia, recibe, autoriza, entrega y registra todo mensaje; el resguardo es un buzón técnico en el esquema de cada gema. Entre servidores todo pasa por **Rupu**, un puente del hub aislado de identidad, que la comunidad consulta con espera larga y que guarda hasta 30 días. JWS y JWE, con entrega aplanada por suscriptor; dos pares de claves por servidor, fijadas en la relación; relaciones aprobadas con permisos por contrato; decide la gobernanza de cada comunidad. Canal general y Economía, fuera del MVP. Notas fechadas en ADR 0003 y 0004, la sección y el glosario en `docs/vision.md`. Solo documentación. | #109 |
+| ADR 0006: nombres | El producto kumenity pasa a llamarse **Meseret**. Dominio literal y plataforma en metáfora, en un solo mundo, *Origins*; contratos públicos literales; inglés estadounidense. El hub es el `oasis` (`bizmoune`, `amenope`, `footpath`, `quarry`, `agadir` y, en el futuro, `baobab`), y el servidor de comunidad, la `village` (`foundation` con `gatehouse`, `ochre` y `crossroads`). Cambios de diseño: dos logins y paso automático desde el `oasis`, se elimina el modo emergencia (`LocalSignIn` es permanente), `footpath` guarda el vínculo de cada persona con sus villages, el acceso se separa de la membresía y los consentimientos quedan en `bizmoune`. Registro de nombres en `docs/nombres.md`, glosario y sección *Origins* en `docs/vision.md`, notas fechadas en ADR 0003, 0004 y 0005, y la regla de nombres en `CLAUDE.md`. Solo documentación: los renombres del código son R1 a R5 | #110 |
 
 CI hoy: los jobs `rust` (fmt, clippy y tests), `rust-containers` (baterías
 contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
@@ -53,24 +59,84 @@ contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
 ## Pendiente, en orden
 
 **Las cinco etapas del MVP** (ADR 0004, decisión 16, con la etapa 5 de ADR
-0005). El criterio de éxito: tres pilares (Comunicación, Gobernanza y
-Organización) interactúan sin que ninguno conozca a los otros. Gobernanza
-cambia cómo se comporta Comunicación, y lo decide según las organizaciones
-que define Organización (por ejemplo, en un canal solo publican los miembros
-de un equipo). Se cumple al final de la etapa 4, con Witral interno (etapa
-3) como mecanismo. **Si hay que recortar,** la etapa 3 ya es utilizable, y
-el MVP puede terminar en la etapa 4, sin la etapa 5. Economía y el canal
-general entre comunidades quedan fuera del MVP.
+0005). El criterio de éxito: tres pillars (`communication`, `governance` y
+`organization`) interactúan sin que ninguno conozca a los otros.
+`governance` cambia cómo se comporta `communication`, y lo decide según los
+grupos que define `organization` (por ejemplo, en un canal solo publican los
+miembros de un equipo). Se cumple al final de la etapa 4, con `crossroads`
+interno (etapa 3) como mecanismo. **Si hay que recortar,** la etapa 3 ya es
+utilizable, y el MVP puede terminar en la etapa 4, sin la etapa 5. `economy`
+y `baobab` (el canal común entre villages) quedan fuera del MVP.
+
+**Antes de la etapa 1 van los renombres** R1 a R5 (ADR 0006, ver
+«Renombres»).
 
 | Etapa | Resultado | Puntos de esta lista |
 |---|---|---|
 | 1 | Lo que ADR 0003 pone primero: tokens asimétricos, eventos con outbox, frontera de datos y preparación para producción | 2, 4 y 5 |
-| 2 | Hub y servidor de comunidad: entrar y ser miembro. Suma la prueba corta de JOSE en Rust (ADR 0005, D8) | 6, 9 y 12 (paso 1) |
-| 3 | Contrato, SDK, cargador, catálogo firmado, elección de pilares al inicializar, Witral interno, y Comunicación con una gema básica | 10 y 12 (paso 2) |
-| 4 | Diseño de roles y gobernanza; después, Gobernanza con una gema básica y, al final, Organización con una gema muy básica | 11 |
-| 5 | Comunicación con otras comunidades: claves, relaciones e invitación por enlace; Rupu con mensajes dirigidos; publicaciones (ADR 0005) | 12 (pasos 3 a 5) |
+| 2 | `oasis` y `village`: entrar (los dos logins) y ser miembro. Suma la prueba corta de JOSE en Rust (ADR 0005, D8) | 6, 9 y 12 (paso 1) |
+| 3 | `pillar-contract`, `pillar-sdk`, `mason`, `quarry` con el `SignedIndex`, elección de pillars al inicializar, `crossroads` interno, y `communication` con una gemstone básica | 10 y 12 (paso 2) |
+| 4 | Diseño de roles y gobernanza; después, `governance` con una gemstone básica y, al final, `organization` con una gemstone muy básica | 11 |
+| 5 | Comunicación con otras villages: claves, relaciones e invitación por enlace; `agadir` con mensajes dirigidos; publicaciones (ADR 0005) | 12 (pasos 3 a 5) |
 
 Los puntos 7 (dependiente del despliegue) y 8 (limpieza) no son de una etapa.
+
+### Renombres (ADR 0006). Antes de las funcionalidades nuevas
+
+Cinco trabajos, **un PR por trabajo**, en este orden. Cada uno deja el CI en
+verde y **sin alias** de los nombres antiguos. Los nombres salen de
+[`docs/nombres.md`](nombres.md). Las migraciones ya aplicadas no se
+renombran ni se editan. Los contextos y aplicaciones que todavía no existen
+(`footpath`, `agadir`, `baobab`, `ochre`, `gatehouse`, `crossroads`,
+`apps/village`) nacen con su nombre nuevo y no son parte de estos trabajos.
+
+**El orden se comprobó contra el código** (2026-12-31, sobre `306e21e`):
+ninguna dependencia lo cambia. R1 toca solo tipos de `iam-application` y su
+traducción en `iam-api`; R2, solo la aplicación y su imagen; R3 cambia
+también los dos códigos `IAM_*` de `communities-api`, que R4 mueve después
+con el resto del contexto. R5 va al final porque depende de que el usuario
+renombre el repositorio.
+
+**Riesgos comunes a R3 y R4:**
+
+- **`per_1_persistence_crates_have_an_adr` lee el campo `Contextos` de la
+  cabecera del ADR, no el nombre del archivo.** Busca un ADR vigente con
+  `Tema` persistencia que nombre el contexto del crate con driver. Hoy ADR
+  0001 dice `` `iam` `` y ADR 0002, `` `communities` ``. Al mover
+  `contexts/iam` a `contexts/bizmoune`, el test falla si ningún ADR de
+  persistencia vigente nombra `` `bizmoune` ``, y lo mismo con `amenope`.
+  Que el archivo se llame `0001-persistencia-iam.md` no importa. Hay dos
+  salidas, y la elige el usuario en cada PR: sumar el nombre nuevo a
+  `Contextos` con una nota fechada (la plantilla del harness solo admite
+  cambiar «Estado» y «Reemplazado por» en un ADR aceptado, así que es otra
+  desviación para la propuesta de reemplazo parcial), o escribir un ADR de
+  persistencia nuevo que reemplace al viejo. Para `amenope`, ADR 0003 ya
+  prevé que 0002 pase a «Reemplazado» cuando se escriba el ADR de
+  persistencia del directorio.
+- **Rutas en la línea base o en las exenciones.** Hoy `baseline.txt` está
+  vacía y `material-exempt.txt` no tiene rutas con los nombres antiguos
+  (comprobado el 2026-12-31). Si el renombre hace aparecer una, o si una
+  exención deja de coincidir, **la edita solo el usuario**: el PR se detiene
+  y avisa.
+- **`ci.yml` busca paquetes por nombre.** El job `rust-containers` exige con
+  `grep -qx` los paquetes `iam-infrastructure-postgres`,
+  `communities-infrastructure-postgres` e `iam-infrastructure-smtp`, y el job
+  `docker` pasa `IAM_STORE` y `COMMUNITIES_STORE`. Cada PR los cambia.
+- **La base y su usuario.** `docker/postgres/init.sql` crea los roles y las
+  bases `iam` y `communities`, y solo corre al crear el volumen. No hay
+  ningún despliegue con datos, así que las bases se recrean
+  (`docker compose down -v`) en vez de migrarse. El servicio de Postgres del
+  CI también.
+- **Cambios de contrato.** Los códigos de error, las variables y la ruta de
+  R4 cambian. No hay clientes externos todavía: conviene hacerlo antes.
+
+| Orden | Trabajo | Qué incluye | Riesgos propios | Contrato |
+|---|---|---|---|---|
+| R1 | **Errores internos** | `LoginFailed` → `SignInFailed`, `InvalidVerification` → `WrongVerificationCode` y `CannotAuthenticate` → `AuthenticationNotAllowed`, **solo el error de aplicación**: el `CannotAuthenticate` del dominio se queda. Archivos, handlers, la traducción en `iam-api` y los tests. Reemplaza el punto 8 #5 | Hoy cada error vive en un archivo con su nombre (`errors/login_failed.rs`, `errors/invalid_verification.rs`, `errors/cannot_authenticate.rs`): se renombran con el tipo, y hay que correr `tools/architecture` por si alguna regla de nombres lo mira. D25 y «Aceptado» de `docs/harness-adoption.md` nombran `InvalidVerification` como historia, y no se editan | No cambia: los `code` siguen siendo `IAM_*` hasta R3 |
+| R2 | **Aplicación** | `apps/server` (paquete `app`) → `apps/oasis` (paquete `oasis`), con el `Dockerfile` (`--package`, `--bin`, la ruta del binario, `HEALTHCHECK` y `ENTRYPOINT`), el job `docker` del CI y la documentación que describe la imagen. Reemplaza el punto 8 #6. **La imagen publicada no cambia todavía** | El nombre del binario, hoy `app`, no está en el registro: se confirma con el usuario antes del PR. El servicio `app` de `docker-compose.yml` tampoco tiene nombre nuevo decidido. El fixture de `tools/architecture` nombra `apps/server`, y no se toca | No cambia |
+| R3 | **`iam` → `bizmoune`** | Directorio, crates (`bizmoune-*`), tipos (`BizmouneApi`, `BizmouneRateLimits`, `BizmouneAdapters`), base y usuario, los códigos `IAM_*` → `IDENTITY_*` (incluidos los dos que hoy define `communities-api`) y las variables `IDENTITY_STORE` e `IDENTITY_DATABASE_URL` | `per_1` y ADR 0001 (ver arriba). **Las claves de los límites de frecuencia** empiezan con `iam:` (`iam:{ruta}:ip:…`, `iam:authenticate:identifier:…`, `iam:resend:account:…`) en `iam-api` y en `apps/server/tests/common`, y un test fija que cada ruta tenga su contador: el prefijo nuevo no está decidido (ADR 0006, «Pendientes»). El resto del código de `WrongVerificationCode` (hoy `IAM_ACCOUNT_INVALID_VERIFICATION`) tampoco | **Modifica** los `code` de todos los errores de `/auth/*` y de los dos de `POST /communities/create`, y las variables `IAM_STORE` e `IAM_DATABASE_URL` |
+| R4 | **`communities` → `amenope`** | Directorio, crates (`amenope-*`), tipos (`Community` → `VillageEntry`, `CommunityId` → `VillageId`, `OwnerId` → `RegistrantId`, `CreateCommunity` → `RegisterVillage` y los demás de `docs/nombres.md`), adaptadores (`{Tecnología}VillageEntryAdapter`), base y usuario, la tabla `communities` → `village_entries`, la ruta `POST /communities/create` → `POST /villages/register`, y los códigos y variables `DIRECTORY_*`. Los datos nuevos del directorio (dominio, claves, dirección de entrega) siguen en la reestructuración (punto 6) | `per_1` y ADR 0002 (ver arriba). **La tabla cambia con una migración nueva**, sin editar las aplicadas. El adaptador traduce las restricciones únicas por su nombre: si la migración renombra la tabla, revisar que los nombres de las restricciones que busca sigan coincidiendo (o renombrarlas en la misma migración). El punto 4 («Límite de frecuencia en `POST /communities/create`») pasa a la ruta nueva | **Modifica** la ruta, sus `code` y las variables `COMMUNITIES_STORE` y `COMMUNITIES_DATABASE_URL` |
+| R5 | **Producto → `meseret`** | El repositorio, las imágenes y las referencias que queden a `kumenity` en configuración y CI. **El repositorio lo renombra el usuario en GitHub** | **Antes del renombre:** `publish.yml` publica `ghcr.io/kumelemuel/kumenity-backend-rust` y pone ese nombre en `org.opencontainers.image.title`; pasa a `meseret-oasis` (las imágenes `meseret-village` y `meseret-agadir` llegan con sus aplicaciones). Las etiquetas locales `kumenity-backend:ci` (job `docker`) y `kumenity-backend:dev` (`docker-compose.yml`), y los enlaces de la documentación. **Después:** GitHub redirige la URL vieja, pero hay que actualizar el remoto local y comprobar que el ruleset `main` y sus tres checks sigan activos. La imagen nueva es otro paquete de GHCR, que nace privado: si se quiere pública, la cambia el usuario. La vieja queda como está. **npm:** ya existe un paquete `meseret`, así que los paquetes de los frontends necesitan un prefijo, que se decide aparte | No cambia la API. Cambia el nombre de la imagen publicada |
 
 ### 1. Protección de `main`. Resuelto
 
@@ -237,7 +303,7 @@ Valen para cualquier destino. Salen de `docs/project-overview.md` (§4, §5 y
 |---|---|---|---|
 | Largo máximo de la contraseña | Argon2 procesa la contraseña entera. Sin tope, una contraseña de megabytes cuesta CPU en `register` y en `authenticate`,. Los límites de frecuencia acotan cuántos intentos llegan, no cuánto cuesta cada uno | XS | **Modifica** `register` (400 sobre el tope). En `authenticate`, una contraseña sobre el tope tiene que responder como una incorrecta (D6) |
 | Rechazar `VERIFICATION_CODE_KEY` igual a `JWT_SECRET` | Las docs piden claves distintas, pero el servidor arranca con las dos iguales. Que la configuración falle al arrancar. Deja de hacer falta cuando los tokens sean asimétricos (punto 5): `JWT_SECRET` desaparece | XS | No cambia |
-| Límite de frecuencia en `POST /communities/create` | Es la única ruta que escribe sin límite. Por cuenta autenticada, con el limitador de D31 | S | **Agrega** el 429 |
+| Límite de frecuencia en `POST /communities/create` (`POST /villages/register` desde R4) | Es la única ruta que escribe sin límite. Por cuenta autenticada, con el limitador de D31 | S | **Agrega** el 429 |
 | Apagado ordenado con SIGTERM | El binario es PID 1 y no maneja la señal: `docker stop` espera el plazo y lo mata con SIGKILL, cortando las peticiones en curso (deducido, sin probar). `with_graceful_shutdown` con SIGTERM y SIGINT | S | No cambia |
 | Chequeos de vida y de disponibilidad separados | `/health` responde 200 aunque la base esté caída. Vida sin dependencias (el `HEALTHCHECK` de la imagen) y disponibilidad que consulte las dos bases, para que el balanceador deje de mandar tráfico sin reiniciar el proceso | S | **Agrega** la ruta de disponibilidad |
 | Registro de peticiones estructurado | `TraceLayer` está montado, pero falta `tracing-subscriber` en el workspace: no hay registro de peticiones y los fallos salen como texto en stderr. Un subscriber JSON con método, ruta, estado y duración, sin datos personales (ERR-4) | S | No cambia |
@@ -250,21 +316,24 @@ junto con los puntos 2 y 4. Todavía sin desglosar ni estimar.
 | Trabajo | Por qué | Contrato HTTP |
 |---|---|---|
 | Tokens asimétricos con `kid` y audiencia | Reemplazan al HS256 con `JWT_SECRET`: rotar la clave sin cortar sesiones y que un tercero verifique sin poder emitir. Pide decidir EdDSA o RS256 («Decisiones abiertas») | **Modifica** el token de `authenticate` y su verificación en las rutas protegidas |
-| Eventos de dominio y outbox | Con ADR 0003 el outbox deja de ser opcional: la propagación de cambios de contacto y de bajas a las comunidades tiene que llegar aunque la comunidad esté caída. Activa el disparador de D32: la entrega del código pasa a un suscriptor del outbox y se cierra esa desviación | No cambia, salvo que la entrega del código deja de ocurrir dentro de la petición |
-| La comunidad como frontera explícita de los datos | Todo dato que pertenece a una comunidad se guarda bajo su identificador y fuera de `iam`, y ninguna consulta cruza comunidades | No cambia: es una regla para los datos nuevos |
+| Eventos de dominio y outbox | Con ADR 0003 el outbox deja de ser opcional: la propagación de cambios de contacto y de bajas a las villages tiene que llegar aunque la village esté caída (el `OasisOutbox`). Con ADR 0006, también lleva los eventos entre `bizmoune` y `footpath`. Activa el disparador de D32: la entrega del código pasa a un suscriptor del outbox y se cierra esa desviación | No cambia, salvo que la entrega del código deja de ocurrir dentro de la petición |
+| La village como frontera explícita de los datos | Todo dato que pertenece a una village se guarda bajo su identificador y fuera de `bizmoune` (hoy `iam`), y ninguna consulta cruza villages | No cambia: es una regla para los datos nuevos |
 
-### 6. Reestructuración en hub y servidor de comunidad (ADR 0003). Trabajo grande, sin desglosar
+### 6. Reestructuración en `oasis` y `village` (ADR 0003 y 0006). Trabajo grande, sin desglosar
 
-Divide el servidor actual en dos productos, como decide ADR 0003: el hub
-(`iam` como proveedor OIDC, consentimientos y `directory`, que reemplaza a
-`communities`) y el servidor de comunidad (cliente OIDC, sesión local,
-`membership` y acceso de emergencia), con el protocolo versionado entre los
-dos y dos imágenes. La forma propuesta del monorepo está en la decisión 7 de
-ADR 0003. Se desglosa en un PR propio, con las decisiones abiertas de ADR
-0003, y antes de abrir el hub a terceros tiene que aprobar la suite de
-conformidad de OpenID. Incluye escribir los ADR de persistencia de
-`directory` y de `membership` y pasar ADR 0002 a «Reemplazado». Tamaño: L,
-en muchos PRs. Va después del punto 5.
+Divide el servidor actual en dos productos, como deciden ADR 0003 y ADR
+0006: el `oasis` (`bizmoune` como proveedor OIDC, con los consentimientos y
+la `OasisSession`; `amenope`, con los datos nuevos del directorio; y
+`footpath`, nuevo) y la `village` (`gatehouse`, con el `OidcClient`,
+`OasisSignIn`, `LocalSignIn` y la `VillageSession`, y `ochre`), con el
+`oasis-protocol` entre los dos y dos imágenes. La forma del monorepo está en
+la decisión 7 de ADR 0003, con su nota de ADR 0006 (`apps/oasis` y
+`apps/village`). Se desglosa en un PR propio, con las decisiones abiertas de
+ADR 0003, y antes de abrir el `oasis` a terceros tiene que aprobar la suite
+de conformidad de OpenID. Incluye los ADR de persistencia de `amenope` (si
+R4 no lo escribió), `footpath`, `ochre` y `gatehouse`, y pasar ADR 0002 a
+«Reemplazado». Tamaño: L, en muchos PRs. Va después del punto 5 y de los
+renombres R1 a R5.
 
 ### 7. Dependiente del despliegue
 
@@ -286,67 +355,68 @@ porque la respuesta depende de él.
 | 2 | Corregir el motivo de la exención de `err_1_…`: debe decir «(ERR-3.4, ERR-3.5)». Lo hace el usuario, a mano. | XS |
 | 3 | Un test que exija que `catch_panics` vaya por dentro de `TraceLayer` (TDD-1.10). | S |
 | 4 | Que `truncated_hash_is_a_fault` no dependa del largo del hash de Argon2 (TDD-2.12). | XS |
-| 5 | Renombrar la hoja `InvalidVerification` a `WrongVerificationCode`. | XS |
-| 6 | Renombrar el paquete `app` a `server`. | XS |
-| 7 | Las features de `tokio` en `iam-infrastructure`, `communities-api` y `apps/server` (hoy `full`). | S |
+| 5 | ~~Renombrar la hoja `InvalidVerification` a `WrongVerificationCode`.~~ *(2026-12-31)* Lo reemplaza R1 («Renombres»), que renombra también `LoginFailed` y `CannotAuthenticate`. | XS |
+| 6 | ~~Renombrar el paquete `app` a `server`.~~ *(2026-12-31)* Queda sin efecto, para no renombrar dos veces: lo reemplaza R2 (`apps/oasis`, paquete `oasis`). | XS |
+| 7 | Las features de `tokio` en `iam-infrastructure`, `communities-api` y `apps/server` (hoy `full`; después de R2 a R4, `bizmoune-infrastructure`, `amenope-api` y `apps/oasis`). | S |
 
 ### 9. Siguiente funcionalidad del dominio
 
-- **`Membership`, después de la reestructuración (punto 6).** Ya no va en
-  `communities` (ADR 0003, decisión 4): es el primer contexto del servidor de
-  comunidad (`membership`), con su propio ADR de persistencia. Al diseñarlo
-  se resuelve la tensión T2 de ADR 0002 (el contador de miembros contra la
-  contención), que pasa al servidor de comunidad.
-- **Sesiones o tokens de refresco** en `iam`. *(2026-12-24)* Se revisan con
-  ADR 0003: el hub necesita su propia sesión de SSO y los códigos de
-  autorización, y la sesión de cada comunidad vive en su servidor. Entran en
-  el desglose de la reestructuración.
+- **`Membership`, en `ochre`, después de la reestructuración (punto 6).** Ya
+  no va en `communities` (ADR 0003, decisión 4): `ochre` es un contexto de
+  `foundation`, con su propio ADR de persistencia. Al diseñarlo se resuelve
+  la tensión T2 de ADR 0002 (el contador de miembros contra la contención),
+  que pasa a la village. La solicitud de membresía empieza en el `oasis`
+  (`footpath`) y se completa en la village, con sus reglas (ADR 0006).
+- **Sesiones o tokens de refresco** en `bizmoune`. *(2026-12-24)* Se revisan
+  con ADR 0003: el `oasis` necesita su propia sesión (`OasisSession`) y los
+  códigos de autorización, y la `VillageSession` vive en la village
+  (`gatehouse`). Entran en el desglose de la reestructuración.
 
-### 10. Pilares: contrato, SDK, cargador y Comunicación (ADR 0004, etapa 3). Sin desglosar
+### 10. Pillars: `pillar-contract`, `pillar-sdk`, `mason` y `communication` (ADR 0004, etapa 3). Sin desglosar
 
-Va después del punto 9. Abre los repositorios de pilares libres y privados
-(decisión 13). Todavía sin desglosar ni estimar.
+Va después del punto 9. Abre los repositorios `meseret-open-pillars` y
+`meseret-private-pillars` (decisión 13). Todavía sin desglosar ni estimar.
 
 | Trabajo | Qué incluye |
 |---|---|
-| Verificación de las reglas de pilares y gemas | Tests para las reglas de las decisiones 2 y 3: `unsafe` solo en el cargador y en la frontera del SDK, contrato sin tipos de axum ni de sqlx, mensajes serializables y versionados, capacidades declaradas. Hoy no existen en `tools/architecture`, y un test nuevo ahí rompe la copia fiel. Lo que un test estático no ve queda a cargo de `architecture-reviewer`. Ver «Decisiones abiertas» |
-| Propuesta a ai-harness: precisar PER-1 | Una base por contexto se precisa en propiedad (de la gema), motor (lo declara la gema) y ubicación (la decide la plataforma). ADR 0004 la registra como excepción mientras tanto |
-| Contrato de pilar y SDK | Frontera de ABI de C, mensajes versionados, runtime propio en cada pilar y `panic!` atrapado. Eventos, consultas y órdenes; autorización con tres respuestas; políticas gobernables; descripción de la interfaz. Contrato 0.x |
-| Cargador y ciclo de vida | Instalar, desinstalar, activar y desactivar; una base por pilar y un esquema por gema; migraciones del núcleo para las gemas `del_pilar`; dependencias y compatibilidad calculadas de los manifiestos; arrancar sin un pilar incompatible o perdido. `propio` se rechaza con un mensaje claro |
-| Reparto de mensajes en el núcleo: Witral interno | Es el paso 2 del punto 12. Va antes de Comunicación, porque sus gemas ya hablan por Witral |
-| Interfaz del núcleo | El catálogo de componentes con significado, versionado con el contrato, y el panel |
-| Catálogo firmado | Firma en la CI, índice en el hub, archivos en GHCR, llave pública en la imagen del servidor, punto de autorización que hoy siempre permite. Carpeta local en desarrollo |
-| Elección inicial de pilares | Al inicializar la comunidad; se puede omitir |
-| Pilar Comunicación con una gema básica | Su alcance se decide antes de construirla (ver «Decisiones diferidas») |
+| Verificación de las reglas de pillars y gemstones | Tests para las reglas de las decisiones 2 y 3: `unsafe` solo en `mason` y en la frontera del `pillar-sdk`, contrato sin tipos de axum ni de sqlx, mensajes serializables y versionados, capacidades declaradas. Hoy no existen en `tools/architecture`, y un test nuevo ahí rompe la copia fiel. Lo que un test estático no ve queda a cargo de `architecture-reviewer`. Ver «Decisiones abiertas» |
+| Propuesta a ai-harness: precisar PER-1 | Una base por contexto se precisa en propiedad (de la gemstone), motor (lo declara la gemstone) y ubicación (la decide la plataforma). ADR 0004 la registra como excepción mientras tanto |
+| `pillar-contract` y `pillar-sdk` | Frontera de ABI de C, mensajes versionados, runtime propio en cada pillar y `panic!` atrapado. `EventMessage`, `LocalQuery` y `CommandMessage`; autorización con tres respuestas; políticas gobernables; descripción de la interfaz. Contrato 0.x |
+| `mason` y ciclo de vida | `install`, `uninstall`, `activate` y `deactivate`; una base por pillar (`pillar_<nombre>`) y un esquema por gemstone; migraciones de `foundation` para las gemstones `pillar_database`; dependencias y `CompatibilityMatrix` calculadas de los `pillar-manifest`; arrancar sin un pillar incompatible o perdido. `own_database` se rechaza con un mensaje claro |
+| Reparto de mensajes en `foundation`: `crossroads` interno | Es el paso 2 del punto 12. Va antes de `communication`, porque sus gemstones ya hablan por `crossroads` |
+| `mosaic` | El `component-catalog`, versionado con el `pillar-contract`, y `pillar-management` |
+| `quarry` | Firma en la CI, `SignedIndex` en el `oasis`, archivos en el `pillar-registry` (GHCR), llave pública en la imagen de la village, `download-authorization` que hoy siempre permite. Carpeta local en desarrollo |
+| Elección inicial de pillars | Al inicializar la village; se puede omitir |
+| Pillar `communication` con una gemstone básica | Su alcance se decide antes de construirla (ver «Decisiones diferidas») |
 
-### 11. Roles, gobernanza y los pilares Gobernanza y Organización (ADR 0004, etapa 4)
+### 11. Roles, gobernanza y los pillars `governance` y `organization` (ADR 0004, etapa 4)
 
-Empieza por el diseño de roles, permisos y formas de gobierno (ver
-«Decisiones diferidas»). Después, Gobernanza con una gema básica y, al
-final, Organización con una gema muy básica, hasta cumplir el criterio de
-éxito con los tres pilares. Con eso se declara el contrato 1.0 (ADR 0004,
-decisión 8). Cierra la tensión T9 de ADR 0004: la regla provisional del
-dueño.
+Empieza por el diseño de roles, permisos y formas de gobierno dentro de la
+village (ver «Decisiones diferidas»). Después, `governance` con una
+gemstone básica y, al final, `organization` con una gemstone muy básica,
+hasta cumplir el criterio de éxito con los tres pillars. Con eso se declara
+el `pillar-contract` 1.0 (ADR 0004, decisión 8). Cierra la tensión T9 de
+ADR 0004: la regla provisional del `VillageSteward`.
 
-### 12. Comunicación entre comunidades (ADR 0005). Sin desglosar
+### 12. Comunicación entre villages (ADR 0005). Sin desglosar
 
 Cinco pasos, en este orden. Todavía sin estimar.
 
 | Paso | Etapa | Trabajo | Qué incluye |
 |---|---|---|---|
 | 1 | 2 | Prueba corta de JOSE en Rust | Firmar con JWS, cifrar con JWE para varios destinatarios, separar una entrada y descifrarla en formato aplanado, con `kid`, `epk` y `alg` en la cabecera por destinatario. Rechazar un `alg` o `enc` fuera del juego fijo. De su resultado sale el juego de algoritmos (D8) |
-| 2 | 3 | Witral interno | `enviar` en el SDK, dentro de la transacción de la gema; buzón técnico en el esquema de cada gema; outbox e inbox generales; mensajes entre gemas locales (publicaciones, mensajes dirigidos y el camino síncrono de las consultas); cuarentena y «capacidad no disponible». Witral tiene base propia: antes de su primer crate con driver, su ADR de persistencia (PER-1) |
-| 3 | 5 | Claves, relaciones e invitación por enlace | Dos pares de claves por servidor, la de cifrado firmada por la de firma, en el respaldo; claves y dirección de entrega en el directorio; relaciones con permisos por contrato; invitación por enlace o QR con la huella; las cuatro autorizaciones de D13 |
-| 4 | 5 | Rupu con mensajes dirigidos | Binario, contenedor, base y subdominio propios, aislado de identidad, con su ADR de persistencia (PER-1); JWT de corta duración firmado por la comunidad; espera larga; retención de 30 días, acuse y caducidad; bloqueos |
-| 5 | 5 | Publicaciones: anuncios a otras comunidades | Subir una vez; guardar el cuerpo una vez y las entradas por separado; entregar a cada suscriptor un JWE aplanado con solo su entrada (D6) |
+| 2 | 3 | `crossroads` interno | `send` en el `pillar-sdk`, dentro de la transacción de la gemstone; `GemstoneOutbox` en el esquema de cada gemstone; `CrossroadsOutbox` y `CrossroadsInbox`; mensajes entre gemstones locales (`Publication`, `DirectedMessage` y las `LocalQuery`); `Quarantine` y `CapabilityUnavailable`. `crossroads` tiene base propia (`crossroads`): antes de su primer crate con driver, su ADR de persistencia (PER-1) |
+| 3 | 5 | Claves, relaciones e invitación por enlace | Dos pares de claves por village, la de cifrado firmada por la de firma, en el respaldo; claves y `DeliveryAddress` en `amenope`; `Relationship` con permisos por `message-contract`; `RelationshipInvitation` por enlace o QR con la huella; las cuatro autorizaciones de D13 |
+| 4 | 5 | `agadir` con mensajes dirigidos | Binario (`apps/agadir`), contenedor (`meseret-agadir`), base (`agadir`) y subdominio (`envelopes`) propios, aislado de `bizmoune`, con su ADR de persistencia (PER-1); JWT de corta duración firmado por la village; espera larga; retención de 30 días, acuse y caducidad; bloqueos |
+| 5 | 5 | Publicaciones: anuncios a otras villages | Subir una vez; guardar el cuerpo una vez y las entradas por separado; entregar a cada suscriptor un JWE aplanado con solo su entrada (D6) |
 
 **El paso 2 es el corte de seguridad.** Es el mecanismo que necesita el
-criterio de éxito del MVP: que Gobernanza cambie cómo se comporta
-Comunicación sin que se conozcan. Si el tiempo aprieta, el MVP termina en la
+criterio de éxito del MVP: que `governance` cambie cómo se comporta
+`communication` sin que se conozcan. Si el tiempo aprieta, el MVP termina en la
 etapa 4, y los pasos 3 a 5 quedan para después.
 
-**Primera gema después del MVP:** Acuerdos comerciales, sin movimiento de
-valor (D21).
+**Primera gemstone después del MVP:** `trade-agreements`, en el pillar
+`economy`, sin movimiento de valor (D21).
 
 ### Sincronizaciones con ai-harness
 
@@ -361,6 +431,22 @@ entero** (decisión del usuario, 2026-12-30). La plantilla
 proyecto usa notas fechadas en el lugar de cada cambio (ADR 0004 en 0002 y
 0003, ADR 0005 en 0003 y 0004). La propuesta es que la plantilla admita un
 reemplazo parcial con esas notas. Mientras tanto, se siguen usando.
+*(2026-12-31)* ADR 0006 también las usa (en 0003, 0004 y 0005), y los
+renombres R3 y R4 pueden necesitar otra: sumar el contexto nuevo al campo
+`Contextos` de ADR 0001 y 0002 (ver «Renombres»).
+
+**Propuesta a ai-harness: verificar los nombres contra el registro**
+(ADR 0006, 2026-12-31). Sin implementar aquí:
+
+- un test que compare los contextos, los paquetes, los binarios y las bases
+  del proyecto con `docs/nombres.md`, y falle con un nombre que no está
+  registrado;
+- un hook que impida al agente agregar entradas al registro por su cuenta,
+  como el de `material-exempt.txt`.
+
+Un test nuevo en `tools/architecture` rompe la copia fiel, así que va primero
+como propuesta a ai-harness. Mientras tanto, la regla de nombres de
+`CLAUDE.md` la cumple la disciplina.
 
 ## Decisiones cerradas
 
@@ -504,41 +590,67 @@ notas de ADR 0004 en ADR 0003 y de ADR 0004 mismo, y el resto, de ADR 0005:
 - EdDSA o RS256 para firmar los tokens.
 - Cómo se verifica el dominio de una comunidad (registro DNS TXT o un
   archivo en `/.well-known/`).
-- Cómo se versiona el protocolo y cuánto dura la compatibilidad hacia atrás.
-- Cómo detecta la comunidad que el hub está caído, para entrar en modo
-  emergencia.
-- El modelo de sesión del hub (la sesión de SSO).
-- Si los consentimientos y el cliente OIDC van en contextos propios, y si el
-  acceso del servidor de comunidad va en `membership` o en `access`.
-- Cómo se exige que `apps/hub` y `apps/community` no compartan contextos, y
-  dónde vive el crate del protocolo: los dos quedan fuera de la copia fiel de
-  `tools/architecture` (propuesta a ai-harness o test aparte).
-- Las páginas web del hub (login y consentimiento). ADR 0003 no las define, y
-  ADR 0004 solo resuelve la interfaz del servidor de comunidad. Se decide al
+- Cómo se versiona el `oasis-protocol` y cuánto dura la compatibilidad hacia
+  atrás.
+- ~~Cómo detecta la comunidad que el hub está caído, para entrar en modo
+  emergencia.~~ *(2026-12-31)* **Cerrada por ADR 0006:** se elimina el modo
+  emergencia, y `LocalSignIn` está siempre disponible.
+- El modelo de sesión del `oasis` (`OasisSession`, en `bizmoune`).
+- ~~Si los consentimientos y el cliente OIDC van en contextos propios, y si el
+  acceso del servidor de comunidad va en `membership` o en `access`.~~
+  *(2026-12-31)* **Cerrada por ADR 0006:** los consentimientos quedan en
+  `bizmoune`; el acceso va en `gatehouse`, con el `OidcClient`, separado de
+  la membresía (`ochre`).
+- Cómo se exige que `apps/oasis` y `apps/village` no compartan contextos, y
+  dónde vive el `oasis-protocol` en el harness: los dos quedan fuera de la
+  copia fiel de `tools/architecture` (propuesta a ai-harness o test aparte).
+- Las páginas web del `oasis` (el login, que lista las villages de la
+  persona y permite buscar otras y pedir membresía, y el consentimiento).
+  ADR 0003 no las define, y ADR 0004 solo resuelve la interfaz de la
+  village (`mosaic`). Se decide al
   desglosar la reestructuración (punto 6).
 - Cómo se verifican las reglas de las decisiones 2 y 3 de ADR 0004: tests
   propuestos a ai-harness o tests fuera de `tools/architecture`, y en qué
   repositorio corren. Se decide al empezar el punto 10.
 - **El abuso del directorio.** No estaba anotado. ADR 0005, D15, aporta las
-  causas tasadas por las que interviene el hub (volumen abusivo, suplantación
+  causas tasadas por las que interviene el `oasis` (volumen abusivo, suplantación
   en el directorio y denuncias comprobadas de contenido ilegal) y la sanción,
-  que suspende Rupu y el directorio y no el inicio de sesión. Falta lo
+  que suspende `agadir` y el directorio y no el inicio de sesión. Falta lo
   propio del directorio. Se decide al desglosar la reestructuración (punto
   6).
 - **Preguntas abiertas de ADR 0005**, que se deciden en el punto 12:
-  - límites por comunidad en Rupu, límite diario de solicitudes de relación y
+  - límites por village en `agadir`, límite diario de solicitudes de relación y
     largo máximo de su texto;
   - tamaño máximo del sobre y número de intentos antes de la cuarentena;
   - el juego concreto de algoritmos JOSE, según el resultado de la prueba
     (paso 1);
-  - si quien entra por el acceso de emergencia (ADR 0003, decisión 5) puede
-    enviar en nombre de la comunidad;
-  - qué registra Witral de una consulta local, para que el registro no pese;
-  - cada cuánto se actualiza la copia local de claves de Rupu;
-  - el umbral de costo del hub que obliga a revisar la retención, el tamaño
+  - si quien entra por `LocalSignIn` (antes el acceso de emergencia, ADR
+    0003, decisión 5) puede enviar en nombre de la village;
+  - qué registra `crossroads` de una `LocalQuery`, para que el registro no pese;
+  - cada cuánto se actualiza la copia local de claves de `agadir`;
+  - el umbral de costo del `oasis` que obliga a revisar la retención, el tamaño
     del sobre y los algoritmos;
-  - dónde viven en el monorepo el binario de Rupu y el servicio del canal
-    general.
+  - ~~dónde viven en el monorepo el binario de Rupu y el servicio del canal
+    general~~. *(2026-12-31)* Cerrada en parte por ADR 0006: el binario es
+    `agadir`, en `apps/agadir`. Sigue abierto dónde vive `baobab`, y el
+    nombre de su binario.
+- **Preguntas abiertas de ADR 0006** (nombres), sin resolver:
+  - la revisión formal de marcas y de dominio de Meseret, que hace el
+    usuario;
+  - el prefijo de los paquetes npm de los frontends (en npm ya existe
+    `meseret`);
+  - si las relaciones entre villages merecen un contexto propio, fuera de
+    `crossroads`;
+  - dónde vive `oasis-protocol` en el harness;
+  - cómo usa `LocalSignIn` el `LastKnownAccountStatus`, ahora que el login de
+    la village es permanente;
+  - los roles y permisos dentro de la village (etapa 4; ver «Decisiones
+    diferidas»).
+- **Nombres pendientes de ADR 0006.** Se discuten con el usuario antes de
+  usarlos (regla de nombres de `CLAUDE.md`). La lista está en
+  [ADR 0006, «Pendientes»](adr/0006-nombres.md#pendientes); los que bloquean
+  un renombre son el prefijo de las claves de los límites (R3), el código de
+  `WrongVerificationCode` (R3) y el binario de `apps/oasis` (R2).
 
 ## Decisiones diferidas
 
@@ -546,35 +658,35 @@ Estas quedan diferidas, cada una con la condición que la reabre.
 
 | Decisión | Dónde nace | Se toma cuando |
 |---|---|---|
-| Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y el valor de `RATE_LIMIT_TRUSTED_PROXY_HOPS` (la IP detrás de un proxy, configurable desde 2b). Con ADR 0003, es el destino del hub: los servidores de comunidad los despliegan sus comunidades | Este roadmap | Al elegir dónde corre la imagen (ya se publica en GHCR desde #102) |
-| El contador de miembros: en el agregado, consultado o garantizado por la base. Con ADR 0003, en el servidor de comunidad | ADR 0002, T2 | Cuando exista `Membership`, después de la reestructuración |
-| Dónde vive el contrato de los eventos entre contextos. Con ADR 0003, entre el hub y una comunidad lo lleva el protocolo versionado. *(2026-12-30)* Con ADR 0005, entre gemas, y entre comunidades, lo lleva el contrato de comunicación de cada gema, transportado por Witral (D1). Queda abierto para los contextos del hub y para los del núcleo | ADR 0002, PER-2 | Con el primer flujo entre contextos de un mismo producto, o con el outbox (punto 5) |
+| Destino del despliegue. De él cuelgan el proveedor de correo de producción (D23) y el valor de `RATE_LIMIT_TRUSTED_PROXY_HOPS` (la IP detrás de un proxy, configurable desde 2b). Con ADR 0003, es el destino del `oasis`: las villages las despliegan sus comunidades | Este roadmap | Al elegir dónde corre la imagen (ya se publica en GHCR desde #102) |
+| El contador de miembros: en el agregado, consultado o garantizado por la base. Con ADR 0003, en la village (`ochre`) | ADR 0002, T2 | Cuando exista `Membership`, después de la reestructuración |
+| Dónde vive el contrato de los eventos entre contextos. Con ADR 0003, entre el `oasis` y una village lo lleva el `oasis-protocol`. *(2026-12-30)* Con ADR 0005, entre gemstones, y entre villages, lo lleva el `message-contract` de cada gemstone, transportado por `crossroads` (D1). Queda abierto para los contextos del `oasis` (entre ellos, los eventos entre `bizmoune` y `footpath` de ADR 0006) y para los de `foundation` | ADR 0002, PER-2 | Con el primer flujo entre contextos de un mismo producto, o con el outbox (punto 5) |
 | Admitir Latin Extended-A en el username («č», «ł», «ő») | D33 | Con su disparador: usuarios de idiomas que necesiten letras de ese bloque |
-| Dónde vive un almacén compartido de los límites (D31): hoy el limitador está en `edge-http` como desviación aceptada, y ni `infrastructure/*` ni `apps/server` son lugares válidos | 2b (#99), revisor de arquitectura | Con la respuesta de ai-harness a la propuesta, o con el disparador de D31 (más de una instancia) |
+| Dónde vive un almacén compartido de los límites (D31): hoy el limitador está en `edge-http` como desviación aceptada, y ni `infrastructure/*` ni `apps/server` (`apps/oasis` desde R2) son lugares válidos | 2b (#99), revisor de arquitectura | Con la respuesta de ai-harness a la propuesta, o con el disparador de D31 (más de una instancia) |
 | Publicar también `linux/arm64` | Trabajo 5 (#102) | Con el destino del despliegue, si corre en arm64 |
 | Retomar el caso de estudio políglota | ADR 0002, DR8 | Con su disparador: el proyecto vuelve a pedir un contexto en otra familia de base |
-| Alcance de Comunicación en el MVP | ADR 0004, decisión 16 | Antes de construir su gema, en la etapa 3 (punto 10) |
-| Roles, permisos, formas de gobierno y poderes iniciales del dueño | ADR 0004, decisiones 5 y 7 | Al iniciar la etapa 4 (punto 11), antes de construir Gobernanza |
-| Qué ocurre con las decisiones pendientes si se desactiva Gobernanza. *(2026-12-30)* Sin Gobernanza, un valor por defecto «requiere una decisión» lo decide el encargado que nombra la política (ADR 0005, D13); falta qué pasa con las decisiones ya abiertas | ADR 0004, decisión 7 | En ese mismo diseño de roles y gobernanza |
-| Quién designa al encargado de decidir de una política sin Gobernanza, y quién es al inicializar la comunidad | ADR 0005, D13 | En ese mismo diseño de roles y gobernanza |
+| Alcance de `communication` en el MVP | ADR 0004, decisión 16 | Antes de construir su gemstone, en la etapa 3 (punto 10) |
+| Roles, permisos, formas de gobierno y poderes iniciales del `VillageSteward` | ADR 0004, decisiones 5 y 7 | Al iniciar la etapa 4 (punto 11), antes de construir `governance` |
+| Qué ocurre con las decisiones pendientes si se desactiva `governance`. *(2026-12-30)* Sin `governance`, un valor por defecto `DecisionRequired` lo decide el `DecisionMaker` que nombra la política (ADR 0005, D13); falta qué pasa con las decisiones ya abiertas | ADR 0004, decisión 7 | En ese mismo diseño de roles y gobernanza |
+| Quién designa al `DecisionMaker` de una política sin `governance`, y quién es al inicializar la village | ADR 0005, D13 | En ese mismo diseño de roles y gobernanza |
 | Operación del servidor según la forma de gobierno. Dato de entrada: el software no puede limitar a quien controla la máquina | ADR 0004, tensión T9 | En ese mismo diseño |
 | Usar un motor de políticas existente, por ejemplo Cedar | ADR 0004, decisión 7 | En ese mismo diseño |
-| Alcance de Gobernanza en el MVP | ADR 0004, decisión 16 | Después de ese diseño |
-| Alcance de Organización en el MVP, muy básico, con el ejemplo concreto del criterio de éxito | ADR 0004, decisión 16 | Antes de construir su gema, después de Gobernanza (punto 11) |
-| Cómo una regla de Gobernanza se refiere a las organizaciones sin conocer la gema de Organización | ADR 0004, tensión T10 | En el diseño de roles y gobernanza (punto 11) |
-| Licencias de los tres repositorios y condiciones de contribución, con asesoría legal. Punto por revisar: un pilar privado corre en el mismo proceso que el servidor, y puede chocar con una licencia copyleft | ADR 0004, decisión 14 | Antes del primer PR externo |
-| Autorización de descargas y cobro | ADR 0004, decisión 14 | Al decidir el primer pilar de pago |
-| Soporte del almacenamiento `propio` | ADR 0004, decisión 10 | La primera gema que demuestre con mediciones que PostgreSQL y sus extensiones no cumplen un requisito |
-| Mostrar contenido de una gema dentro de otra | ADR 0004, decisión 12 | La primera gema que lo necesite |
-| Importar datos exportados | ADR 0004, decisión 10 | La primera comunidad que necesite migrar o recuperar datos de una gema |
-| Entrega directa entre servidores, por la dirección de entrega | ADR 0005, D4 | Más del 1 % de indisponibilidad mensual de Rupu |
-| Canal general entre comunidades | ADR 0005, D20 | 10 comunidades con actividad en el último mes |
-| Adjuntos en publicaciones | ADR 0005, D6 | Una gema necesita adjuntos en sus publicaciones |
-| Comparar códigos para verificar una relación | ADR 0005, D9 | La primera gema que exija relación verificada |
-| Listas de bloqueo compartidas | ADR 0005, D12 | 50 comunidades activas |
+| Alcance de `governance` en el MVP | ADR 0004, decisión 16 | Después de ese diseño |
+| Alcance de `organization` en el MVP, muy básico, con el ejemplo concreto del criterio de éxito | ADR 0004, decisión 16 | Antes de construir su gemstone, después de `governance` (punto 11) |
+| Cómo una regla de `governance` se refiere a los grupos de `organization` sin conocer su gemstone | ADR 0004, tensión T10 | En el diseño de roles y gobernanza (punto 11) |
+| Licencias de los tres repositorios y condiciones de contribución, con asesoría legal. Punto por revisar: un pillar privado corre en el mismo proceso que la village, y puede chocar con una licencia copyleft | ADR 0004, decisión 14 | Antes del primer PR externo |
+| Autorización de descargas y cobro | ADR 0004, decisión 14 | Al decidir el primer pillar de pago |
+| Soporte del almacenamiento `own_database` (antes `propio`) | ADR 0004, decisión 10 | La primera gemstone que demuestre con mediciones que PostgreSQL y sus extensiones no cumplen un requisito |
+| Mostrar contenido de una gemstone dentro de otra | ADR 0004, decisión 12 | La primera gemstone que lo necesite |
+| Importar datos exportados | ADR 0004, decisión 10 | La primera village que necesite migrar o recuperar datos de una gemstone |
+| `DirectDelivery` entre villages, por la `DeliveryAddress` | ADR 0005, D4 | Más del 1 % de indisponibilidad mensual de `agadir` |
+| `baobab`, el canal común entre villages | ADR 0005, D20 | 10 villages con actividad en el último mes |
+| Adjuntos en publicaciones | ADR 0005, D6 | Una gemstone necesita adjuntos en sus publicaciones |
+| Comparar códigos para verificar una relación | ADR 0005, D9 | La primera gemstone que exija una `Relationship` `Verified` |
+| Listas de bloqueo compartidas | ADR 0005, D12 | 50 villages activas |
 | ActivityPub, como traducción de lo público | ADR 0005, D18 (reemplaza el disparador de ADR 0003) | La versión 1.1 es recomendación del W3C, o tres comunidades piden publicar hacia el fediverso |
-| Mensajes entre personas, directorio voluntario por comunidad y prueba de autoría personal | ADR 0005, D11 | Una gema necesita que alguien actúe en nombre propio ante otra comunidad |
-| Movimiento de valor (intercambios económicos) | ADR 0005, D21 | Economía funciona dentro de una comunidad, y dos comunidades con un acuerdo piden ejecutarlo. Si hay dinero real, antes se revisan las obligaciones legales |
-| Registro auditable de claves | ADR 0005, D9 | Se alojan comunidades bajo un dominio nuestro |
-| Aviso de borrado a las comunidades que recibieron los datos de una persona | ADR 0005, D19 | El primer contrato que lleve datos personales |
-| Añadir una primitiva a Witral | ADR 0005, D1 | Una gema real no puede expresarse con mensajes dirigidos y publicaciones |
+| Mensajes entre personas, directorio voluntario por village y prueba de autoría personal | ADR 0005, D11 | Una gemstone necesita que alguien actúe en nombre propio ante otra village |
+| Movimiento de valor (intercambios económicos) | ADR 0005, D21 | `economy` funciona dentro de una village, y dos villages con un acuerdo piden ejecutarlo. Si hay dinero real, antes se revisan las obligaciones legales |
+| Registro auditable de claves | ADR 0005, D9 | Se alojan villages bajo un dominio nuestro |
+| Aviso de borrado a las villages que recibieron los datos de una persona | ADR 0005, D19 | El primer contrato que lleve datos personales |
+| Añadir una primitiva a `crossroads` | ADR 0005, D1 | Una gemstone real no puede expresarse con mensajes dirigidos y publicaciones |

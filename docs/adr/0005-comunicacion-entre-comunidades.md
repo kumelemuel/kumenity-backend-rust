@@ -9,6 +9,19 @@
 | Reemplaza | ninguno |
 | Reemplazado por | ninguno |
 
+> *(2026-12-31)* **ADR 0006 ([nombres](0006-nombres.md)) renombra las piezas
+> de este ADR, sin cambiar sus decisiones.** El texto conserva los nombres de
+> su fecha. `witral` pasa a `crossroads`, y `rupu`, a `agadir`, con su
+> aplicación en `apps/agadir`. El canal general se llama `baobab`. Donde este
+> ADR habla de «identidad» como servicio del hub (D5, D11, D15, D20 y
+> Consecuencias), es `bizmoune`; el directorio es `amenope`; el hub, el
+> `oasis`; el servidor de comunidad, la `village`; el núcleo, `foundation`.
+> Los conceptos internos pasan a inglés (`Envelope`, `DirectedMessage`,
+> `Publication`, `Relationship`, `Correspondence`, `GemstoneOutbox`,
+> `CrossroadsOutbox`, `CrossroadsInbox`, `LocalQuery` y los demás). La lista
+> completa está en [`docs/nombres.md`](../nombres.md). La tabla «Nombres» de
+> abajo se conserva como historia.
+
 ## Contexto
 
 ADR 0003 ([arquitectura federada](0003-arquitectura-federada.md)) divide
@@ -30,6 +43,14 @@ trabajo está en [`docs/roadmap.md`](../roadmap.md).
 En el código se escriben `witral` y `rupu`. Los conceptos internos conservan
 nombres descriptivos: sobre, contrato, relación, conversación, entrega. Los
 términos están en el glosario de [`docs/vision.md`](../vision.md).
+
+*(2026-12-31)* **Esta tabla la reemplaza ADR 0006** y se conserva como
+historia. Los nombres vigentes son `crossroads` (antes Witral: el cruce de
+los caminos de adentro y de afuera) y `agadir` (antes Rupu: granero
+colectivo fortificado, a cargo de un guardián, en lengua amazigh). Se
+descartaron los nombres en mapudungun para no complicar el producto. Los
+conceptos internos ya no conservan nombres en español: pasan a inglés,
+literales (ver [`docs/nombres.md`](../nombres.md)).
 
 **Dos contratos distintos.** El *contrato de pilar* (ADR 0004, decisión 8)
 es lo que el núcleo ofrece y exige a los pilares. Un *contrato de
@@ -98,7 +119,9 @@ gobernanza, con quién habla y qué expone.
 Witral entrega el sobre sin interpretar su contenido. Cada gema define sus
 mensajes en un **contrato de comunicación versionado** (por ejemplo
 `comercio.acuerdos/1`). Un mensaje se dirige a un contrato, no a la
-implementación de una gema.
+implementación de una gema. *(2026-12-31)* Con ADR 0006, el contrato de
+comunicación es `message-contract`, y el ejemplo se escribe
+`trade-agreements/1`: la gemstone y la versión, sin el pillar.
 
 Solo hay dos primitivas:
 
@@ -457,6 +480,11 @@ El canal general lo aloja el hub en un **servicio aislado, separado de Rupu y
 de identidad.** Ese servicio lee el contenido porque participa en el canal;
 Rupu sigue sin leerlo. Al principio solo hablan comunidades, no personas.
 
+*(2026-12-31)* Con ADR 0006, ese servicio se llama `baobab`, aislado de
+`agadir` y de `bizmoune`. El canal es `HostedChannel`, y el anfitrión,
+`ChannelHost`. Su binario no puede llamarse solo `baobab`, y su nombre sigue
+pendiente.
+
 **Motivo:** se participa desde la propia comunidad, con las dos primitivas,
 el mismo orden e historial para todos, y sirve para otros canales.
 
@@ -778,7 +806,9 @@ No se responden aquí. Están también en «Decisiones abiertas» de
 - Tamaño máximo del sobre y número de intentos antes de la cuarentena.
 - Juego concreto de algoritmos JOSE, según el resultado de la prueba.
 - Si quien entra por el acceso de emergencia (ADR 0003, decisión 5) puede
-  enviar en nombre de la comunidad.
+  enviar en nombre de la comunidad. *(2026-12-31)* Con ADR 0006, el acceso
+  de emergencia es `LocalSignIn`, el login permanente de la village: la
+  pregunta es si quien entra por él puede enviar en nombre de la village.
 - Quién designa al encargado de decidir de una política sin Gobernanza (D13),
   y quién es al inicializar la comunidad. Va con el diseño de roles.
 - Qué registra Witral de una consulta local, para que el registro no pese
@@ -786,4 +816,6 @@ No se responden aquí. Están también en «Decisiones abiertas» de
 - Cada cuánto se actualiza la copia local de claves de Rupu (T6).
 - El umbral de costo del hub que obliga a revisar D6 y D8 (T9).
 - Dónde viven en el monorepo el binario de Rupu y el servicio del canal
-  general (ADR 0003, decisión 7).
+  general (ADR 0003, decisión 7). *(2026-12-31)* **Cerrado en parte por ADR
+  0006:** el binario de Rupu es `agadir`, en `apps/agadir`. Sigue abierto el
+  del canal general (`baobab`), con su nombre de binario.
