@@ -9,6 +9,10 @@
 # no arranca. Los
 # almacenes van fijos a PostgreSQL: `.env` los deja en memoria solo para
 # `cargo run`.
+#
+# init.sql solo corre al crear el volumen `db-data`. Después de un cambio en
+# él (R3b: la base `iam` pasó a `bizmoune`), el volumen se recrea con
+# `docker compose down -v`, que borra los datos de desarrollo.
 services:
   db:
     image: postgres:16-alpine

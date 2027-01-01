@@ -17,8 +17,7 @@ Este documento no toma decisiones nuevas. Si choca con un ADR, manda el ADR.
 [`docs/nombres.md`](nombres.md), que es la fuente de verdad. «Comunidad»
 nombra aquí solo al grupo de personas; lo que instala y opera ese grupo es su
 `village`. El código todavía usa los nombres anteriores (`communities`, hasta R4)
-hasta que se hagan los renombres del roadmap. En `bizmoune`, la base, las
-variables y los códigos siguen con `iam` hasta R3b.
+hasta que se hagan los renombres del roadmap.
 
 ---
 

@@ -2,11 +2,12 @@
 
 > *(2027-01-01)* **Es una instantánea de `d6329bf`** (2026-12-24). Sigue
 > siendo válida para el código, que no cambió en lo que describe salvo R1
-> (#111), R2 (`apps/oasis`, paquete y binario `oasis`) y R3 (el contexto
-> `bizmoune` en `contexts/bizmoune`, con los crates `bizmoune-*`), que esta
-> instantánea ya nombra. La base, el usuario, las variables `IAM_*`, los
-> códigos `IAM_*`, el prefijo `iam:` de los límites y el del HMAC siguen
-> con `iam` hasta R3b. No es válida para el producto: es anterior a ADR 0003
+> (#111), R2 (`apps/oasis`, paquete y binario `oasis`), R3 (el contexto
+> `bizmoune` en `contexts/bizmoune`, con los crates `bizmoune-*`) y R3b (la
+> base y el usuario `bizmoune`, las variables `IDENTITY_STORE` e
+> `IDENTITY_DATABASE_URL`, los códigos `IDENTITY_*`, el prefijo `identity:`
+> de los límites y el prefijo `meseret:identity:verification-code:v3:` del
+> HMAC), que esta instantánea ya nombra. No es válida para el producto: es anterior a ADR 0003
 > a 0006, que rediseñaron la federación, los pillars, la comunicación entre
 > villages y los nombres (el producto se llama Meseret). Lo vigente está en
 > [`docs/vision.md`](vision.md), [`docs/roadmap.md`](roadmap.md) y
@@ -103,7 +104,7 @@ La única relación pasa por el borde HTTP:
    variables (§5.1). Un error escribe `Configuration error: …` en stderr y
    sale con 1.
 3. `build_app(&config)`:
-   - `containers::bizmoune::accounts(&iam_store)`: `InMemoryAccountAdapter` o
+   - `containers::bizmoune::accounts(&identity_store)`: `InMemoryAccountAdapter` o
      `PostgresAccountAdapter::connect(url)`, que abre el pool y aplica las
      migraciones.
    - `containers::bizmoune::code_delivery(&smtp)`: `SmtpVerificationCodeDeliveryAdapter`.
@@ -126,7 +127,7 @@ La única relación pasa por el borde HTTP:
    conexión, para los límites).
 
 **Cómo se eligen los adaptadores.** Solo los dos almacenes son
-configurables: `IAM_STORE` y `COMMUNITIES_STORE` (`memory` o `postgres`). El
+configurables: `IDENTITY_STORE` y `COMMUNITIES_STORE` (`memory` o `postgres`). El
 resto está fijo en el código. `build_app_with` (tests HTTP) recibe
 `IamAdapters` con dobles y usa siempre `communities` en memoria. Los dobles
 vienen de la feature `testing`, activa solo en `[dev-dependencies]`.
@@ -147,7 +148,7 @@ Todos los errores propios son Problem Details (`application/problem+json`):
 `type`, `title`, `status`, `detail` (el mensaje para el cliente) y `code`
 (estable). Excepciones:
 
-- el 500 (`INTERNAL_ERROR`) y el 401 del middleware (`IAM_UNAUTHENTICATED`)
+- el 500 (`INTERNAL_ERROR`) y el 401 del middleware (`IDENTITY_UNAUTHENTICATED`)
   van sin `detail` (D14, D22);
 - el 401 de `POST /communities/create` sin extensión de identidad (si se
   montara sin el middleware) va sin `code`;
@@ -161,18 +162,18 @@ Una ruta desconocida responde 401 sin token y 404 con un token válido,
 porque el middleware también envuelve el fallback.
 
 Los límites se aplican en `bizmoune-api`, antes del caso de uso, en ventanas
-fijas por instancia (D31). Al superarlos: 429 `IAM_RATE_LIMITED` con
+fijas por instancia (D31). Al superarlos: 429 `IDENTITY_RATE_LIMITED` con
 `Retry-After` en segundos (redondeado hacia arriba, mínimo 1).
 
 | Método y ruta | Autenticación | Cuerpo de entrada | Respuestas | Límites (por defecto) |
 |---|---|---|---|---|
 | `GET /health` | No | — | 200 sin cuerpo | No |
-| `POST /auth/register` | No | `{ "username", "email", "password" }` | 201 `{ "uuid", "username", "email" }`. 400 `IAM_PASSWORD_TOO_SHORT`, `IAM_INVALID_USERNAME`, `IAM_INVALID_EMAIL` (en ese orden). 409 `IAM_ACCOUNT_EMAIL_ALREADY_EXISTS`, `IAM_ACCOUNT_USERNAME_ALREADY_EXISTS` (primero el email). 429. 500. | 5 por hora por IP |
-| `POST /auth/verify` | No | `{ "email", "validation_code": u32 }` | 200 con cuerpo `null` (D11). 404 `IAM_ACCOUNT_NOT_FOUND` (email desconocido o malformado, D10, D27). 400 `IAM_INVALID_CODE_VALIDATION` (fuera de 100000–999999). 400 `IAM_ACCOUNT_INVALID_VERIFICATION` (código incorrecto, intentos 1 a 4). 400 `IAM_VERIFICATION_CODE_EXPIRED` (quinto intento fallido, vencido o agotado, D29). 409 `IAM_ACCOUNT_ALREADY_VERIFIED` (D21). 429. 500. | 20 por minuto por IP. Por cuenta, 5 intentos por código (D25) |
-| `POST /auth/verification-code/resend` | No | `{ "email" }` | 202 sin cuerpo. 404 `IAM_ACCOUNT_NOT_FOUND`. 409 `IAM_ACCOUNT_ALREADY_VERIFIED`. 429. 500, también si falla la entrega SMTP. | 10 por hora por IP; 1 por minuto y 5 por hora por cuenta (el email en minúsculas y sin espacios, como digest de 64 bits) |
-| `POST /auth/identify` | No | `{ "identify" }` (email o username) | 200 `{ "username", "status": "registered" \| "active" }`. 404 `IAM_ACCOUNT_NOT_FOUND` (desconocido o malformado). 429. 500. | 20 por minuto por IP |
-| `POST /auth/authenticate` | No | `{ "username", "password" }` | 200 `{ "token" }`. 401 `IAM_LOGIN_FAILED` (username desconocido, malformado o un email, o contraseña incorrecta; mismo costo por el señuelo, D6). 401 `IAM_CANNOT_AUTHENTICATE` (cuenta sin verificar y contraseña correcta). 429. 500. | 10 por minuto por IP; 5 por minuto por identificador desde cada IP (`Username::lookup_key`) |
-| `POST /communities/create` | `Authorization: Bearer <JWT>` | `{ "slug", "name", "is_public": bool }` | **200** (no 201) `{ "id", "name", "slug" }`. 401 `IAM_UNAUTHENTICATED` (sin token, otro esquema, token inválido o vencido). 400 `COMMUNITIES_INVALID_COMMUNITY_SLUG`, `IAM_INVALID_ACCOUNT_ID_FORMAT`, `IAM_INVALID_ACCOUNT_ID` (sujeto nil), `COMMUNITIES_INVALID_COMMUNITY_NAME`. 409 `COMMUNITIES_SLUG_ALREADY_EXISTS`. 500. | **Ninguno** |
+| `POST /auth/register` | No | `{ "username", "email", "password" }` | 201 `{ "uuid", "username", "email" }`. 400 `IDENTITY_PASSWORD_TOO_SHORT`, `IDENTITY_INVALID_USERNAME`, `IDENTITY_INVALID_EMAIL` (en ese orden). 409 `IDENTITY_ACCOUNT_EMAIL_ALREADY_EXISTS`, `IDENTITY_ACCOUNT_USERNAME_ALREADY_EXISTS` (primero el email). 429. 500. | 5 por hora por IP |
+| `POST /auth/verify` | No | `{ "email", "validation_code": u32 }` | 200 con cuerpo `null` (D11). 404 `IDENTITY_ACCOUNT_NOT_FOUND` (email desconocido o malformado, D10, D27). 400 `IDENTITY_INVALID_CODE_VALIDATION` (fuera de 100000–999999). 400 `IDENTITY_WRONG_VERIFICATION_CODE` (código incorrecto, intentos 1 a 4). 400 `IDENTITY_VERIFICATION_CODE_EXPIRED` (quinto intento fallido, vencido o agotado, D29). 409 `IDENTITY_ACCOUNT_ALREADY_VERIFIED` (D21). 429. 500. | 20 por minuto por IP. Por cuenta, 5 intentos por código (D25) |
+| `POST /auth/verification-code/resend` | No | `{ "email" }` | 202 sin cuerpo. 404 `IDENTITY_ACCOUNT_NOT_FOUND`. 409 `IDENTITY_ACCOUNT_ALREADY_VERIFIED`. 429. 500, también si falla la entrega SMTP. | 10 por hora por IP; 1 por minuto y 5 por hora por cuenta (el email en minúsculas y sin espacios, como digest de 64 bits) |
+| `POST /auth/identify` | No | `{ "identify" }` (email o username) | 200 `{ "username", "status": "registered" \| "active" }`. 404 `IDENTITY_ACCOUNT_NOT_FOUND` (desconocido o malformado). 429. 500. | 20 por minuto por IP |
+| `POST /auth/authenticate` | No | `{ "username", "password" }` | 200 `{ "token" }`. 401 `IDENTITY_LOGIN_FAILED` (username desconocido, malformado o un email, o contraseña incorrecta; mismo costo por el señuelo, D6). 401 `IDENTITY_CANNOT_AUTHENTICATE` (cuenta sin verificar y contraseña correcta). 429. 500. | 10 por minuto por IP; 5 por minuto por identificador desde cada IP (`Username::lookup_key`) |
+| `POST /communities/create` | `Authorization: Bearer <JWT>` | `{ "slug", "name", "is_public": bool }` | **200** (no 201) `{ "id", "name", "slug" }`. 401 `IDENTITY_UNAUTHENTICATED` (sin token, otro esquema, token inválido o vencido). 400 `COMMUNITIES_INVALID_COMMUNITY_SLUG`, `IDENTITY_INVALID_ACCOUNT_ID_FORMAT`, `IDENTITY_INVALID_ACCOUNT_ID` (sujeto nil), `COMMUNITIES_INVALID_COMMUNITY_NAME`. 409 `COMMUNITIES_SLUG_ALREADY_EXISTS`. 500. | **Ninguno** |
 
 Orden de las validaciones de `create`: formato del slug, slug ocupado (409),
 formato del sujeto, nombre, `insert`. El middleware corre antes de extraer el
@@ -222,11 +223,11 @@ recuperación de contraseña, de cierre de sesión ni de refresco de token.
    está fuera de rango), HMAC del código con el id, y
    `Account::confirm(digest, now)`:
    - cuenta activa: 409;
-   - vencido (más de 30 min) o agotado: 400 `IAM_VERIFICATION_CODE_EXPIRED`,
+   - vencido (más de 30 min) o agotado: 400 `IDENTITY_VERIFICATION_CODE_EXPIRED`,
      sin guardar;
    - correcto: `Active`, se guarda y responde 200;
    - incorrecto: suma un intento, **se guarda** y responde 400
-     `IAM_ACCOUNT_INVALID_VERIFICATION`, o `…_EXPIRED` si fue el quinto
+     `IDENTITY_WRONG_VERIFICATION_CODE`, o `…_EXPIRED` si fue el quinto
      (desviación aceptada de ERR-2).
 4. `Stale` en el `save`: vuelve a empezar desde la carga.
 
@@ -297,13 +298,13 @@ no tiene código.
 
 ### 3.1 Esquema
 
-Una base por contexto (`iam` y `communities`), con su propio usuario, en una
+Una base por contexto (`bizmoune` y `communities`), con su propio usuario, en una
 instancia compartida de PostgreSQL 16 (ADR 0001 y 0002). En desarrollo las
 crea `docker/postgres/init.sql`, que también hace
 `REVOKE CONNECT … FROM PUBLIC`. En otros entornos, quién crea las bases y
 los usuarios **no está definido en el repo**.
 
-**Tabla `accounts` (base `iam`)**
+**Tabla `accounts` (base `bizmoune`)**
 
 | Columna | Tipo | Notas |
 |---|---|---|
@@ -367,7 +368,7 @@ proceso sale.
 
 | Puerto (capa) | Producción | Otros adaptadores | Dobles de test (`testing`) | Cómo se elige |
 |---|---|---|---|---|
-| `AccountRepository` (bizmoune) | `PostgresAccountAdapter` | `InMemoryAccountAdapter` | `FakeAccountAdapter` (`stale_saves`, `overtaken_on_save_by`) | `IAM_STORE` (`memory` o `postgres`), obligatoria |
+| `AccountRepository` (bizmoune) | `PostgresAccountAdapter` | `InMemoryAccountAdapter` | `FakeAccountAdapter` (`stale_saves`, `overtaken_on_save_by`) | `IDENTITY_STORE` (`memory` o `postgres`), obligatoria |
 | `CommunityRepository` (communities) | `PostgresCommunityAdapter` | `InMemoryCommunityAdapter` | `FakeCommunityAdapter` | `COMMUNITIES_STORE`, obligatoria |
 | `PasswordHashingService` (bizmoune) | `Argon2PasswordHashingAdapter` | — | `FixedPasswordHashingAdapter`, `SpyPasswordHashingAdapter` | Fijo |
 | `VerificationCodeService` (bizmoune) | `RandVerificationCodeAdapter` | — | `FixedVerificationCodeAdapter`, `FakeVerificationCodeAdapter` | Fijo |
@@ -467,10 +468,10 @@ No se imprime el valor.
 | `JWT_SECRET` | Sí | — | 32 bytes o más |
 | `JWT_EXPIRATION_TIME` | Sí | — (compose pone 3600) | Entero `u64`, en segundos |
 | `VERIFICATION_CODE_KEY` | Sí | — | 32 bytes o más. Que sea distinta de `JWT_SECRET` no se verifica (§4.3) |
-| `IAM_STORE` | Sí | — | `memory` o `postgres` |
-| `IAM_DATABASE_URL` | Si `IAM_STORE=postgres` | — | No vacía. Si no conecta o no migra, el servidor reporta el `Fault` y sale |
+| `IDENTITY_STORE` | Sí | — | `memory` o `postgres` |
+| `IDENTITY_DATABASE_URL` | Si `IDENTITY_STORE=postgres` | — | No vacía. Si no conecta o no migra, el servidor reporta el `Fault` y sale |
 | `COMMUNITIES_STORE` | Sí | — | `memory` o `postgres` |
-| `COMMUNITIES_DATABASE_URL` | Si `COMMUNITIES_STORE=postgres` | — | Igual que la de `iam` |
+| `COMMUNITIES_DATABASE_URL` | Si `COMMUNITIES_STORE=postgres` | — | Igual que la de `bizmoune` |
 | `SMTP_HOST` | Sí | — | No vacía |
 | `SMTP_PORT` | Sí | — | Entero |
 | `SMTP_FROM` | Sí | — | Tiene que ser una dirección (si no, falla `build_app`) |
@@ -518,7 +519,7 @@ nivel, ver §5.4).
 
 | Servicio | Imagen | Puertos | Notas |
 |---|---|---|---|
-| `db` | `postgres:16-alpine` | ninguno publicado | Volumen `db-data`. `init.sql` crea las bases `iam` y `communities` con sus usuarios (contraseñas de desarrollo). Healthcheck `pg_isready` |
+| `db` | `postgres:16-alpine` | ninguno publicado | Volumen `db-data`. `init.sql` crea las bases `bizmoune` y `communities` con sus usuarios (contraseñas de desarrollo). Healthcheck `pg_isready` |
 | `mailpit` | `axllent/mailpit:v1.35.1` | 8025 (interfaz web), 1025 (SMTP) | Acepta todo y no entrega |
 | `oasis` | build local (`kumenity-backend:dev`) | `${APP_PORT:-3000}:3000` | Espera a `db` y `mailpit` sanos. Almacenes fijos en `postgres`, SMTP a Mailpit sin TLS. `JWT_SECRET` y `VERIFICATION_CODE_KEY` salen de `.env`, sin valor por defecto |
 
@@ -595,7 +596,7 @@ se diga otra cosa, lo que pasaría está **deducido** del código.
 | 2 | **La IP del cliente sale de la conexión** (`RATE_LIMIT_TRUSTED_PROXY_HOPS=0`) | `ClientIpSource` | Detrás de un balanceador, con el valor por defecto, todas las peticiones tienen la IP del balanceador: **los límites por IP pasan a ser globales** (5 altas por hora para todo el mundo, por instancia). Hay que fijar los saltos según la topología, y que el proxy escriba `X-Forwarded-For`. Con un valor mayor que la cantidad real de proxies, el cliente elige su IP. |
 | 3 | **Entrega del correo dentro de la petición** | `RegisterAccountHandler`, `ResendVerificationCodeHandler` | No depende de la cantidad de instancias, pero escala mal: cada alta y cada reenvío mantiene la petición abierta durante el diálogo SMTP (hasta 10 s de timeout). Una caída del proveedor da 201 sin correo en el alta (solo una línea en stderr de una de las N instancias) y 500 en el reenvío. No hay cola ni reintento. |
 | 4 | **Sin eventos de dominio ni outbox** | Ningún contexto emite eventos; `DomainEvent` no tiene implementaciones | Nada se pierde hoy porque nada se publica. Pero el primer flujo entre contextos (baja de la cuenta dueña, nombre del dueño) o la entrega del correo fuera de la petición (disparador de D32) piden una outbox en Postgres y un proceso que la consuma. Con varias instancias, ese consumidor necesita coordinación (bloqueo por fila o un único consumidor). |
-| 5 | **Almacenes en memoria** (`IAM_STORE=memory`, `COMMUNITIES_STORE=memory`) | `InMemory*Adapter` | Cada instancia tendría sus propias cuentas y comunidades: inválido con más de una instancia (y con una, se pierde todo al reiniciar). Solo sirven para `cargo run` y los tests. En compose van fijos a Postgres. |
+| 5 | **Almacenes en memoria** (`IDENTITY_STORE=memory`, `COMMUNITIES_STORE=memory`) | `InMemory*Adapter` | Cada instancia tendría sus propias cuentas y comunidades: inválido con más de una instancia (y con una, se pierde todo al reiniciar). Solo sirven para `cargo run` y los tests. En compose van fijos a Postgres. |
 | 6 | **Migraciones al arrancar, en cada instancia** | `PostgresAccountAdapter::connect`, `PostgresCommunityAdapter::connect` | Arrancan a la vez y compiten por migrar. sqlx 0.8 toma por defecto un advisory lock de Postgres durante `run` (**sin confirmar**: el código no lo configura y ningún test lo cubre). El riesgo mayor es el despliegue gradual: una migración que borra o renombra columnas (como `hash_verification_code`, con `DROP COLUMN`) rompe las instancias viejas que siguen sirviendo. No hay convención expand/contract ni migraciones de bajada. |
 | 7 | **Hash señuelo por proceso** (D6) | `containers::bizmoune::api` | Cada instancia calcula el suyo al arrancar. No rompe nada: el costo es el mismo. Agrega un hash Argon2 al tiempo de arranque. |
 | 8 | **Reloj del sistema de cada instancia** | `SystemClockAdapter` (vencimiento del código, ventanas), `SystemTime::now()` (`exp` del JWT) | Un desfase entre instancias adelanta o atrasa el vencimiento de 30 min y el `exp` del token. Hace falta NTP en cada nodo. |
@@ -694,7 +695,7 @@ La medición anterior, en P4 (`90b87f0`, antes de Postgres y SMTP), dio
 | ID | Estado | Resumen |
 |---|---|---|
 | D1 | Reemplazada por D21 | Verificar dos veces respondía 400 |
-| D2 | Vigente | `OwnerId` valida el UUID, rechaza el nil y conserva los códigos `IAM_INVALID_ACCOUNT_ID(_FORMAT)` |
+| D2 | Vigente | `OwnerId` valida el UUID, rechaza el nil y conserva los códigos `IDENTITY_INVALID_ACCOUNT_ID(_FORMAT)` |
 | D3 | Vigente | Se eliminó `ListPublicCommunities`; no hay ruta de listado |
 | D4 | Vigente | Se retiró el andamiaje de eventos sin uso; se implementan cuando algo los consuma |
 | D5 | Vigente (ajustada por D14) | Problem Details con `code` como extensión, `title` genérico y el mensaje en `detail` |
@@ -713,15 +714,15 @@ La medición anterior, en P4 (`90b87f0`, antes de Postgres y SMTP), dio
 | D18 | Vigente | Cada caso de uso tiene su propio enum de campos y de recursos |
 | D19 | Vigente | `AccountStatus` solo con `Registered` y `Active` |
 | D20 | Cumplida | ERR-3.4 y ERR-3.5 se resolvieron con la base real e `insert` (#89, #90). La condición «antes del primer despliegue con usuarios» rige los trabajos 1 a 6, ya hechos |
-| D21 | Vigente | Verificar una cuenta ya verificada responde 409 `IAM_ACCOUNT_ALREADY_VERIFIED` |
-| D22 | Vigente | Los 401 del middleware llevan Problem con `IAM_UNAUTHENTICATED`, sin `detail` |
+| D21 | Vigente | Verificar una cuenta ya verificada responde 409 `IDENTITY_ACCOUNT_ALREADY_VERIFIED` |
+| D22 | Vigente | Los 401 del middleware llevan Problem con `IDENTITY_UNAUTHENTICATED`, sin `detail` |
 | D23 | Vigente | Entrega del código por un puerto con adaptador SMTP (`lettre`), Mailpit en desarrollo y reenvío con límite. El proveedor de producción se elige con el destino |
 | D24 | Vigente | El código se guarda con HMAC-SHA256 y una clave propia, y vence a los 30 min |
 | D25 | Vigente | 5 intentos fallidos por código; el intento se guarda antes de responder |
 | D26 | Vigente | Concurrencia optimista en `save`; ante `Stale`, hasta 3 reintentos y después `Fault` |
 | D27 | Vigente | La enumeración de cuentas se acepta por diseño, mitigada con límites |
 | D28 | Vigente | La imagen se publica en GHCR desde Actions con el `GITHUB_TOKEN` |
-| D29 | Vigente | Código vencido o agotado (y el quinto fallo): 400 `IAM_VERIFICATION_CODE_EXPIRED` |
+| D29 | Vigente | Código vencido o agotado (y el quinto fallo): 400 `IDENTITY_VERIFICATION_CODE_EXPIRED` |
 | D30 | Vigente | `verify` también tiene límite por IP |
 | D31 | Vigente | Contadores en memoria por instancia, detrás de una interfaz; umbrales por variable; ventanas fijas; el límite de `authenticate` es por identificador más IP. Disparador: más de una instancia |
 | D32 | Vigente | Un fallo de SMTP en el alta no cambia la respuesta; se reporta. Disparador: eventos y outbox |
