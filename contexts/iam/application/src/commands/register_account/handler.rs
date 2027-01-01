@@ -29,7 +29,7 @@ use std::sync::Arc;
 /// account with the code's digest (D24), saves it, delivers the code and
 /// maps it.
 ///
-/// The order is fixed by `apps/server/tests/`: the factory's rules (password,
+/// The order is fixed by `apps/oasis/tests/`: the factory's rules (password,
 /// username, email), then the email conflict, then the username conflict.
 pub struct RegisterAccountHandler {
     account_repository: Arc<dyn AccountRepository>,
