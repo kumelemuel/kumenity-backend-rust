@@ -1,4 +1,4 @@
-use iam_application::ports::outbound::{
+use bizmoune_application::ports::outbound::{
     access_token_service::AccessTokenService, dtos::access_token_payloads::AccessTokenVerdict,
 };
 use jsonwebtoken::{
@@ -102,7 +102,7 @@ fn is_about_the_token(kind: &ErrorKind) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iam_application::{access_token_service_contract, testing::block_on};
+    use bizmoune_application::{access_token_service_contract, testing::block_on};
     use jsonwebtoken::get_current_timestamp;
 
     const SECRET: &str = "test-secret";

@@ -1,4 +1,4 @@
-use iam_domain::model::account::code_validation::CodeValidation;
+use bizmoune_domain::model::account::code_validation::CodeValidation;
 use kernel::{BoxFuture, Fault};
 
 /// Generates the code that confirms a registration. The domain does not

@@ -2,9 +2,8 @@ use crate::config::{
     jwt::JwtConfig, rate_limit::RateLimitConfig, store::Store,
     verification_code::VerificationCodeKey,
 };
-use edge_http::InMemoryRateLimiterAdapter;
-use iam_api::{IamApi, rate_limits::RateLimiting};
-use iam_application::{
+use bizmoune_api::{BizmouneApi, rate_limits::RateLimiting};
+use bizmoune_application::{
     commands::{
         authenticate_account::AuthenticateAccountHandler, register_account::RegisterAccountHandler,
         resend_verification_code::ResendVerificationCodeHandler,
@@ -22,7 +21,7 @@ use iam_application::{
     },
     workflows::issue_verification_code::IssueVerificationCodeWorkflow,
 };
-use iam_infrastructure::{
+use bizmoune_infrastructure::{
     persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
     security::{
         argon2_password_hashing::Argon2PasswordHashingAdapter,
@@ -31,8 +30,9 @@ use iam_infrastructure::{
     },
     services::jwt_access_token::JwtAccessTokenAdapter,
 };
-use iam_infrastructure_postgres::PostgresAccountAdapter;
-use iam_infrastructure_smtp::{SmtpSettings, SmtpVerificationCodeDeliveryAdapter};
+use bizmoune_infrastructure_postgres::PostgresAccountAdapter;
+use bizmoune_infrastructure_smtp::{SmtpSettings, SmtpVerificationCodeDeliveryAdapter};
+use edge_http::InMemoryRateLimiterAdapter;
 use infrastructure_system::SystemClockAdapter;
 use infrastructure_uuid::UuidIdGeneratorAdapter;
 use kernel::{Clock, Fault, FaultReporter, IdGenerator};
@@ -41,11 +41,11 @@ use std::{
     sync::Arc,
 };
 
-/// The outbound adapters of `iam`. The composition root builds them
+/// The outbound adapters of `bizmoune`. The composition root builds them
 /// (`production`, with the account repository of `IAM_STORE`, the SMTP
 /// delivery of `SMTP_*` and the HMAC key of `VERIFICATION_CODE_KEY`); a test
 /// can hand in doubles instead, such as a clock it moves.
-pub struct IamAdapters {
+pub struct BizmouneAdapters {
     pub accounts: Arc<dyn AccountRepository>,
     pub password_hasher: Arc<dyn PasswordHashingService>,
     pub ids: Arc<dyn IdGenerator>,
@@ -58,7 +58,7 @@ pub struct IamAdapters {
     pub clock: Arc<dyn Clock>,
 }
 
-impl IamAdapters {
+impl BizmouneAdapters {
     /// The production adapters around `accounts` and `code_delivery`, which
     /// the caller picks (`accounts(&store)`, `code_delivery(&smtp)`): no
     /// store nor mail server is chosen here by default.
@@ -87,7 +87,7 @@ impl IamAdapters {
     }
 }
 
-/// The account repository of `iam` for `store` (`IAM_STORE`). A `Fault` here
+/// The account repository of `bizmoune` for `store` (`IAM_STORE`). A `Fault` here
 /// is a startup failure: `main` reports it.
 pub async fn accounts(store: &Store) -> Result<Arc<dyn AccountRepository>, Fault> {
     Ok(match store {
@@ -106,10 +106,10 @@ pub fn code_delivery(
 }
 
 #[cfg(test)]
-impl IamAdapters {
-    /// Doubles of `iam_application::testing`: healthy, without real I/O.
+impl BizmouneAdapters {
+    /// Doubles of `bizmoune_application::testing`: healthy, without real I/O.
     pub(crate) fn doubles() -> Self {
-        use iam_application::testing::{
+        use bizmoune_application::testing::{
             FakeAccessTokenAdapter, FakeAccountAdapter, FakeClockAdapter, FixedIdGeneratorAdapter,
             FixedPasswordHashingAdapter, FixedVerificationCodeAdapter,
             SpyVerificationCodeDeliveryAdapter, SpyVerificationCodeHashingAdapter,
@@ -130,7 +130,7 @@ impl IamAdapters {
     }
 }
 
-/// Wires the use cases of `iam` on `adapters` and hands them to its api,
+/// Wires the use cases of `bizmoune` on `adapters` and hands them to its api,
 /// with the rate limits of `rate_limits` (D31) on counters in memory, one
 /// set per instance, capped at `rate_limits.max_entries` keys, on the
 /// adapters' clock.
@@ -138,11 +138,11 @@ impl IamAdapters {
 /// Fails if the decoy hash cannot be generated: without it, sign-in would
 /// reveal which usernames exist (D6), so the server does not start.
 pub async fn api(
-    adapters: IamAdapters,
+    adapters: BizmouneAdapters,
     faults: Arc<dyn FaultReporter>,
     rate_limits: RateLimitConfig,
-) -> Result<IamApi, Fault> {
-    let IamAdapters {
+) -> Result<BizmouneApi, Fault> {
+    let BizmouneAdapters {
         accounts,
         password_hasher,
         ids,
@@ -164,7 +164,7 @@ pub async fn api(
     // passwords, so verifying against it costs the same (D6).
     let decoy_hash = password_hasher.hash(&random_decoy_password()).await?;
 
-    Ok(IamApi {
+    Ok(BizmouneApi {
         register_account: Arc::new(RegisterAccountHandler::new(
             accounts.clone(),
             password_hasher.clone(),
@@ -199,7 +199,7 @@ pub async fn api(
             )),
             client_ip: rate_limits.client_ip,
         },
-        rate_limits: rate_limits.iam,
+        rate_limits: rate_limits.bizmoune,
     })
 }
 

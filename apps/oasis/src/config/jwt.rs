@@ -159,15 +159,15 @@ mod tests {
                 .expect("valid key"),
                 iam_store: crate::config::store::Store::Memory,
                 communities_store: crate::config::store::Store::Memory,
-                smtp: iam_infrastructure_smtp::SmtpSettings {
+                smtp: bizmoune_infrastructure_smtp::SmtpSettings {
                     host: "mailpit".into(),
                     port: 1025,
                     from: "no-reply@example.com".into(),
-                    credentials: Some(iam_infrastructure_smtp::SmtpCredentials {
+                    credentials: Some(bizmoune_infrastructure_smtp::SmtpCredentials {
                         username: "mailer".into(),
                         password: "s3cret-smtp-password".into(),
                     }),
-                    tls: iam_infrastructure_smtp::SmtpTls::None,
+                    tls: bizmoune_infrastructure_smtp::SmtpTls::None,
                 },
                 rate_limits: crate::config::rate_limit::RateLimitConfig::default(),
             }

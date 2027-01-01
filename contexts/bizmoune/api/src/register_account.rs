@@ -10,8 +10,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use edge_http::{ConnectionAddress, Problem, RateLimit};
-use iam_application::{
+use bizmoune_application::{
     commands::register_account::{
         PasswordRejection, RegisterAccountCommand, RegisterAccountError, RegisterAccountField,
         RegisterAccountResource,
@@ -19,6 +18,7 @@ use iam_application::{
     errors::{conflict::Conflict, validation::Validation},
     ports::inbound::register_account_use_case::RegisterAccountUseCase,
 };
+use edge_http::{ConnectionAddress, Problem, RateLimit};
 use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
@@ -118,7 +118,9 @@ mod tests {
         },
         *,
     };
-    use iam_application::{commands::register_account::RegisterAccountResponse, testing::block_on};
+    use bizmoune_application::{
+        commands::register_account::RegisterAccountResponse, testing::block_on,
+    };
     use kernel::{BoxFuture, Fault};
     use std::{
         future::ready,

@@ -13,7 +13,7 @@ use super::{
     ResendVerificationCodeCommand, ResendVerificationCodeError, ResendVerificationCodeResource,
     ResendVerificationCodeResponse,
 };
-use iam_domain::{
+use bizmoune_domain::{
     errors::{AccountCodeRenewalError, EmailError},
     model::account::email::Email,
 };
@@ -127,7 +127,7 @@ mod tests {
         },
         *,
     };
-    use iam_domain::model::account::{
+    use bizmoune_domain::model::account::{
         account_factory::AccountFactory,
         account_status::AccountStatus,
         confirmation::Confirmation,

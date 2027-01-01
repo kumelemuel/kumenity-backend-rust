@@ -7,12 +7,12 @@
 
 mod common;
 
-use common::{mailpit_with_credentials, on_runtime, unique_recipient};
-use iam_application::ports::outbound::verification_code_delivery_gateway::VerificationCodeDeliveryGateway;
-use iam_domain::model::account::{code_validation::CodeValidation, email::Email};
-use iam_infrastructure_smtp::{
+use bizmoune_application::ports::outbound::verification_code_delivery_gateway::VerificationCodeDeliveryGateway;
+use bizmoune_domain::model::account::{code_validation::CodeValidation, email::Email};
+use bizmoune_infrastructure_smtp::{
     SmtpCredentials, SmtpSettings, SmtpTls, SmtpVerificationCodeDeliveryAdapter,
 };
+use common::{mailpit_with_credentials, on_runtime, unique_recipient};
 use kernel::Fault;
 
 const PASSWORD: &str = "s3cret-smtp-password";

@@ -1,6 +1,6 @@
-//! `IamApi::protect` with a spy `VerifyAccessTokenUseCase` (TDD-2): the
+//! `BizmouneApi::protect` with a spy `VerifyAccessTokenUseCase` (TDD-2): the
 //! middleware is tested without domain or infrastructure. The futures run
-//! with `iam_application::testing::block_on`: nothing here does real I/O.
+//! with `bizmoune_application::testing::block_on`: nothing here does real I/O.
 
 use axum::{
     Extension, Router,
@@ -11,17 +11,16 @@ use axum::{
     },
     routing::get,
 };
-use edge_http::{AuthenticatedAccount, ClientIpSource, RateLimit, testing::FakeRateLimiterAdapter};
-use iam_api::{
-    IamApi,
+use bizmoune_api::{
+    BizmouneApi,
     authenticate_account::AuthenticateAccountLimits,
     identify_account::IdentifyAccountLimits,
-    rate_limits::{IamRateLimits, RateLimiting},
+    rate_limits::{BizmouneRateLimits, RateLimiting},
     register_account::RegisterAccountLimits,
     resend_verification_code::ResendVerificationCodeLimits,
     verify_account::VerifyAccountLimits,
 };
-use iam_application::{
+use bizmoune_application::{
     commands::{
         authenticate_account::{
             AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountResponse,
@@ -50,6 +49,7 @@ use iam_application::{
     },
     testing::block_on,
 };
+use edge_http::{AuthenticatedAccount, ClientIpSource, RateLimit, testing::FakeRateLimiterAdapter};
 use kernel::{BoxFuture, Failure, Fault, FaultReporter};
 use std::{
     future::ready,
@@ -180,7 +180,7 @@ fn get_protected(outcome: fn() -> Outcome, authorization: Option<&str>) -> Sent 
         ),
     );
     let one = RateLimit::per_minute(NonZeroU32::MIN);
-    let app = IamApi {
+    let app = BizmouneApi {
         register_account: Arc::new(StubRegisterAccountUseCase),
         authenticate_account: Arc::new(StubAuthenticateAccountUseCase),
         verify_account: Arc::new(StubVerifyAccountUseCase),
@@ -193,7 +193,7 @@ fn get_protected(outcome: fn() -> Outcome, authorization: Option<&str>) -> Sent 
             rate_limiter: Arc::new(FakeRateLimiterAdapter::failing()),
             client_ip: ClientIpSource::connection(),
         },
-        rate_limits: IamRateLimits {
+        rate_limits: BizmouneRateLimits {
             identify: IdentifyAccountLimits { per_ip: one },
             register: RegisterAccountLimits { per_ip: one },
             authenticate: AuthenticateAccountLimits {

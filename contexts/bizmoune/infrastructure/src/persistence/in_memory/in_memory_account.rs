@@ -1,8 +1,8 @@
-use iam_application::ports::outbound::{
+use bizmoune_application::ports::outbound::{
     account_repository::AccountRepository,
     dtos::account_payloads::{AccountInsertion, AccountSave},
 };
-use iam_domain::model::account::{Account, account_id::AccountId, username::Username};
+use bizmoune_domain::model::account::{Account, account_id::AccountId, username::Username};
 use kernel::{BoxFuture, Fault};
 use std::{
     collections::HashMap,
@@ -117,7 +117,7 @@ impl AccountRepository for InMemoryAccountAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iam_application::{account_repository_contract, testing::block_on};
+    use bizmoune_application::{account_repository_contract, testing::block_on};
 
     account_repository_contract! {
         new_adapter: InMemoryAccountAdapter::new(),

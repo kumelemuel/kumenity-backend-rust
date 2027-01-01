@@ -1,4 +1,4 @@
-//! The rate limits of the routes of `iam` (D30, D31), applied here, before
+//! The rate limits of the routes of `bizmoune` (D30, D31), applied here, before
 //! the use case: a request over a limit never reaches it.
 
 use super::{
@@ -24,7 +24,7 @@ use std::{
 /// The limits of every route that has them (D31). The composition root
 /// reads them from the environment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IamRateLimits {
+pub struct BizmouneRateLimits {
     pub identify: IdentifyAccountLimits,
     pub register: RegisterAccountLimits,
     pub authenticate: AuthenticateAccountLimits,

@@ -8,7 +8,7 @@
 //! adaptador.
 
 use super::super::super::ports::outbound::verification_code_hashing_service::VerificationCodeHashingService;
-use iam_domain::model::account::{account_id::AccountId, code_validation::CodeValidation};
+use bizmoune_domain::model::account::{account_id::AccountId, code_validation::CodeValidation};
 
 fn account() -> AccountId {
     AccountId::new("id-contrato".to_string())

@@ -14,7 +14,7 @@ use super::{
     PasswordRejection, RegisterAccountCommand, RegisterAccountError, RegisterAccountField,
     RegisterAccountResource, RegisterAccountResponse,
 };
-use iam_domain::{
+use bizmoune_domain::{
     errors::{
         AccountCreationError, EmailError, UsernameError, password_policy::PasswordPolicyError,
     },
@@ -167,7 +167,7 @@ mod tests {
         },
         *,
     };
-    use iam_domain::model::account::{
+    use bizmoune_domain::model::account::{
         account_status::AccountStatus, hashed_password::HashedPassword, pending_code::PendingCode,
     };
     use std::time::{Duration, SystemTime};

@@ -7,9 +7,9 @@
 
 mod common;
 
+use bizmoune_application::ports::outbound::account_repository::AccountRepository;
+use bizmoune_infrastructure_postgres::PostgresAccountAdapter;
 use common::{fresh_database, on_runtime};
-use iam_application::ports::outbound::account_repository::AccountRepository;
-use iam_infrastructure_postgres::PostgresAccountAdapter;
 use sqlx::{Connection, PgConnection};
 
 const HASH: &str =

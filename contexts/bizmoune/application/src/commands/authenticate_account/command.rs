@@ -1,4 +1,4 @@
-use iam_domain::model::account::username::Username;
+use bizmoune_domain::model::account::username::Username;
 
 pub struct AuthenticateAccountCommand {
     pub username: String,

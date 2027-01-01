@@ -10,7 +10,7 @@
 //! E/S real se cree dentro de `run`.
 
 use super::super::super::ports::outbound::verification_code_delivery_gateway::VerificationCodeDeliveryGateway;
-use iam_domain::model::account::{code_validation::CodeValidation, email::Email};
+use bizmoune_domain::model::account::{code_validation::CodeValidation, email::Email};
 use std::future::Future;
 
 fn email(value: &str) -> Email {

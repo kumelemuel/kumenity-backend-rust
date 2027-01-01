@@ -1,9 +1,9 @@
 use crate::sql_fault::{fault, migration_fault};
-use iam_application::ports::outbound::{
+use bizmoune_application::ports::outbound::{
     account_repository::AccountRepository,
     dtos::account_payloads::{AccountInsertion, AccountSave},
 };
-use iam_domain::model::account::{
+use bizmoune_domain::model::account::{
     Account, account_id::AccountId, account_status::AccountStatus, code_digest::CodeDigest,
     email::Email, hashed_password::HashedPassword, pending_code::PendingCode, username::Username,
 };

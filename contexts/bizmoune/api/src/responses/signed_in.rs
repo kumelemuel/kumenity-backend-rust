@@ -1,4 +1,4 @@
-use iam_application::commands::authenticate_account::AuthenticateAccountResponse;
+use bizmoune_application::commands::authenticate_account::AuthenticateAccountResponse;
 use serde::Serialize;
 
 #[derive(Serialize)]

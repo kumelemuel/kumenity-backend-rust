@@ -1,5 +1,5 @@
 use super::dtos::account_payloads::{AccountInsertion, AccountSave};
-use iam_domain::model::account::{Account, username::Username};
+use bizmoune_domain::model::account::{Account, username::Username};
 use kernel::{BoxFuture, Fault};
 
 /// Persistencia de `Account`. No declara errores (ERR-3): cualquier falla

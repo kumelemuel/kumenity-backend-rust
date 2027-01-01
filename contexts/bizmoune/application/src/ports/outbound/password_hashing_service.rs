@@ -1,4 +1,4 @@
-use iam_domain::model::account::hashed_password::HashedPassword;
+use bizmoune_domain::model::account::hashed_password::HashedPassword;
 use kernel::{BoxFuture, Fault};
 
 /// Hashes passwords and checks a password against a stored hash.

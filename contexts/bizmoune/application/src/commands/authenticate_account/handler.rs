@@ -13,7 +13,7 @@ use super::{
     },
     AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountResponse,
 };
-use iam_domain::{
+use bizmoune_domain::{
     errors::{CannotAuthenticate, UsernameError},
     model::account::{hashed_password::HashedPassword, username::Username},
 };
@@ -111,7 +111,7 @@ mod tests {
         },
         *,
     };
-    use iam_domain::model::account::{
+    use bizmoune_domain::model::account::{
         Account, account_factory::AccountFactory, account_id::AccountId,
         account_status::AccountStatus, email::Email, hashed_password::HashedPassword,
         username::Username,

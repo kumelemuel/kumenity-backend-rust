@@ -1,4 +1,4 @@
-use iam_application::queries::identify_account::IdentifyAccountQuery;
+use bizmoune_application::queries::identify_account::IdentifyAccountQuery;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]

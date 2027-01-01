@@ -3,10 +3,10 @@
 
 mod common;
 
+use bizmoune_application::ports::outbound::verification_code_delivery_gateway::VerificationCodeDeliveryGateway;
+use bizmoune_domain::model::account::{code_validation::CodeValidation, email::Email};
+use bizmoune_infrastructure_smtp::{SmtpSettings, SmtpVerificationCodeDeliveryAdapter};
 use common::{mailpit, mailpit_with_credentials, messages_to, on_runtime, unique_recipient};
-use iam_application::ports::outbound::verification_code_delivery_gateway::VerificationCodeDeliveryGateway;
-use iam_domain::model::account::{code_validation::CodeValidation, email::Email};
-use iam_infrastructure_smtp::{SmtpSettings, SmtpVerificationCodeDeliveryAdapter};
 
 async fn deliver(settings: &SmtpSettings, to: &str, code: u32) {
     let adapter = SmtpVerificationCodeDeliveryAdapter::new(settings)

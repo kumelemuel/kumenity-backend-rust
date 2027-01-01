@@ -6,13 +6,13 @@
 
 mod common;
 
-use common::{fresh_database, on_runtime};
-use iam_application::ports::outbound::account_repository::AccountRepository;
-use iam_domain::model::account::{
+use bizmoune_application::ports::outbound::account_repository::AccountRepository;
+use bizmoune_domain::model::account::{
     Account, account_id::AccountId, account_status::AccountStatus, code_digest::CodeDigest,
     email::Email, hashed_password::HashedPassword, pending_code::PendingCode, username::Username,
 };
-use iam_infrastructure_postgres::PostgresAccountAdapter;
+use bizmoune_infrastructure_postgres::PostgresAccountAdapter;
+use common::{fresh_database, on_runtime};
 use kernel::Fault;
 use sqlx::{Connection, PgConnection};
 use std::{error::Error, time::SystemTime};

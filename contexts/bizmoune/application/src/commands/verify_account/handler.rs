@@ -15,7 +15,7 @@ use super::{
     VerifyAccountCommand, VerifyAccountError, VerifyAccountField, VerifyAccountResource,
     VerifyAccountResponse,
 };
-use iam_domain::{
+use bizmoune_domain::{
     errors::{AccountConfirmationError, CodeValidationError, EmailError},
     model::account::{code_validation::CodeValidation, confirmation::Confirmation, email::Email},
 };
@@ -149,7 +149,7 @@ mod tests {
         },
         *,
     };
-    use iam_domain::model::account::{
+    use bizmoune_domain::model::account::{
         Account,
         account_factory::AccountFactory,
         account_status::AccountStatus,

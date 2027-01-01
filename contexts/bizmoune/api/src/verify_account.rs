@@ -9,8 +9,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use edge_http::{ConnectionAddress, Problem, RateLimit};
-use iam_application::{
+use bizmoune_application::{
     commands::verify_account::{
         VerifyAccountCommand, VerifyAccountError, VerifyAccountField, VerifyAccountResource,
         VerifyAccountResponse,
@@ -21,6 +20,7 @@ use iam_application::{
     },
     ports::inbound::verify_account_use_case::VerifyAccountUseCase,
 };
+use edge_http::{ConnectionAddress, Problem, RateLimit};
 use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
@@ -129,7 +129,7 @@ mod tests {
         },
         *,
     };
-    use iam_application::testing::block_on;
+    use bizmoune_application::testing::block_on;
     use kernel::{BoxFuture, Fault};
     use std::{
         future::ready,

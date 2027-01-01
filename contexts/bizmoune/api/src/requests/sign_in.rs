@@ -1,4 +1,4 @@
-use iam_application::commands::authenticate_account::AuthenticateAccountCommand;
+use bizmoune_application::commands::authenticate_account::AuthenticateAccountCommand;
 use serde::Deserialize;
 use std::fmt;
 

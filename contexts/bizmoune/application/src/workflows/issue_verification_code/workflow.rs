@@ -2,7 +2,7 @@ use super::super::super::ports::outbound::{
     verification_code_hashing_service::VerificationCodeHashingService,
     verification_code_service::VerificationCodeService,
 };
-use iam_domain::model::account::{
+use bizmoune_domain::model::account::{
     account_id::AccountId, code_digest::CodeDigest, code_validation::CodeValidation,
 };
 use kernel::{Clock, Fault};

@@ -9,8 +9,8 @@ use axum::{
     },
     response::Response,
 };
+use bizmoune_application::testing::block_on;
 use edge_http::{ClientIpSource, ConnectionAddress, testing::FakeRateLimiterAdapter};
-use iam_application::testing::block_on;
 use kernel::{Fault, FaultReporter};
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},

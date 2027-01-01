@@ -10,7 +10,7 @@
 //! desde R23 el puerto devuelve `BoxFuture` y lo esperan con `.await`.
 
 use super::super::super::ports::outbound::password_hashing_service::PasswordHashingService;
-use iam_domain::model::account::hashed_password::HashedPassword;
+use bizmoune_domain::model::account::hashed_password::HashedPassword;
 
 const PASSWORD: &str = "correct horse battery staple";
 const ANOTHER: &str = "correct horse battery stapler";

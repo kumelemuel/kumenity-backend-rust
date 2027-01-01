@@ -1,4 +1,4 @@
-use iam_domain::model::account::{code_validation::CodeValidation, email::Email};
+use bizmoune_domain::model::account::{code_validation::CodeValidation, email::Email};
 use kernel::{BoxFuture, Fault};
 
 /// Hands the verification code to the owner of `email`, out of band (D23):

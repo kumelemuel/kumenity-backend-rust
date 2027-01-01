@@ -30,7 +30,7 @@ impl AccountFactory {
 
     /// The digest of the tests for `code`: its four bytes, big-endian, and
     /// zeros. It is the one `SpyVerificationCodeHashingAdapter` answers
-    /// (`iam_application::testing`), and a test there checks they match.
+    /// (`bizmoune_application::testing`), and a test there checks they match.
     pub fn digest_of(code: u32) -> CodeDigest {
         let mut bytes = [0; CodeDigest::LEN];
         bytes[..4].copy_from_slice(&code.to_be_bytes());

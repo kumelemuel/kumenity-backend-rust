@@ -2,10 +2,10 @@ use super::super::super::errors::invalid_owner_id::InvalidOwnerId;
 use std::str::FromStr;
 
 /// Who owns a community, in this context's own terms (HEX-1). It is the
-/// subject of the verified identity; `communities` does not know `iam`'s
+/// subject of the verified identity; `communities` does not know `bizmoune`'s
 /// `AccountId`.
 ///
-/// Only the canonical UUID form that iam issues, 8-4-4-4-12 hexadecimal
+/// Only the canonical UUID form that bizmoune issues, 8-4-4-4-12 hexadecimal
 /// digits with hyphens, in either case, and never the nil UUID (D2 a, D17).
 /// It keeps the lowercase form, so both cases are the same owner.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -112,7 +112,7 @@ mod tests {
         );
     }
 
-    /// D17: only the canonical form, the one iam issues.
+    /// D17: only the canonical form, the one bizmoune issues.
     #[test]
     fn owner_id_rejects_the_simple_form() {
         assert_eq!(

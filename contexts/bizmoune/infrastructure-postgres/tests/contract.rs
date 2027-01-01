@@ -1,15 +1,15 @@
 //! Batería de contrato de `AccountRepository` contra PostgreSQL real (PER-3,
 //! PER-4). Necesita la base de `TEST_DATABASE_URL`, así que va ignorada:
 //! `cargo test` la informa y el CI la corre con
-//! `cargo test -p iam-infrastructure-postgres -- --ignored`.
+//! `cargo test -p bizmoune-infrastructure-postgres -- --ignored`.
 //! La base y su URL: `common`.
 
 mod common;
 
+use bizmoune_infrastructure_postgres::PostgresAccountAdapter;
 use common::{fresh_database, on_runtime};
-use iam_infrastructure_postgres::PostgresAccountAdapter;
 
-iam_application::account_repository_contract! {
+bizmoune_application::account_repository_contract! {
     new_adapter: PostgresAccountAdapter::connect(&fresh_database().await)
         .await
         .expect("invariante: la base de prueba acepta conexiones y migra"),

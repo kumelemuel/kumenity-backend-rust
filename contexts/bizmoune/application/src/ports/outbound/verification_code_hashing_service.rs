@@ -1,4 +1,4 @@
-use iam_domain::model::account::{
+use bizmoune_domain::model::account::{
     account_id::AccountId, code_digest::CodeDigest, code_validation::CodeValidation,
 };
 use kernel::{BoxFuture, Fault};

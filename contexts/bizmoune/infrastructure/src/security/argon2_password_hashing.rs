@@ -2,8 +2,8 @@ use argon2::{
     Argon2,
     password_hash::{self, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
 };
-use iam_application::ports::outbound::password_hashing_service::PasswordHashingService;
-use iam_domain::model::account::hashed_password::HashedPassword;
+use bizmoune_application::ports::outbound::password_hashing_service::PasswordHashingService;
+use bizmoune_domain::model::account::hashed_password::HashedPassword;
 use kernel::{BoxFuture, Fault};
 use rand::rngs::OsRng;
 
@@ -116,7 +116,7 @@ fn fault(context: &str, error: password_hash::Error) -> Fault {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iam_application::{password_hashing_service_contract, testing::block_on};
+    use bizmoune_application::{password_hashing_service_contract, testing::block_on};
     use std::{
         future::{Future, poll_fn},
         panic::{AssertUnwindSafe, catch_unwind},

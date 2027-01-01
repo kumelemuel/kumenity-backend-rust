@@ -5,7 +5,7 @@
 /// `code` of the 500 for a `Fault` (D14), without `detail`.
 pub const INTERNAL_ERROR: &str = "INTERNAL_ERROR";
 
-/// `code` of the 401 of `IamApi::protect` (D22), without `detail`.
+/// `code` of the 401 of `BizmouneApi::protect` (D22), without `detail`.
 pub const IAM_UNAUTHENTICATED: &str = "IAM_UNAUTHENTICATED";
 
 // `POST /auth/register` (RegisterAccount).
@@ -46,6 +46,6 @@ pub const IAM_CANNOT_AUTHENTICATE_MESSAGE: &str =
 // and already verified answer the codes of verify.
 
 /// `code` of the 429 of a rate limit (D30, D31), the same in every limited
-/// route of `iam`: identify, register, authenticate, verify and resend.
+/// route of `bizmoune`: identify, register, authenticate, verify and resend.
 pub const IAM_RATE_LIMITED: &str = "IAM_RATE_LIMITED";
 pub const IAM_RATE_LIMITED_MESSAGE: &str = "Too many requests. Please try again later.";

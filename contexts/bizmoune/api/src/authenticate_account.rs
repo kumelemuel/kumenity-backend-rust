@@ -10,12 +10,12 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use edge_http::{ConnectionAddress, Problem, RateLimit};
-use iam_application::{
+use bizmoune_application::{
     commands::authenticate_account::{AuthenticateAccountCommand, AuthenticateAccountError},
     errors::{authentication_not_allowed::AuthenticationNotAllowed, sign_in_failed::SignInFailed},
     ports::inbound::authenticate_account_use_case::AuthenticateAccountUseCase,
 };
+use edge_http::{ConnectionAddress, Problem, RateLimit};
 use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
@@ -113,7 +113,7 @@ mod tests {
         },
         *,
     };
-    use iam_application::{
+    use bizmoune_application::{
         commands::authenticate_account::AuthenticateAccountResponse, testing::block_on,
     };
     use kernel::{BoxFuture, Fault};

@@ -1,8 +1,8 @@
-use hmac::{Hmac, Mac};
-use iam_application::ports::outbound::verification_code_hashing_service::VerificationCodeHashingService;
-use iam_domain::model::account::{
+use bizmoune_application::ports::outbound::verification_code_hashing_service::VerificationCodeHashingService;
+use bizmoune_domain::model::account::{
     account_id::AccountId, code_digest::CodeDigest, code_validation::CodeValidation,
 };
+use hmac::{Hmac, Mac};
 use kernel::{BoxFuture, Fault};
 use sha2::Sha256;
 use std::{fmt, future::ready};
@@ -76,7 +76,7 @@ impl VerificationCodeHashingService for HmacVerificationCodeHashingAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iam_application::{testing::block_on, verification_code_hashing_service_contract};
+    use bizmoune_application::{testing::block_on, verification_code_hashing_service_contract};
 
     const KEY: &str = "una-clave-de-prueba-de-32-bytes-o-mas";
     const OTHER_KEY: &str = "otra-clave-de-prueba-de-32-bytes-o-mas";

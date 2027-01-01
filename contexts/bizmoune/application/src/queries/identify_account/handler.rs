@@ -8,7 +8,7 @@ use super::{
     },
     IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResource, IdentifyAccountResponse,
 };
-use iam_domain::{
+use bizmoune_domain::{
     errors::{EmailError, UsernameError},
     model::account::{email::Email, username::Username},
 };
@@ -70,7 +70,7 @@ mod tests {
         super::super::super::testing::{AccountOperation, FakeAccountAdapter, block_on},
         *,
     };
-    use iam_domain::model::account::{Account, account_factory::AccountFactory};
+    use bizmoune_domain::model::account::{Account, account_factory::AccountFactory};
 
     type Outcome = Result<IdentifyAccountResponse, Failure<IdentifyAccountError>>;
 

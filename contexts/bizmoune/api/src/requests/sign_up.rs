@@ -1,4 +1,4 @@
-use iam_application::commands::register_account::RegisterAccountCommand;
+use bizmoune_application::commands::register_account::RegisterAccountCommand;
 use serde::Deserialize;
 use std::fmt;
 

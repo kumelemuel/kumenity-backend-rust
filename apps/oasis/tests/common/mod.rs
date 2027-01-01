@@ -26,16 +26,16 @@ use axum::{
     body::Body,
     extract::{ConnectInfo, connect_info::MockConnectInfo},
 };
-use edge_http::RateLimit;
-use http::{Request, StatusCode, header};
-use http_body_util::BodyExt;
-use iam_application::testing::{
+use bizmoune_application::testing::{
     FakeClockAdapter, FakeVerificationCodeAdapter, FixedVerificationCodeAdapter,
     SpyVerificationCodeDeliveryAdapter,
 };
-use iam_infrastructure::persistence::in_memory::in_memory_account::InMemoryAccountAdapter;
+use bizmoune_infrastructure::persistence::in_memory::in_memory_account::InMemoryAccountAdapter;
+use edge_http::RateLimit;
+use http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
 use oasis::{
-    IamAdapters, build_app_with,
+    BizmouneAdapters, build_app_with,
     config::{jwt::JwtConfig, rate_limit::RateLimitConfig, verification_code::VerificationCodeKey},
 };
 use serde_json::{Value, json};
@@ -64,9 +64,9 @@ pub struct TestResponse {
     pub raw_body: String,
 }
 
-/// The production adapters of `iam`, with accounts in memory and `delivery`.
-fn production(delivery: Arc<SpyVerificationCodeDeliveryAdapter>) -> IamAdapters {
-    IamAdapters::production(
+/// The production adapters of `bizmoune`, with accounts in memory and `delivery`.
+fn production(delivery: Arc<SpyVerificationCodeDeliveryAdapter>) -> BizmouneAdapters {
+    BizmouneAdapters::production(
         &JwtConfig {
             secret: SECRET.to_string(),
             expiration_time: 3600,
@@ -87,18 +87,18 @@ pub const CLIENT: &str = "192.0.2.1";
 pub fn generous_limits() -> RateLimitConfig {
     let high = NonZeroU32::new(1000).expect("1000 > 0");
     let mut limits = RateLimitConfig::default();
-    limits.iam.identify.per_ip = RateLimit::per_minute(high);
-    limits.iam.register.per_ip = RateLimit::per_hour(high);
-    limits.iam.authenticate.per_ip = RateLimit::per_minute(high);
-    limits.iam.authenticate.per_identifier = RateLimit::per_minute(high);
-    limits.iam.verify.per_ip = RateLimit::per_minute(high);
+    limits.bizmoune.identify.per_ip = RateLimit::per_minute(high);
+    limits.bizmoune.register.per_ip = RateLimit::per_hour(high);
+    limits.bizmoune.authenticate.per_ip = RateLimit::per_minute(high);
+    limits.bizmoune.authenticate.per_identifier = RateLimit::per_minute(high);
+    limits.bizmoune.verify.per_ip = RateLimit::per_minute(high);
     limits
 }
 
-/// The app of `iam` and `limits`, with the address of `CLIENT` on every
+/// The app of `bizmoune` and `limits`, with the address of `CLIENT` on every
 /// connection.
-async fn served(iam: IamAdapters, limits: RateLimitConfig) -> Router {
-    build_app_with(iam, limits)
+async fn served(bizmoune: BizmouneAdapters, limits: RateLimitConfig) -> Router {
+    build_app_with(bizmoune, limits)
         .await
         .expect("app builds")
         .layer(MockConnectInfo(client(CLIENT)))
@@ -106,7 +106,7 @@ async fn served(iam: IamAdapters, limits: RateLimitConfig) -> Router {
 
 pub async fn app() -> Router {
     served(
-        IamAdapters {
+        BizmouneAdapters {
             verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
             ..production(Arc::new(SpyVerificationCodeDeliveryAdapter::new()))
         },
@@ -120,7 +120,7 @@ pub async fn app() -> Router {
 /// so `Retry-After` is the whole window, however long the test takes.
 pub async fn app_with_d31_limits() -> Router {
     served(
-        IamAdapters {
+        BizmouneAdapters {
             verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
             clock: Arc::new(FakeClockAdapter::at(SystemTime::now())),
             ..production(Arc::new(SpyVerificationCodeDeliveryAdapter::new()))
@@ -134,7 +134,7 @@ pub async fn app_with_d31_limits() -> Router {
 /// by it (D24).
 pub async fn app_at(clock: Arc<FakeClockAdapter>) -> Router {
     served(
-        IamAdapters {
+        BizmouneAdapters {
             verification_codes: Arc::new(FixedVerificationCodeAdapter::new(VERIFICATION_CODE)),
             clock,
             ..production(Arc::new(SpyVerificationCodeDeliveryAdapter::new()))
@@ -151,7 +151,7 @@ pub const RESENT_CODES: [u32; 2] = [424_242, 515_151];
 /// `app()` with the codes of `RESENT_CODES` and the delivery `delivery`.
 pub async fn app_resending(delivery: Arc<SpyVerificationCodeDeliveryAdapter>) -> Router {
     served(
-        IamAdapters {
+        BizmouneAdapters {
             verification_codes: Arc::new(FakeVerificationCodeAdapter::sequence(RESENT_CODES)),
             ..production(delivery)
         },

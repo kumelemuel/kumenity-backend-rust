@@ -1,5 +1,5 @@
-use iam_application::ports::outbound::verification_code_service::VerificationCodeService;
-use iam_domain::model::account::code_validation::CodeValidation;
+use bizmoune_application::ports::outbound::verification_code_service::VerificationCodeService;
+use bizmoune_domain::model::account::code_validation::CodeValidation;
 use kernel::{BoxFuture, Fault};
 use rand::Rng;
 
@@ -21,7 +21,7 @@ impl VerificationCodeService for RandVerificationCodeAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iam_application::{testing::block_on, verification_code_service_contract};
+    use bizmoune_application::{testing::block_on, verification_code_service_contract};
 
     verification_code_service_contract! {
         new_service: RandVerificationCodeAdapter,

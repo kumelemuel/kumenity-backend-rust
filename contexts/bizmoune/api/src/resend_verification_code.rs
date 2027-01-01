@@ -9,8 +9,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use edge_http::{ConnectionAddress, Problem, RateLimit};
-use iam_application::{
+use bizmoune_application::{
     commands::resend_verification_code::{
         ResendVerificationCodeCommand, ResendVerificationCodeError, ResendVerificationCodeResource,
         ResendVerificationCodeResponse,
@@ -18,6 +17,7 @@ use iam_application::{
     errors::{already_verified::AlreadyVerified, not_found::NotFound},
     ports::inbound::resend_verification_code_use_case::ResendVerificationCodeUseCase,
 };
+use edge_http::{ConnectionAddress, Problem, RateLimit};
 use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
@@ -123,8 +123,8 @@ mod tests {
         *,
     };
     use axum::http::HeaderValue;
+    use bizmoune_application::testing::block_on;
     use edge_http::{ClientIpSource, InMemoryRateLimiterAdapter};
-    use iam_application::testing::block_on;
     use kernel::{BoxFuture, Clock, Fault};
     use std::{
         future::ready,

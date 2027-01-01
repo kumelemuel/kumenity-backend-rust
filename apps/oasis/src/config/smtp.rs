@@ -1,5 +1,5 @@
 use crate::config::error::ConfigError;
-use iam_infrastructure_smtp::{SmtpCredentials, SmtpSettings, SmtpTls};
+use bizmoune_infrastructure_smtp::{SmtpCredentials, SmtpSettings, SmtpTls};
 
 /// Lee la configuración SMTP de la entrega del código (D23).
 ///
@@ -42,7 +42,7 @@ pub(crate) fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<SmtpSett
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iam_infrastructure_smtp::SmtpTls;
+    use bizmoune_infrastructure_smtp::SmtpTls;
 
     const PASSWORD: &str = "s3cret-smtp-password";
 

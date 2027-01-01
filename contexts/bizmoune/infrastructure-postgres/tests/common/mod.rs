@@ -5,12 +5,12 @@
 //! `postgres:16-alpine` del job `rust-containers`; en local, por ejemplo,
 //!
 //! ```sh
-//! docker run --rm -d --name iam-test-db -p 5432:5432 \
+//! docker run --rm -d --name bizmoune-test-db -p 5432:5432 \
 //!   -e POSTGRES_PASSWORD=postgres postgres:16-alpine
-//! until docker exec iam-test-db pg_isready -q -U postgres; do sleep 1; done
+//! until docker exec bizmoune-test-db pg_isready -q -U postgres; do sleep 1; done
 //! TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432 \
-//!   cargo test -p iam-infrastructure-postgres -- --ignored
-//! docker stop iam-test-db
+//!   cargo test -p bizmoune-infrastructure-postgres -- --ignored
+//! docker stop bizmoune-test-db
 //! ```
 //!
 //! Sin la variable, cada test falla con este mismo mensaje: nunca se salta en

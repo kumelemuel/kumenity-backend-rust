@@ -10,14 +10,14 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use edge_http::{ConnectionAddress, Problem, RateLimit};
-use iam_application::{
+use bizmoune_application::{
     errors::not_found::NotFound,
     ports::inbound::identify_account_use_case::IdentifyAccountUseCase,
     queries::identify_account::{
         IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResource,
     },
 };
+use edge_http::{ConnectionAddress, Problem, RateLimit};
 use kernel::{Failure, FaultReporter};
 use std::sync::Arc;
 
@@ -96,7 +96,9 @@ mod tests {
         },
         *,
     };
-    use iam_application::{queries::identify_account::IdentifyAccountResponse, testing::block_on};
+    use bizmoune_application::{
+        queries::identify_account::IdentifyAccountResponse, testing::block_on,
+    };
     use kernel::{BoxFuture, Fault};
     use std::{
         future::ready,

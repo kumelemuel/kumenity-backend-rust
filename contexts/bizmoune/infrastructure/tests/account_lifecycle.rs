@@ -6,7 +6,7 @@
 //! random and only delivered out of band. Here the repository stands in for
 //! that channel: it is the only place the test looks past the ports.
 
-use iam_application::{
+use bizmoune_application::{
     commands::{
         authenticate_account::{
             AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountHandler,
@@ -36,11 +36,11 @@ use iam_application::{
     testing::{FakeClockAdapter, SpyFaultReporterAdapter, SpyVerificationCodeDeliveryAdapter},
     workflows::issue_verification_code::IssueVerificationCodeWorkflow,
 };
-use iam_domain::model::account::{
+use bizmoune_domain::model::account::{
     account_id::AccountId, account_status::AccountStatus, code_digest::CodeDigest,
     code_validation::CodeValidation,
 };
-use iam_infrastructure::{
+use bizmoune_infrastructure::{
     persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
     security::{
         argon2_password_hashing::Argon2PasswordHashingAdapter,
@@ -73,7 +73,7 @@ impl IdGenerator for FixedIdGeneratorAdapter {
     }
 }
 
-struct Iam {
+struct Bizmoune {
     repository: Arc<InMemoryAccountAdapter>,
     delivery: Arc<SpyVerificationCodeDeliveryAdapter>,
     code_hasher: Arc<HmacVerificationCodeHashingAdapter>,
@@ -85,7 +85,7 @@ struct Iam {
     identify: IdentifyAccountHandler,
 }
 
-fn iam() -> Iam {
+fn bizmoune() -> Bizmoune {
     let repository = Arc::new(InMemoryAccountAdapter::new());
     let hasher = Arc::new(Argon2PasswordHashingAdapter::new());
     let decoy_hash = on_tokio(hasher.hash("lifecycle-decoy")).expect("decoy hash");
@@ -101,7 +101,7 @@ fn iam() -> Iam {
         code_hasher.clone(),
         clock.clone(),
     ));
-    Iam {
+    Bizmoune {
         register: RegisterAccountHandler::new(
             repository.clone(),
             hasher.clone(),
@@ -130,7 +130,7 @@ fn iam() -> Iam {
     }
 }
 
-impl Iam {
+impl Bizmoune {
     fn register_ana(&self) -> String {
         on_tokio(self.register.execute(RegisterAccountCommand {
             username: "ana".into(),
@@ -197,13 +197,13 @@ impl Iam {
 /// D24: the repository keeps the HMAC of the delivered code, never the code.
 #[test]
 fn the_account_keeps_the_hmac_of_the_delivered_code() {
-    let iam = iam();
-    iam.register_ana();
-    let code = iam.delivered_code("ana@example.com");
+    let bizmoune = bizmoune();
+    bizmoune.register_ana();
+    let code = bizmoune.delivered_code("ana@example.com");
 
-    let (id, stored) = iam.stored_digest("ana@example.com");
+    let (id, stored) = bizmoune.stored_digest("ana@example.com");
 
-    let expected = on_tokio(iam.code_hasher.hash(
+    let expected = on_tokio(bizmoune.code_hasher.hash(
         &id,
         &CodeValidation::new(code).expect("a delivered code is in range"),
     ))
@@ -222,50 +222,52 @@ fn the_account_keeps_the_hmac_of_the_delivered_code() {
 /// checks, with the real HMAC: it confirms.
 #[test]
 fn a_resent_code_verifies_the_account() {
-    let iam = iam();
-    iam.register_ana();
-    iam.resend_to_ana();
-    let resent = iam.delivered_code("ana@example.com");
+    let bizmoune = bizmoune();
+    bizmoune.register_ana();
+    bizmoune.resend_to_ana();
+    let resent = bizmoune.delivered_code("ana@example.com");
 
-    iam.verify_with(resent).expect("the resent code confirms");
+    bizmoune
+        .verify_with(resent)
+        .expect("the resent code confirms");
 
-    assert_eq!(iam.status_of("ana"), "active");
+    assert_eq!(bizmoune.status_of("ana"), "active");
 }
 
 #[test]
 fn verified_account_signs_in_with_a_token_whose_subject_is_the_account_id() {
-    let iam = iam();
-    let account_id = iam.register_ana();
-    let code = iam.delivered_code("ana@example.com");
+    let bizmoune = bizmoune();
+    let account_id = bizmoune.register_ana();
+    let code = bizmoune.delivered_code("ana@example.com");
 
-    iam.verify_with(code).expect("verify");
-    let token = iam.sign_in(PASSWORD).expect("sign in");
+    bizmoune.verify_with(code).expect("verify");
+    let token = bizmoune.sign_in(PASSWORD).expect("sign in");
 
-    assert_eq!(iam.status_of("ana"), "active");
+    assert_eq!(bizmoune.status_of("ana"), "active");
     assert_eq!(
-        on_tokio(iam.jwt.verify(&token)).unwrap(),
+        on_tokio(bizmoune.jwt.verify(&token)).unwrap(),
         AccessTokenVerdict::Valid { account_id }
     );
 }
 
 #[test]
 fn verification_code_is_six_digits() {
-    let iam = iam();
-    iam.register_ana();
+    let bizmoune = bizmoune();
+    bizmoune.register_ana();
 
-    let code = iam.delivered_code("ana@example.com");
+    let code = bizmoune.delivered_code("ana@example.com");
 
     assert!((100_000..=999_999).contains(&code), "code: {code}");
 }
 
 #[test]
 fn verifying_twice_fails_with_already_verified() {
-    let iam = iam();
-    iam.register_ana();
-    let code = iam.delivered_code("ana@example.com");
-    iam.verify_with(code).unwrap();
+    let bizmoune = bizmoune();
+    bizmoune.register_ana();
+    let code = bizmoune.delivered_code("ana@example.com");
+    bizmoune.verify_with(code).unwrap();
 
-    let error = iam.verify_with(code).unwrap_err();
+    let error = bizmoune.verify_with(code).unwrap_err();
 
     assert!(
         matches!(
@@ -274,17 +276,17 @@ fn verifying_twice_fails_with_already_verified() {
         ),
         "{error:?}"
     );
-    assert_eq!(iam.status_of("ana"), "active");
+    assert_eq!(bizmoune.status_of("ana"), "active");
 }
 
 #[test]
 fn wrong_code_keeps_account_registered_and_unable_to_sign_in() {
-    let iam = iam();
-    iam.register_ana();
-    let code = iam.delivered_code("ana@example.com");
+    let bizmoune = bizmoune();
+    bizmoune.register_ana();
+    let code = bizmoune.delivered_code("ana@example.com");
     let wrong = if code == 100_000 { 100_001 } else { 100_000 };
 
-    let error = iam.verify_with(wrong).unwrap_err();
+    let error = bizmoune.verify_with(wrong).unwrap_err();
 
     assert!(
         matches!(
@@ -293,8 +295,8 @@ fn wrong_code_keeps_account_registered_and_unable_to_sign_in() {
         ),
         "{error:?}"
     );
-    assert_eq!(iam.status_of("ana"), "registered");
-    let sign_in = iam.sign_in(PASSWORD).unwrap_err();
+    assert_eq!(bizmoune.status_of("ana"), "registered");
+    let sign_in = bizmoune.sign_in(PASSWORD).unwrap_err();
     assert!(
         matches!(
             sign_in,
@@ -303,17 +305,20 @@ fn wrong_code_keeps_account_registered_and_unable_to_sign_in() {
         "{sign_in:?}"
     );
     // The original code still works after a failed attempt.
-    iam.verify_with(code).expect("verify with the right code");
+    bizmoune
+        .verify_with(code)
+        .expect("verify with the right code");
 }
 
 #[test]
 fn verified_account_with_wrong_password_fails_with_sign_in_failed() {
-    let iam = iam();
-    iam.register_ana();
-    iam.verify_with(iam.delivered_code("ana@example.com"))
+    let bizmoune = bizmoune();
+    bizmoune.register_ana();
+    bizmoune
+        .verify_with(bizmoune.delivered_code("ana@example.com"))
         .unwrap();
 
-    let error = iam.sign_in("wrong-password").unwrap_err();
+    let error = bizmoune.sign_in("wrong-password").unwrap_err();
 
     assert!(
         matches!(
@@ -326,10 +331,10 @@ fn verified_account_with_wrong_password_fails_with_sign_in_failed() {
 
 #[test]
 fn password_is_not_stored_in_plain_text() {
-    let iam = iam();
-    iam.register_ana();
+    let bizmoune = bizmoune();
+    bizmoune.register_ana();
 
-    let account = on_tokio(iam.repository.find_by_email("ana@example.com"))
+    let account = on_tokio(bizmoune.repository.find_by_email("ana@example.com"))
         .unwrap()
         .unwrap();
 

@@ -1,7 +1,8 @@
 [package]
-name = "iam-infrastructure"
+name = "bizmoune-infrastructure"
 version.workspace = true
 edition.workspace = true
+description = "Driven adapters of bizmoune that need no external service: accounts in memory, Argon2 passwords, HMAC verification codes, random codes and JWT access tokens. Named after Bizmoune Cave in Morocco, whose shell beads, among the oldest known, may have marked identity."
 
 [dependencies]
 argon2.workspace = true
@@ -12,12 +13,12 @@ serde.workspace = true
 sha2.workspace = true
 tokio = { workspace = true, features = ["full"] }
 
-iam-application.workspace = true
-iam-domain.workspace = true
+bizmoune-application.workspace = true
+bizmoune-domain.workspace = true
 kernel.workspace = true
 
 [dev-dependencies]
-iam-application = { workspace = true, features = ["testing"] }
+bizmoune-application = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

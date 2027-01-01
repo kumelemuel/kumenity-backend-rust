@@ -1,7 +1,8 @@
 [package]
-name = "iam-domain"
+name = "bizmoune-domain"
 version.workspace = true
 edition.workspace = true
+description = "Domain of bizmoune, the identity context of the oasis: accounts, their verification and the password policy. Named after Bizmoune Cave in Morocco, whose shell beads, among the oldest known, may have marked identity."
 
 [features]
 # Cuentas de prueba de `model::account::testing` para los tests de otros

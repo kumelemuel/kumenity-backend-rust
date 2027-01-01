@@ -16,7 +16,7 @@ use super::super::super::ports::outbound::{
     account_repository::AccountRepository,
     dtos::account_payloads::{AccountInsertion, AccountSave},
 };
-use iam_domain::model::account::{
+use bizmoune_domain::model::account::{
     Account,
     account_id::AccountId,
     account_status::AccountStatus,

@@ -1,4 +1,4 @@
-//! Persistencia de `iam` en PostgreSQL (PER-4).
+//! Persistencia de `bizmoune` en PostgreSQL (PER-4).
 
 mod postgres_account;
 mod sql_fault;

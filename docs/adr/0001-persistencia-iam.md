@@ -5,9 +5,16 @@
 | Estado | Aceptado |
 | Fecha | 2026-12-10 |
 | Tema | persistencia |
-| Contextos | `iam` |
+| Contextos | `iam` y, desde el 2027-01-01, `bizmoune` |
 | Reemplaza | ninguno |
 | Reemplazado por | ninguno |
+
+> *(2027-01-01)* **R3 renombra `iam` a `bizmoune`** ([ADR
+> 0006](0006-nombres.md)). `Contextos` suma el nombre nuevo, y este ADR rige
+> para `bizmoune` sin cambiar la decisión. El título, el nombre del archivo y
+> el texto conservan `iam` como historia. Es una desviación de la plantilla,
+> que en un ADR aceptado solo admite cambiar «Estado» y «Reemplazado por»
+> (D42 de `docs/roadmap.md`).
 
 > *(2026-12-24)* **ADR 0003 (arquitectura federada) cambia partes de este
 > ADR.** La decisión se mantiene: `iam` persiste en PostgreSQL, ahora como

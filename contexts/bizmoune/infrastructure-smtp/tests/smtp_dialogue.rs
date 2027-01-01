@@ -16,9 +16,9 @@
 //!   parámetros). Un handshake que falla contra el servidor lo clasifica
 //!   como error de conexión: lo fija `tls_starts_with_a_tls_handshake`.
 
-use iam_application::ports::outbound::verification_code_delivery_gateway::VerificationCodeDeliveryGateway;
-use iam_domain::model::account::{code_validation::CodeValidation, email::Email};
-use iam_infrastructure_smtp::{SmtpSettings, SmtpTls, SmtpVerificationCodeDeliveryAdapter};
+use bizmoune_application::ports::outbound::verification_code_delivery_gateway::VerificationCodeDeliveryGateway;
+use bizmoune_domain::model::account::{code_validation::CodeValidation, email::Email};
+use bizmoune_infrastructure_smtp::{SmtpSettings, SmtpTls, SmtpVerificationCodeDeliveryAdapter};
 use std::sync::{Arc, Mutex};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},

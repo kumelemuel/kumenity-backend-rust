@@ -13,16 +13,16 @@ pub struct Server {}
 impl Server {
     pub fn build(container: AppContainer) -> Router {
         let AppContainer {
-            iam,
+            bizmoune,
             communities,
             faults,
         } = container;
 
-        let public = iam.public();
+        let public = bizmoune.public();
 
-        // `iam` protects the routes of the other contexts without them
+        // `bizmoune` protects the routes of the other contexts without them
         // depending on it (HEX-1).
-        let protected = iam.protect(communities.protected());
+        let protected = bizmoune.protect(communities.protected());
 
         let app = Router::new()
             .route("/health", get(health))
@@ -71,20 +71,20 @@ fn panic_message(payload: &(dyn Any + Send)) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::containers::iam::IamAdapters;
+    use crate::containers::bizmoune::BizmouneAdapters;
     use axum::{
         body::Body,
         http::{StatusCode, header::CONTENT_TYPE},
         routing::get,
     };
-    use http::Request;
-    use http_body_util::BodyExt;
-    use iam_application::{
+    use bizmoune_application::{
         commands::register_account::{
             RegisterAccountCommand, RegisterAccountError, RegisterAccountResponse,
         },
         ports::inbound::register_account_use_case::RegisterAccountUseCase,
     };
+    use http::Request;
+    use http_body_util::BodyExt;
     use kernel::{BoxFuture, Failure};
     use std::sync::Mutex;
     use tower::ServiceExt;
@@ -176,10 +176,10 @@ mod tests {
     #[tokio::test]
     async fn a_panic_through_server_build_returns_500_and_is_reported() {
         let reporter = Arc::new(SpyFaultReporterAdapter::default());
-        let mut container = AppContainer::assemble(IamAdapters::doubles(), reporter.clone())
+        let mut container = AppContainer::assemble(BizmouneAdapters::doubles(), reporter.clone())
             .await
             .expect("invariante: los dobles sanos arrancan");
-        container.iam.register_account = Arc::new(StubRegisterAccountUseCase);
+        container.bizmoune.register_account = Arc::new(StubRegisterAccountUseCase);
         let app = Server::build(container);
         let mut request = Request::post("/auth/register")
             .header(CONTENT_TYPE, "application/json")

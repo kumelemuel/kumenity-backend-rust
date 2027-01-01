@@ -1,4 +1,4 @@
-use iam_application::commands::resend_verification_code::ResendVerificationCodeCommand;
+use bizmoune_application::commands::resend_verification_code::ResendVerificationCodeCommand;
 use serde::Deserialize;
 
 /// The account is named by its email, as in `VerifyAccountHttpRequest`.

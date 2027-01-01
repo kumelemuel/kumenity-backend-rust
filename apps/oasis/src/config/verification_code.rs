@@ -1,9 +1,9 @@
 use crate::config::error::ConfigError;
-use iam_infrastructure::security::hmac_verification_code_hashing::HmacVerificationCodeHashingAdapter;
+use bizmoune_infrastructure::security::hmac_verification_code_hashing::HmacVerificationCodeHashingAdapter;
 use std::fmt;
 
 /// Minimum length of `VERIFICATION_CODE_KEY`: the one the HMAC adapter asks,
-/// so that `IamAdapters::production` never gets a key it refuses.
+/// so that `BizmouneAdapters::production` never gets a key it refuses.
 const MIN_KEY_BYTES: usize = HmacVerificationCodeHashingAdapter::MIN_KEY_BYTES;
 
 /// The HMAC key of the verification codes (`VERIFICATION_CODE_KEY`, D24):

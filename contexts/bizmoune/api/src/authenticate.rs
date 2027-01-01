@@ -1,20 +1,20 @@
-use super::{IamApi, codes};
+use super::{BizmouneApi, codes};
 use axum::{
     extract::{Request, State},
     http::header::AUTHORIZATION,
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use edge_http::{AuthenticatedAccount, Problem, unexpected};
-use iam_application::queries::verify_access_token::{
+use bizmoune_application::queries::verify_access_token::{
     VerifyAccessTokenError, VerifyAccessTokenQuery,
 };
+use edge_http::{AuthenticatedAccount, Problem, unexpected};
 use kernel::Failure;
 
-/// Middleware of `IamApi::protect`. Every 401 carries the same Problem with
+/// Middleware of `BizmouneApi::protect`. Every 401 carries the same Problem with
 /// `IAM_UNAUTHENTICATED` (D22): it does not say why the token was refused.
 pub(crate) async fn handle(
-    State(api): State<IamApi>,
+    State(api): State<BizmouneApi>,
     mut request: Request,
     next: Next,
 ) -> Response {

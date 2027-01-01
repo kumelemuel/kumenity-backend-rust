@@ -2,8 +2,8 @@ use crate::{
     settings::{SmtpSettings, SmtpTls},
     smtp_fault::{fault, invalid},
 };
-use iam_application::ports::outbound::verification_code_delivery_gateway::VerificationCodeDeliveryGateway;
-use iam_domain::model::account::{code_validation::CodeValidation, email::Email};
+use bizmoune_application::ports::outbound::verification_code_delivery_gateway::VerificationCodeDeliveryGateway;
+use bizmoune_domain::model::account::{code_validation::CodeValidation, email::Email};
 use kernel::{BoxFuture, Fault};
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,

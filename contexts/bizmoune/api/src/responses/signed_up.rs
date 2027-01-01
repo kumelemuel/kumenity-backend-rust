@@ -1,4 +1,4 @@
-use iam_application::commands::register_account::RegisterAccountResponse;
+use bizmoune_application::commands::register_account::RegisterAccountResponse;
 use serde::Serialize;
 
 #[derive(Serialize)]

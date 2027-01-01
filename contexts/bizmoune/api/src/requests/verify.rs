@@ -1,4 +1,4 @@
-use iam_application::commands::verify_account::VerifyAccountCommand;
+use bizmoune_application::commands::verify_account::VerifyAccountCommand;
 use serde::Deserialize;
 use std::fmt;
 

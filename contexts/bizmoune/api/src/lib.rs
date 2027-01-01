@@ -1,4 +1,4 @@
-//! Adaptador driving HTTP del contexto `iam` (ERR-4: el transporte se traduce
+//! Adaptador driving HTTP del contexto `bizmoune` (ERR-4: el transporte se traduce
 //! solo aquí).
 
 mod authenticate;
@@ -16,7 +16,7 @@ pub mod verify_account;
 
 use authenticate_account::AuthenticateAccountState;
 use axum::{Router, middleware::from_fn_with_state, routing::post};
-use iam_application::ports::inbound::{
+use bizmoune_application::ports::inbound::{
     authenticate_account_use_case::AuthenticateAccountUseCase,
     identify_account_use_case::IdentifyAccountUseCase,
     register_account_use_case::RegisterAccountUseCase,
@@ -26,7 +26,7 @@ use iam_application::ports::inbound::{
 };
 use identify_account::IdentifyAccountState;
 use kernel::FaultReporter;
-use rate_limits::{IamRateLimits, RateLimiting};
+use rate_limits::{BizmouneRateLimits, RateLimiting};
 use register_account::RegisterAccountState;
 use resend_verification_code::ResendVerificationCodeState;
 use std::sync::Arc;
@@ -36,7 +36,7 @@ use verify_account::VerifyAccountState;
 /// del árbol B y los límites de frecuencia (D31), nunca implementaciones
 /// (HEX-4). Los construye el composition root.
 #[derive(Clone)]
-pub struct IamApi {
+pub struct BizmouneApi {
     pub register_account: Arc<dyn RegisterAccountUseCase>,
     pub authenticate_account: Arc<dyn AuthenticateAccountUseCase>,
     pub verify_account: Arc<dyn VerifyAccountUseCase>,
@@ -48,10 +48,10 @@ pub struct IamApi {
     /// por todas las rutas que limitan, y de dónde sale la IP.
     pub rate_limiting: RateLimiting,
     /// Los umbrales de cada ruta (D30, D31).
-    pub rate_limits: IamRateLimits,
+    pub rate_limits: BizmouneRateLimits,
 }
 
-impl IamApi {
+impl BizmouneApi {
     /// Rutas sin identidad: alta, login, verificación, reenvío del código e
     /// identificación.
     pub fn public(&self) -> Router {
@@ -109,8 +109,8 @@ impl IamApi {
     /// llegar a la ruta. También envuelve el fallback de `routes`: una ruta
     /// desconocida sin token responde 401.
     ///
-    /// El composition root la aplica: `iam.protect(communities.protected())`.
-    /// Así ningún otro contexto depende de `iam` (HEX-1).
+    /// El composition root la aplica: `bizmoune.protect(communities.protected())`.
+    /// Así ningún otro contexto depende de `bizmoune` (HEX-1).
     pub fn protect(self, routes: Router) -> Router {
         routes.layer(from_fn_with_state(self, authenticate::handle))
     }

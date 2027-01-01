@@ -18,7 +18,7 @@ use super::ports::outbound::{
     verification_code_hashing_service::VerificationCodeHashingService,
     verification_code_service::VerificationCodeService,
 };
-use iam_domain::model::account::{
+use bizmoune_domain::model::account::{
     Account, account_id::AccountId, code_digest::CodeDigest, code_validation::CodeValidation,
     email::Email, hashed_password::HashedPassword, username::Username,
 };
@@ -618,7 +618,7 @@ impl VerificationCodeService for FakeVerificationCodeAdapter {
 
 /// Doble de `VerificationCodeHashingService` (TDD-2: `Spy`, registra las
 /// cuentas de cada llamada), determinista y coherente (TDD-2.4): el digest de un código son sus cuatro bytes en big-endian y
-/// ceros, el mismo que `AccountFactory::digest_of` de `iam_domain` (un test lo
+/// ceros, el mismo que `AccountFactory::digest_of` de `bizmoune_domain` (un test lo
 /// comprueba), así que una cuenta de prueba pendiente de un código se
 /// confirma con ese código. Una sola operación, así que no tiene
 /// `failing_on`.
@@ -808,7 +808,7 @@ mod tests {
             run: block_on,
         }
 
-        use iam_domain::model::account::account_factory::AccountFactory;
+        use bizmoune_domain::model::account::account_factory::AccountFactory;
 
         /// D26: the rival only overtakes the save of its own account; a save
         /// of another one follows the contract and leaves the rival queued.
@@ -816,7 +816,7 @@ mod tests {
         fn overtaken_on_save_by_only_affects_the_rival_account() {
             let ana = AccountFactory::dummy_account();
             let other = AccountFactory::dummy_account_with_status(
-                iam_domain::model::account::account_status::AccountStatus::Active,
+                bizmoune_domain::model::account::account_status::AccountStatus::Active,
             );
             let adapter = FakeAccountAdapter::containing([ana.clone(), other.clone()])
                 .overtaken_on_save_by(other.clone());
@@ -891,7 +891,7 @@ mod tests {
 
     mod fixed_verification_code_hashing {
         use super::*;
-        use iam_domain::model::account::account_factory::AccountFactory;
+        use bizmoune_domain::model::account::account_factory::AccountFactory;
 
         crate::verification_code_hashing_service_contract! {
             new_service: SpyVerificationCodeHashingAdapter::new(),
