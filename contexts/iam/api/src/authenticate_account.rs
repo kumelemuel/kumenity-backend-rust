@@ -13,7 +13,7 @@ use axum::{
 use edge_http::{ConnectionAddress, Problem, RateLimit};
 use iam_application::{
     commands::authenticate_account::{AuthenticateAccountCommand, AuthenticateAccountError},
-    errors::{cannot_authenticate::CannotAuthenticate, login_failed::LoginFailed},
+    errors::{authentication_not_allowed::AuthenticationNotAllowed, sign_in_failed::SignInFailed},
     ports::inbound::authenticate_account_use_case::AuthenticateAccountUseCase,
 };
 use kernel::{Failure, FaultReporter};
@@ -80,22 +80,24 @@ pub async fn authenticate(
         )
             .into_response(),
         Err(Failure::Expected(error)) => match error {
-            AuthenticateAccountError::LoginFailed(leaf) => login_failed(leaf),
-            AuthenticateAccountError::CannotAuthenticate(leaf) => cannot_authenticate(leaf),
+            AuthenticateAccountError::SignInFailed(leaf) => sign_in_failed(leaf),
+            AuthenticateAccountError::AuthenticationNotAllowed(leaf) => {
+                authentication_not_allowed(leaf)
+            }
         },
         Err(Failure::Unexpected(error)) => fault(&error, state.faults.as_ref()),
     }
 }
 
 /// One helper per leaf (ERR-4).
-fn login_failed(_leaf: LoginFailed) -> Response {
+fn sign_in_failed(_leaf: SignInFailed) -> Response {
     Problem::unauthorized()
         .with_detail(codes::IAM_LOGIN_FAILED_MESSAGE)
         .with_code(codes::IAM_LOGIN_FAILED)
         .into_response()
 }
 
-fn cannot_authenticate(_leaf: CannotAuthenticate) -> Response {
+fn authentication_not_allowed(_leaf: AuthenticationNotAllowed) -> Response {
     Problem::unauthorized()
         .with_detail(codes::IAM_CANNOT_AUTHENTICATE_MESSAGE)
         .with_code(codes::IAM_CANNOT_AUTHENTICATE)
@@ -197,8 +199,8 @@ mod tests {
         endpoint.post("ana")
     }
 
-    fn login_failed() -> Outcome {
-        Err(Failure::expected(LoginFailed))
+    fn sign_in_failed() -> Outcome {
+        Err(Failure::expected(SignInFailed))
     }
 
     /// D31: 10 per minute per IP, whatever the identifier. Over it, 429
@@ -206,7 +208,7 @@ mod tests {
     #[test]
     fn authenticate_is_limited_per_ip_across_identifiers() {
         let endpoint = endpoint(
-            login_failed,
+            sign_in_failed,
             AuthenticateAccountLimits {
                 per_ip: RateLimit::per_minute(max(2)),
                 ..generous()
@@ -227,7 +229,7 @@ mod tests {
     #[test]
     fn authenticate_is_limited_per_identifier_and_ip_across_casings() {
         let endpoint = endpoint(
-            login_failed,
+            sign_in_failed,
             AuthenticateAccountLimits {
                 per_identifier: RateLimit::per_minute(max(2)),
                 ..generous()
@@ -246,7 +248,7 @@ mod tests {
     #[test]
     fn the_same_identifier_from_another_ip_has_its_own_limit() {
         let endpoint = endpoint(
-            login_failed,
+            sign_in_failed,
             AuthenticateAccountLimits {
                 per_identifier: RateLimit::per_minute(max(2)),
                 ..generous()
@@ -268,7 +270,7 @@ mod tests {
     #[test]
     fn an_invalid_identifier_is_limited_by_its_trimmed_lowercase_text() {
         let endpoint = endpoint(
-            login_failed,
+            sign_in_failed,
             AuthenticateAccountLimits {
                 per_identifier: RateLimit::per_minute(max(1)),
                 ..generous()
@@ -285,7 +287,7 @@ mod tests {
     #[test]
     fn a_request_limited_by_ip_does_not_count_for_the_identifier() {
         let endpoint = endpoint(
-            login_failed,
+            sign_in_failed,
             AuthenticateAccountLimits {
                 per_ip: RateLimit::per_minute(max(1)),
                 per_identifier: RateLimit::per_minute(max(1)),
@@ -302,7 +304,7 @@ mod tests {
     /// A limiter that fails never lets the request through unlimited.
     #[test]
     fn a_failing_rate_limiter_returns_500_and_reports_it() {
-        let mut endpoint = endpoint(login_failed, generous());
+        let mut endpoint = endpoint(sign_in_failed, generous());
         endpoint.state.rate_limiting = failing_limiting();
 
         assert_unexpected_problem(endpoint.post("ana"));
@@ -316,7 +318,7 @@ mod tests {
     /// Without the connection address there is no IP to limit: the 500.
     #[test]
     fn without_a_connection_address_returns_500_and_reports_it() {
-        let endpoint = endpoint(login_failed, generous());
+        let endpoint = endpoint(sign_in_failed, generous());
 
         assert_unexpected_problem(endpoint.post_from(ConnectionAddress(None), "ana"));
         assert_eq!(endpoint.faults.reported().len(), 1);
@@ -349,9 +351,9 @@ mod tests {
     }
 
     #[test]
-    fn a_login_failed_returns_401_iam_login_failed() {
+    fn a_sign_in_failed_returns_401_iam_login_failed() {
         assert_problem(
-            respond(login_failed),
+            respond(sign_in_failed),
             StatusCode::UNAUTHORIZED,
             "IAM_LOGIN_FAILED",
             "The username or password is incorrect.",
@@ -359,9 +361,9 @@ mod tests {
     }
 
     #[test]
-    fn a_cannot_authenticate_returns_401_iam_cannot_authenticate() {
+    fn an_authentication_not_allowed_returns_401_iam_cannot_authenticate() {
         assert_problem(
-            respond(|| Err(Failure::expected(CannotAuthenticate))),
+            respond(|| Err(Failure::expected(AuthenticationNotAllowed))),
             StatusCode::UNAUTHORIZED,
             "IAM_CANNOT_AUTHENTICATE",
             "This account is not allowed to sign in at the moment.",

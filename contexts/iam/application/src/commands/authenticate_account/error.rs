@@ -1,22 +1,22 @@
 use super::super::super::errors::{
-    cannot_authenticate::CannotAuthenticate, login_failed::LoginFailed,
+    authentication_not_allowed::AuthenticationNotAllowed, sign_in_failed::SignInFailed,
 };
 
 /// Closed error contract (ERR-2): only the leaves this use case produces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthenticateAccountError {
-    LoginFailed(LoginFailed),
-    CannotAuthenticate(CannotAuthenticate),
+    SignInFailed(SignInFailed),
+    AuthenticationNotAllowed(AuthenticationNotAllowed),
 }
 
-impl From<LoginFailed> for AuthenticateAccountError {
-    fn from(leaf: LoginFailed) -> Self {
-        Self::LoginFailed(leaf)
+impl From<SignInFailed> for AuthenticateAccountError {
+    fn from(leaf: SignInFailed) -> Self {
+        Self::SignInFailed(leaf)
     }
 }
 
-impl From<CannotAuthenticate> for AuthenticateAccountError {
-    fn from(leaf: CannotAuthenticate) -> Self {
-        Self::CannotAuthenticate(leaf)
+impl From<AuthenticationNotAllowed> for AuthenticateAccountError {
+    fn from(leaf: AuthenticationNotAllowed) -> Self {
+        Self::AuthenticationNotAllowed(leaf)
     }
 }
