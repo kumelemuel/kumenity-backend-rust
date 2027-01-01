@@ -15,6 +15,21 @@
 > propia. El contrato de pilar suma `enviar`, los contratos externos y los
 > compromisos vigentes. Un valor por defecto «requiere una decisión» nombra a
 > un encargado. El MVP suma una etapa 5. Cada parte lleva su nota.
+>
+> *(2026-12-31)* **ADR 0006 ([nombres](0006-nombres.md)) renombra las piezas
+> de este ADR, sin cambiar sus decisiones.** El texto conserva los nombres de
+> su fecha. Equivalencias: pilar y gema son `pillar` y `gemstone`; el
+> servidor de comunidad, la `village`; el núcleo, `foundation`; el contrato
+> de pilar, `pillar-contract`; el SDK del contrato, `pillar-sdk`; el
+> manifiesto, `pillar-manifest`; el cargador, `mason`; la interfaz,
+> `mosaic`; el panel, `pillar-management`; el catálogo de componentes,
+> `component-catalog`; el catálogo de pilares, `quarry`; el índice firmado,
+> `SignedIndex`; el registro, `pillar-registry`; el punto de autorización,
+> `download-authorization`; el dueño de la comunidad, `VillageSteward`.
+> Los pilares son `communication`, `governance`, `organization`, `economy` y
+> `wellbeing`. Los identificadores en español pasan a inglés (ver las notas
+> de las decisiones 10, 12 y 14). La lista completa está en
+> [`docs/nombres.md`](../nombres.md).
 
 ## Contexto
 
@@ -38,6 +53,9 @@ comunidad, antes de escribir su código. El orden del trabajo está en
 manifiesto, índice firmado, orden, copia local…) está en el glosario de
 [`docs/vision.md`](../vision.md). Quedan retirados «módulo» (para una gema),
 «Sphere» y «pilar de base» (ver la decisión 6).
+
+*(2026-12-31)* Con ADR 0006, los términos de esta tabla son `pillar`,
+`gemstone` y `foundation`.
 
 ### Hechos
 
@@ -266,7 +284,10 @@ sigue entero (decisión 3). Esta precisión de PER-1 se propone a ai-harness
 - El servidor necesita permiso para crear bases.
 
 **Almacenamiento.** Cada gema declara `del_pilar` (PostgreSQL, por defecto) o
-`propio`:
+`propio`. *(2026-12-31)* Con ADR 0006, los identificadores son
+`pillar_database` y `own_database`, y las bases por pilar se llaman
+`pillar_<nombre>`, con un esquema por gemstone (`pillar_economy`, esquema
+`trade_agreements`):
 
 | Responsabilidad | `del_pilar` | `propio` |
 |---|---|---|
@@ -344,7 +365,8 @@ núcleo lo dibuja. Los pilares no traen JavaScript.
 
 - El catálogo es de componentes con significado (`conversación`, `votación`,
   `lista`, `detalle`, `formulario`), no de piezas primitivas. Se versiona con
-  el contrato.
+  el contrato. *(2026-12-31)* Con ADR 0006: `conversation`, `vote`, `list`,
+  `detail` y `form`.
 - Cada gema expone páginas y menú, componentes con sus consultas, acciones
   enviadas como órdenes y su esquema de configuración. Gobernanza usará ese
   mismo esquema.
@@ -377,7 +399,8 @@ El **catálogo de pilares** es distinto del directorio de comunidades de ADR
 ### 14. Monetización, sin construirla
 
 - Se vende el pilar. El índice tiene un campo de acceso: `libre` o
-  `requiere_autorizacion`. Hoy todos son libres.
+  `requiere_autorizacion`. Hoy todos son libres. *(2026-12-31)* Con ADR
+  0006: `open` y `authorization_required`.
 - La descarga pasa por un punto de autorización que hoy siempre permite.
 - Un pilar instalado nunca se apaga por falta de pago ni por una caída del
   hub.
@@ -401,7 +424,8 @@ Sin construir nada más:
 con el exterior es Witral. El punto 4 sigue la regla de aislamiento de ADR
 0005, D10. El contrato de pilar suma, para cada gema:
 
-- **`enviar(mensaje)`**, con la garantía de la decisión 10 (el buzón técnico);
+- **`enviar(mensaje)`**, con la garantía de la decisión 10 (el buzón técnico).
+  *(2026-12-31)* Con ADR 0006, `send`, y el buzón técnico, `GemstoneOutbox`;
 - **la declaración de sus contratos externos:** versión, campos con datos
   personales y nivel mínimo de relación (sin verificar o verificada);
 - **«¿qué compromisos externos tienes vigentes?»**, que usa la desinstalación

@@ -1,10 +1,36 @@
 # kumenity-backend-rust
 
-Backend Rust con arquitectura hexagonal, adoptada con el harness craft-backend (ai-harness). La adopción terminó el 2026-12-02 (P4). El resumen final, el trabajo pendiente («se hace») y lo aceptado están en `docs/harness-adoption.md`; la historia, en `docs/harness-adoption/archive.md`.
+Backend de **Meseret** (el producto se llamaba kumenity; el repositorio conserva su nombre hasta el renombre R5 del roadmap). Backend Rust con arquitectura hexagonal, adoptada con el harness craft-backend (ai-harness). La adopción terminó el 2026-12-02 (P4). El resumen final, el trabajo pendiente («se hace») y lo aceptado están en `docs/harness-adoption.md`; la historia, en `docs/harness-adoption/archive.md`.
 
 ## Roadmap
 
 `docs/roadmap.md` tiene el estado del proyecto: lo hecho con su PR, lo pendiente en orden y las decisiones abiertas. **Cada PR de funcionalidad o de infraestructura actualiza `docs/roadmap.md` en el mismo PR**: mueve lo que cierra a «Hecho», con su número de PR, y ajusta lo pendiente y las decisiones abiertas.
+
+## Nombres
+
+**Ningún elemento técnico ni contexto delimitado se crea sin discutir antes su nombre con el usuario.** Aplica a servicios, aplicaciones, binarios, crates, contextos, pillars, gemstones, componentes, bases de datos, contratos y prefijos de rutas, errores o variables. También aplica a los nombres que aparecen primero en un ADR, en la visión o en el roadmap. No aplica a tipos, puertos, adaptadores ni tablas dentro de un contexto existente: esos son literales y siguen el harness.
+
+Antes de crear uno: revisa `docs/nombres.md`, propón alternativas con pros y contras según los principios de ADR 0006, recomienda una y espera la confirmación. Un nombre solo se agrega a `docs/nombres.md` después de confirmarlo.
+
+La fuente de verdad es `docs/nombres.md`; los principios y las alternativas, ADR 0006. En la prosa, cada elemento se llama por su nombre en inglés («la `village`»). El código usa los nombres antiguos hasta que se hagan los renombres R1 a R5 de `docs/roadmap.md`.
+
+Mapa breve (una línea por nombre; «hoy» es el nombre en el código):
+
+- **Meseret** (`meseret`): el producto entero. No es `foundation`.
+- **`oasis`**: el servicio central (hoy `apps/server`, paquete `app`).
+  - `bizmoune`: cuentas, login, sesión del oasis, tokens y consentimientos; será el proveedor OIDC (hoy `iam`).
+  - `amenope`: directorio de villages (hoy `communities`).
+  - `footpath`: villages de cada persona, con sus solicitudes y estados (sin código).
+  - `quarry`: catálogo de pillars, con el `SignedIndex` (sin código).
+  - `agadir`: guarda y entrega sobres cifrados sin leerlos; despliegue propio en `apps/agadir` (antes `rupu`; sin código).
+  - `baobab`: canal común a todas las villages, servicio aislado (futuro).
+- **`village`**: lo que instala cada comunidad (`apps/village`; sin código).
+  - `foundation`: la parte siempre presente: `gatehouse`, `ochre`, `crossroads`, `mosaic` y `mason`.
+  - `gatehouse`: login con dos entradas (`OasisSignIn`, `LocalSignIn`) y sesión local; no decide permisos (antes `access`).
+  - `ochre`: membresía, datos de contacto y último estado conocido (antes `membership`).
+  - `crossroads`: recibe, autoriza, entrega y registra todo mensaje (antes `witral`).
+  - `mason`: verifica, carga y migra los pillars. `mosaic`: la interfaz.
+- **`pillar`** se instala; **`gemstone`** se activa y es un contexto delimitado.
 
 ## Push a una rama con PR
 
