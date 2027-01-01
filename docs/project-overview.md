@@ -1,5 +1,15 @@
 # Kumenity backend: estado actual
 
+> *(2027-01-01)* **Es una instantánea de `d6329bf`** (2026-12-24). Sigue
+> siendo válida para el código, que no cambió en lo que describe salvo R1
+> (#111), pero no para el producto: es anterior a ADR 0003 a 0006, que
+> rediseñaron la federación, los pillars, la comunicación entre villages y
+> los nombres (el producto se llama Meseret). Lo vigente está en
+> [`docs/vision.md`](vision.md), [`docs/roadmap.md`](roadmap.md) y
+> [`docs/nombres.md`](nombres.md). En particular, §9 está superado: los «se
+> hace» #5 y #6 los reemplazan R1 y R2, y `Membership` va en `ochre`, en la
+> village, no en `communities`.
+
 Resumen del estado del proyecto para decidir infraestructura y despliegue.
 Se escribió el 2026-12-24 sobre `main` en `d6329bf` (merge de #104). Las
 fuentes son el código, `docs/roadmap.md`, `docs/adr/`,

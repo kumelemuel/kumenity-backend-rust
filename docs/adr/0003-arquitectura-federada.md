@@ -83,13 +83,15 @@ Ninguno sale del código. Cada uno tiene un disparador abajo.
 - **S2. Con desarrollo asistido por agentes, una o dos personas pueden
   sostener dos productos versionados y un protocolo entre ellos.**
 - **S3. Las caídas del hub son raras y cortas.** La sesión local y el acceso
-  de emergencia (decisión 5) alcanzan para cubrirlas.
+  de emergencia (decisión 5) alcanzan para cubrirlas. *(2027-01-01)* Con
+  ADR 0006, el acceso de emergencia es `LocalSignIn`, que está siempre
+  disponible y no solo durante una caída (ver la nota de la decisión 5).
 - **S4. En el MVP, una instalación del servidor de comunidad sirve a una
   sola comunidad.** Alojar varias en una instalación es parte del modo
   alojado, que queda fuera del MVP.
 - **S5. Quien instala un servidor de comunidad puede operarlo:** dominio
   propio con TLS, un servidor SMTP para el acceso de emergencia, su base y
-  sus respaldos.
+  sus respaldos. *(2027-01-01)* Con ADR 0006, el SMTP es para `LocalSignIn`.
 
 ### Objetivos que no vienen del dominio
 
@@ -179,6 +181,20 @@ Reemplaza al JWT HS256 con secreto compartido: `JWT_SECRET` desaparece.
   que confirme la identidad. Ningún token viaja en la redirección.
 - **El login de cada village** (`LocalSignIn`, en `gatehouse`) es
   independiente y está siempre disponible (ver la decisión 5).
+
+*(2027-01-01)* **Cómo funcionan `OasisSignIn` y `private_key_jwt`
+(decisiones D35 y D36 de `docs/roadmap.md`):**
+
+- **`OasisSignIn` es el flujo de código de autorización con PKCE** de esta
+  decisión, sin un mecanismo propio. Si la persona tiene una `OasisSession`
+  abierta, el `oasis` responde sin pedir credenciales (autenticación
+  silenciosa) y redirige con el código: «ningún token viaja en la
+  redirección» quiere decir eso. Sin `OasisSession`, el `oasis` pide el
+  login antes de responder.
+- **`private_key_jwt` usa la clave de firma de la village** de ADR 0005, D9,
+  sin una tercera clave. Cada uso de esa clave lleva su propio `typ` y su
+  propia `aud`. Por eso la generación de las claves de la village sube a la
+  etapa 2, con el login OIDC.
 
 ### 2. Emisor fijo
 
@@ -301,13 +317,18 @@ su firma y que otra comunidad aceptara un sobre firmado.
   abierta (ver «Lo que este ADR deja abierto»). Queda abierto cómo usa
   `LocalSignIn` el `LastKnownAccountStatus`, ahora que el login es
   permanente (ADR 0006, «Pendientes»).
+- *(2027-01-01)* **Se mantiene la regla del último estado conocido**
+  (decisión D37 de `docs/roadmap.md`): una cuenta que estaba suspendida en
+  su `LastKnownAccountStatus` no entra por `LocalSignIn`. Se cierra la
+  pregunta de la nota anterior. El riesgo aceptado sigue igual: una
+  suspensión reciente puede no haber llegado a la village.
 
 ### 6. Alcance del MVP
 
 | Pieza | Dentro del MVP |
 |---|---|
 | Hub | Identidad (proveedor OIDC), consentimientos y directorio de comunidades: registro, verificación del dominio y política de privacidad |
-| Servidor de comunidad | Cliente OIDC, sesión local, membresía y acceso de emergencia |
+| Servidor de comunidad | Cliente OIDC, sesión local, membresía y acceso de emergencia. *(2027-01-01)* Con ADR 0006, el acceso de emergencia es `LocalSignIn`, permanente, y no hay modo emergencia (ver la nota debajo de la tabla) |
 | Protocolo | OIDC, más el registro en el directorio y la propagación de cambios de la decisión 4. Versionado desde el inicio y compatible hacia atrás: un servidor de comunidad de una versión anterior sigue funcionando con el hub nuevo |
 
 *(2026-12-28)* **Ampliado por ADR 0004 (decisiones 6, 12, 13 y 16):**
@@ -496,7 +517,10 @@ apertura del hub.
 local y el acceso de emergencia mantienen la comunidad abierta durante una
 caída, pero con el último estado conocido de la cuenta: una suspensión
 reciente puede no llegar. Se acepta. Lo vigila el disparador de incidentes
-en modo emergencia.
+en modo emergencia. *(2027-01-01)* Con ADR 0006 no hay modo emergencia: la
+tensión sigue con `LocalSignIn`, que está siempre disponible y respeta el
+último estado conocido (decisión D37 de `docs/roadmap.md`). La vigila la
+primera parte de ese disparador (ver su nota).
 
 **T3. Obligaciones sobre los datos frente a servidores no confiables.** El
 hub entrega datos personales a servidores que no controla, y no puede
@@ -607,4 +631,7 @@ uno lleva notas fechadas que apuntan a este ADR.
 cuenta suspendida entra por el login de la village) sigue aplicando a
 `LocalSignIn`, y la segunda (usar el modo sin una caída del hub) pierde el
 sentido. La fila se revisa con la pregunta abierta sobre
-`LastKnownAccountStatus` (ADR 0006, «Pendientes»).
+`LastKnownAccountStatus` (ADR 0006, «Pendientes»). *(2027-01-01)* Esa
+pregunta se cerró (decisión D37 de `docs/roadmap.md`): una cuenta suspendida
+en su último estado conocido no entra por `LocalSignIn`. La fila queda con
+la primera parte de la señal.

@@ -194,6 +194,14 @@ Un pilar se instala; una gema se activa. **Gema = contexto delimitado = crate
   gemas, hasta que se diseñen los roles. El dueño es la cuenta que inicializa
   la comunidad en su servidor de comunidad. Normalmente es la misma que la
   registró en el directorio del hub, pero el software no lo garantiza.
+- *(2027-01-01)* **El dueño pasa a ser `VillageSteward`, y el cargo es
+  transferible** (decisión D38 de `docs/roadmap.md`). Es un cambio de
+  diseño, no solo un renombre, aunque la nota de ADR 0006 en la cabecera
+  diga «sin cambiar sus decisiones»: la cuenta que inicializa la village es
+  el primer `VillageSteward`, y el cargo puede pasar a otra persona. Cómo se
+  transfiere y quién lo decide se diseña con los roles, en la etapa 4. El
+  papel provisional no cambia: hasta entonces, solo el `VillageSteward`
+  instala pillars y activa gemstones.
 
 ### 6. No hay pilares de base
 
@@ -471,6 +479,17 @@ pilares de base, el catálogo y la descarga firmada entran en el MVP.
 Witral interno es el mecanismo que necesita el criterio de éxito, que se
 cumple al final de la etapa 4. **Si hay que recortar, el MVP puede terminar
 en la etapa 4, sin la etapa 5.** Economía y el canal general siguen fuera.
+
+*(2027-01-01)* **Dos precisiones:**
+
+- **Las «organizaciones» que define Organización son sus grupos.** Con ADR
+  0006, el pillar se llama `organization`, y sus grupos internos no se
+  llaman *organizations* (`docs/nombres.md`). Donde la condición 2 dice «las
+  organizaciones», se lee «los grupos».
+- **La prueba corta de JOSE pasa a la etapa 1** (decisión D41 de
+  `docs/roadmap.md`), antes de elegir EdDSA o RS256 para los tokens, para no
+  terminar con dos pilas de JOSE. Deja de estar en la etapa 2 de la tabla de
+  arriba.
 
 ## Alternativas consideradas
 
