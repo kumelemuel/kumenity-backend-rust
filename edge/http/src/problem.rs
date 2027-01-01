@@ -159,7 +159,7 @@ pub struct UnexpectedProblem(Problem);
 
 impl UnexpectedProblem {
     /// El `code` del 500: `codes::INTERNAL_ERROR` en cada contexto, el mismo que
-    /// el de un pánico (`apps/server`).
+    /// el de un pánico (`apps/oasis`).
     pub fn with_code(self, code: &'static str) -> Self {
         Self(self.0.with_code(code))
     }

@@ -1,6 +1,6 @@
 //! Stable client codes and messages (ERR-4.4): transport vocabulary, so they
 //! live in the HTTP adapter and not in the core. Byte for byte the ones the
-//! characterization tests fix (`apps/server/tests/`).
+//! characterization tests fix (`apps/oasis/tests/`).
 
 /// `code` of the 500 for a `Fault` (D14), without `detail`.
 pub const INTERNAL_ERROR: &str = "INTERNAL_ERROR";

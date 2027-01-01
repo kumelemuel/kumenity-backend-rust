@@ -1,5 +1,6 @@
 [package]
-name = "app"
+name = "oasis"
+description = "Meseret's central service, the oasis every village shares: identity, the village directory, the catalog and the bridge. Composition root of its contexts."
 version.workspace = true
 edition.workspace = true
 

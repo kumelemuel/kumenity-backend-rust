@@ -31,7 +31,7 @@ use std::sync::Arc;
 /// The read of the slug only fails fast, in the order below; the guarantee is
 /// the answer of `insert` (PER-3).
 ///
-/// The order is fixed by `apps/server/tests/`: the slug, then its conflict
+/// The order is fixed by `apps/oasis/tests/`: the slug, then its conflict
 /// (`create_checks_slug_uniqueness_before_subject_format`), then the owner,
 /// then the name.
 pub struct CreateCommunityHandler {

@@ -2,9 +2,10 @@
 
 > *(2027-01-01)* **Es una instantánea de `d6329bf`** (2026-12-24). Sigue
 > siendo válida para el código, que no cambió en lo que describe salvo R1
-> (#111), pero no para el producto: es anterior a ADR 0003 a 0006, que
-> rediseñaron la federación, los pillars, la comunicación entre villages y
-> los nombres (el producto se llama Meseret). Lo vigente está en
+> (#111) y R2 (`apps/oasis`, paquete y binario `oasis`, que esta
+> instantánea ya nombra), pero no para el producto: es anterior a ADR 0003
+> a 0006, que rediseñaron la federación, los pillars, la comunicación entre
+> villages y los nombres (el producto se llama Meseret). Lo vigente está en
 > [`docs/vision.md`](vision.md), [`docs/roadmap.md`](roadmap.md) y
 > [`docs/nombres.md`](nombres.md). En particular, §9 está superado: los «se
 > hace» #5 y #6 los reemplazan R1 y R2, y `Membership` va en `ochre`, en la
@@ -57,7 +58,7 @@ Son 18 crates (`Cargo.toml`, `members`). La toolchain es
 | `contexts/communities/infrastructure` | Contexto `communities`, infraestructura (en memoria) | `communities-application`, `communities-domain`, `kernel` |
 | `contexts/communities/infrastructure-postgres` | Contexto `communities`, infraestructura de tecnología | `communities-application`, `communities-domain`, `kernel`, `sqlx` |
 | `contexts/communities/api` (`communities-api`) | Contexto `communities`, adaptador driving HTTP | `communities-application`, `edge-http`, `kernel`, `axum`, `serde` |
-| `apps/server` (paquete y binario `app`) | App (composition root) | todos los anteriores salvo los dominios, más `tokio` (`full`), `tower-http` (`catch-panic`, `trace`) y `dotenvy` |
+| `apps/oasis` (paquete y binario `oasis`) | App (composition root) | todos los anteriores salvo los dominios, más `tokio` (`full`), `tower-http` (`catch-panic`, `trace`) y `dotenvy` |
 | `tools/architecture` (`architecture`) | Herramienta (tests de arquitectura del harness) | `syn`, `toml`, `proc-macro2` |
 
 `kernel` define las capacidades transversales: `Clock`, `IdGenerator` y
@@ -88,11 +89,11 @@ La única relación pasa por el borde HTTP:
   nombre del dueño para mostrar) no existen. Dónde vive el contrato de los
   eventos es una decisión diferida.
 
-### 1.3 Composition root (`apps/server`)
+### 1.3 Composition root (`apps/oasis`)
 
 `main.rs`:
 
-1. `app healthcheck` (primer argumento): hace `GET /health` a
+1. `oasis healthcheck` (primer argumento): hace `GET /health` a
    `127.0.0.1:3000` con 2 s de timeout, sin cargar la configuración. Sale con
    0 o 1.
 2. `AppConfig::load()`: carga `.env` si existe (`dotenvy`) y lee las
@@ -430,7 +431,7 @@ filas). Las de Postgres crean una base nueva por test desde
 | `verify` guarda el intento fallido y responde una hoja de error (desviación de ERR-2) | El intento fallido es el estado que exige D25 | Respuesta de ai-harness, u otro caso de uso que guarde antes de responder un error |
 | Señuelo y parámetros de Argon2 (R2) | Hoy cuestan lo mismo | Subir `argon2` o cambiar sus parámetros |
 | Costura pública de `build_app_with` e `IamAdapters` (HEX-2) | El composition root recibe adaptadores por diseño; los dobles no llegan a producción | — |
-| Tests de caracterización en `apps/server/tests/` (TDD-2) | Son la red de seguridad del contrato HTTP | — |
+| Tests de caracterización en `apps/oasis/tests/` (TDD-2) | Son la red de seguridad del contrato HTTP | — |
 
 ### 4.3 Observaciones que no están registradas en `docs/`
 
@@ -500,11 +501,11 @@ nivel, ver §5.4).
 - `toolchain`: `debian:trixie-slim`, rustup con la nightly de
   `rust-toolchain.toml` y `cargo-chef`.
 - `planner` y `builder`: `cargo chef cook` de las dependencias y
-  `cargo build --release --locked --package app --bin app`.
+  `cargo build --release --locked --package oasis --bin oasis`.
 - Final: `gcr.io/distroless/cc-debian13:nonroot`, solo el binario en
-  `/usr/local/bin/app`, `USER nonroot`, `EXPOSE 3000`,
+  `/usr/local/bin/oasis`, `USER nonroot`, `EXPOSE 3000`,
   `HEALTHCHECK` cada 10 s (timeout 3 s, inicio 5 s, 3 reintentos) con
-  `app healthcheck`, y `ENTRYPOINT ["/usr/local/bin/app"]`.
+  `oasis healthcheck`, y `ENTRYPOINT ["/usr/local/bin/oasis"]`.
 - No tiene shell ni curl. Las migraciones van dentro del binario.
 - El binario es PID 1 y no maneja SIGTERM: **deducido** que `docker stop`
   espera el período de gracia y termina con SIGKILL, cortando las peticiones
@@ -516,7 +517,7 @@ nivel, ver §5.4).
 |---|---|---|---|
 | `db` | `postgres:16-alpine` | ninguno publicado | Volumen `db-data`. `init.sql` crea las bases `iam` y `communities` con sus usuarios (contraseñas de desarrollo). Healthcheck `pg_isready` |
 | `mailpit` | `axllent/mailpit:v1.35.1` | 8025 (interfaz web), 1025 (SMTP) | Acepta todo y no entrega |
-| `app` | build local (`kumenity-backend:dev`) | `${APP_PORT:-3000}:3000` | Espera a `db` y `mailpit` sanos. Almacenes fijos en `postgres`, SMTP a Mailpit sin TLS. `JWT_SECRET` y `VERIFICATION_CODE_KEY` salen de `.env`, sin valor por defecto |
+| `oasis` | build local (`kumenity-backend:dev`) | `${APP_PORT:-3000}:3000` | Espera a `db` y `mailpit` sanos. Almacenes fijos en `postgres`, SMTP a Mailpit sin TLS. `JWT_SECRET` y `VERIFICATION_CODE_KEY` salen de `.env`, sin valor por defecto |
 
 ### 5.3 CI y publicación
 
@@ -629,8 +630,8 @@ verde y 61 ignorados** (los que corren contra contenedores), sin fallos.
 | Unitarios de los crates Postgres y SMTP sin servicio | 14 | Postgres 3 + 3; SMTP 1 + 3 (`fault_detail`) + 4 (`smtp_dialogue`, un servidor SMTP falso en proceso) |
 | Borde HTTP (`edge-http`, con la batería del limitador) | 38 | `edge-http` |
 | Adaptadores driving (`api`) | 66 | `iam-api` 54 + 4, `communities-api` 7 + 1 |
-| HTTP de punta a punta (caracterización, con `Router` en proceso) | 104 | `apps/server/tests`: `auth_api` 77, `communities_api` 25, `health_api` 1, `serve_api` 1 (sobre un socket real) |
-| Composition root y servidor (unitarios de `app`) | 49 | `apps/server/src` (configuración, pánicos, healthcheck) |
+| HTTP de punta a punta (caracterización, con `Router` en proceso) | 104 | `apps/oasis/tests`: `auth_api` 77, `communities_api` 25, `health_api` 1, `serve_api` 1 (sobre un socket real) |
+| Composition root y servidor (unitarios de `oasis`) | 49 | `apps/oasis/src` (configuración, pánicos, healthcheck) |
 | Infraestructura compartida y kernel | 9 | `stderr` 2, `system` 1, `uuid` 2, `kernel` 4 |
 | Arquitectura (`tools/architecture`) | 164 | 10 archivos: `naming` 35, `output` 23, `ratchet` 23, `contracts` 16, `dependencies` 16, `port_shape` 15, `ports` 15, `persistence` 9, `errors` 8, `kernel` 4 |
 | **Contra contenedores** (`#[ignore]`, solo en `rust-containers`) | 61 | `iam-infrastructure-postgres` 25 + 6 + 3, `communities-infrastructure-postgres` 15 + 3 + 3, `iam-infrastructure-smtp` 2 + 3 + 1 |

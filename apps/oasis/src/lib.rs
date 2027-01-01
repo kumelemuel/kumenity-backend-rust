@@ -14,7 +14,7 @@ use kernel::Fault;
 use std::net::SocketAddr;
 use tokio::net::TcpListener;
 
-/// The port the server listens on, and the one `app healthcheck` asks.
+/// The port the server listens on, and the one `oasis healthcheck` asks.
 pub const PORT: u16 = 3000;
 
 /// Builds the HTTP application with its full composition root and the
