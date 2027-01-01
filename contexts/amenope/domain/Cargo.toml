@@ -1,0 +1,8 @@
+[package]
+name = "amenope-domain"
+version.workspace = true
+edition.workspace = true
+description = "Domain of amenope, the village directory of the oasis: each village entry, with its slug, its name and its registrant. Named after the Onomasticon of Amenope, an ancient Egyptian catalogue with a section of towns."
+
+[lints]
+workspace = true

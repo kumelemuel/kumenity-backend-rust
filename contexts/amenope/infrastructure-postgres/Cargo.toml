@@ -1,0 +1,20 @@
+[package]
+name = "amenope-infrastructure-postgres"
+version.workspace = true
+edition.workspace = true
+description = "Village entries of amenope, the village directory of the oasis, on PostgreSQL: the only crate of the context that compiles the driver. Named after the Onomasticon of Amenope, an ancient Egyptian catalogue with a section of towns."
+
+# Adaptadores de `amenope` sobre PostgreSQL (PER-4): el único crate del
+# contexto que compila el driver. Su ADR: docs/adr/0002-persistencia-communities.md.
+[dependencies]
+kernel.workspace = true
+amenope-domain.workspace = true
+amenope-application.workspace = true
+sqlx.workspace = true
+
+[dev-dependencies]
+amenope-application = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+
+[lints]
+workspace = true

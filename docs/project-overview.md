@@ -7,7 +7,8 @@
 > base y el usuario `bizmoune`, las variables `IDENTITY_STORE` e
 > `IDENTITY_DATABASE_URL`, los códigos `IDENTITY_*`, el prefijo `identity:`
 > de los límites y el prefijo `meseret:identity:verification-code:v3:` del
-> HMAC), que esta instantánea ya nombra. No es válida para el producto: es anterior a ADR 0003
+> HMAC) y R4 (el contexto `amenope` en `contexts/amenope`, con los crates
+> `amenope-*` y los tipos de `docs/nombres.md`), que esta instantánea ya nombra. No es válida para el producto: es anterior a ADR 0003
 > a 0006, que rediseñaron la federación, los pillars, la comunicación entre
 > villages y los nombres (el producto se llama Meseret). Lo vigente está en
 > [`docs/vision.md`](vision.md), [`docs/roadmap.md`](roadmap.md) y
@@ -57,11 +58,11 @@ Son 18 crates (`Cargo.toml`, `members`). La toolchain es
 | `contexts/bizmoune/infrastructure-postgres` | Contexto `bizmoune`, infraestructura de tecnología | `bizmoune-application`, `bizmoune-domain`, `kernel`, `sqlx`, `time` |
 | `contexts/bizmoune/infrastructure-smtp` | Contexto `bizmoune`, infraestructura de tecnología | `bizmoune-application`, `bizmoune-domain`, `kernel`, `lettre` (tokio y rustls) |
 | `contexts/bizmoune/api` (`bizmoune-api`) | Contexto `bizmoune`, adaptador driving HTTP | `bizmoune-application`, `edge-http`, `kernel`, `axum`, `serde` |
-| `contexts/communities/domain` | Contexto `communities`, dominio | nada (ni siquiera `kernel`) |
-| `contexts/communities/application` | Contexto `communities`, aplicación | `communities-domain`, `kernel` |
-| `contexts/communities/infrastructure` | Contexto `communities`, infraestructura (en memoria) | `communities-application`, `communities-domain`, `kernel` |
-| `contexts/communities/infrastructure-postgres` | Contexto `communities`, infraestructura de tecnología | `communities-application`, `communities-domain`, `kernel`, `sqlx` |
-| `contexts/communities/api` (`communities-api`) | Contexto `communities`, adaptador driving HTTP | `communities-application`, `edge-http`, `kernel`, `axum`, `serde` |
+| `contexts/amenope/domain` (`amenope-domain`) | Contexto `amenope`, dominio | nada (ni siquiera `kernel`) |
+| `contexts/amenope/application` (`amenope-application`) | Contexto `amenope`, aplicación | `amenope-domain`, `kernel` |
+| `contexts/amenope/infrastructure` (`amenope-infrastructure`) | Contexto `amenope`, infraestructura (en memoria) | `amenope-application`, `amenope-domain`, `kernel` |
+| `contexts/amenope/infrastructure-postgres` | Contexto `amenope`, infraestructura de tecnología | `amenope-application`, `amenope-domain`, `kernel`, `sqlx` |
+| `contexts/amenope/api` (`amenope-api`) | Contexto `amenope`, adaptador driving HTTP | `amenope-application`, `edge-http`, `kernel`, `axum`, `serde` |
 | `apps/oasis` (paquete y binario `oasis`) | App (composition root) | todos los anteriores salvo los dominios, más `tokio` (`full`), `tower-http` (`catch-panic`, `trace`) y `dotenvy` |
 | `tools/architecture` (`architecture`) | Herramienta (tests de arquitectura del harness) | `syn`, `toml`, `proc-macro2` |
 
@@ -75,16 +76,16 @@ ningún tipo lo implementa: no hay eventos.
 | Contexto | Responsabilidad | Agregados | Casos de uso |
 |---|---|---|---|
 | `bizmoune` | Cuentas, credenciales y acceso: alta, verificación por código, login y emisión y verificación del JWT | `Account` | `RegisterAccount`, `VerifyAccount`, `ResendVerificationCode`, `AuthenticateAccount` (comandos); `IdentifyAccount`, `VerifyAccessToken` (consultas); `IssueVerificationCodeWorkflow` (lo comparten alta y reenvío) |
-| `communities` | Comunidades: alta con slug único | `Community` | `CreateCommunity` |
+| `amenope` | Directorio de villages: alta de una entrada con slug único | `VillageEntry` | `RegisterVillage` |
 
 **Cómo se relacionan.** No hay llamadas, puertos ni eventos entre contextos.
 La única relación pasa por el borde HTTP:
 
-- `BizmouneApi::protect` envuelve las rutas de `communities` con el middleware de
+- `BizmouneApi::protect` envuelve las rutas de `amenope` con el middleware de
   autenticación. Verifica el `Bearer` e inserta `edge_http::AuthenticatedAccount
-  { account_id }` como extensión. `communities` no depende de `bizmoune`
-  (HEX-1): lo arma el composition root (`bizmoune.protect(communities.protected())`).
-- `communities` guarda el `sub` del token como `OwnerId` (UUID canónico, no
+  { account_id }` como extensión. `amenope` no depende de `bizmoune`
+  (HEX-1): lo arma el composition root (`bizmoune.protect(amenope.protected())`).
+- `amenope` guarda el `sub` del token como `RegistrantId` (UUID canónico, no
   nil). No comprueba que la cuenta exista: lo fija
   `create_does_not_require_the_subject_to_be_a_registered_account`.
 - Cada contexto tiene su propia base de PostgreSQL. No hay claves foráneas ni
@@ -112,14 +113,14 @@ La única relación pasa por el borde HTTP:
      error de arranque.
    - `BizmouneAdapters::production(...)`: Argon2, UUID v4, código con `rand`,
      HMAC con `VERIFICATION_CODE_KEY`, `SystemClockAdapter` y JWT HS256.
-   - `containers::communities::repository(&communities_store)`: en memoria o
+   - `containers::amenope::repository(&communities_store)`: en memoria o
      Postgres.
    - `AppContainer::build`: arma los handlers, calcula **una vez por
      proceso** el hash señuelo de Argon2 (D6) y crea **un**
      `InMemoryRateLimiterAdapter` compartido por todas las rutas limitadas.
      Fija `StderrFaultReporterAdapter` como `FaultReporter`.
    - `Server::build`: `/health`, rutas públicas de `bizmoune` y rutas protegidas
-     de `communities`. Capas: `CatchPanicLayer` (500 `INTERNAL_ERROR` y
+     de `amenope`. Capas: `CatchPanicLayer` (500 `INTERNAL_ERROR` y
      reporte) por dentro de `TraceLayer`.
    - Un `Fault` aquí se reporta en stderr y el proceso sale con 1.
 4. Escucha en `0.0.0.0:3000`. El puerto es una constante (`PORT`), no se
@@ -129,7 +130,7 @@ La única relación pasa por el borde HTTP:
 **Cómo se eligen los adaptadores.** Solo los dos almacenes son
 configurables: `IDENTITY_STORE` y `COMMUNITIES_STORE` (`memory` o `postgres`). El
 resto está fijo en el código. `build_app_with` (tests HTTP) recibe
-`BizmouneAdapters` con dobles y usa siempre `communities` en memoria. Los dobles
+`BizmouneAdapters` con dobles y usa siempre `amenope` en memoria. Los dobles
 vienen de la feature `testing`, activa solo en `[dev-dependencies]`.
 
 **Lo que no hay en el servidor** (verificado por búsqueda en el código):
@@ -243,12 +244,12 @@ guarda estado entre ellos):
    un JWT HS256 con `sub` (id de la cuenta) y `exp`. **Solo username**: un
    email responde 401.
 
-**Creación de comunidad** (`POST /communities/create`, `CreateCommunityHandler`):
+**Alta de una village en el directorio** (`POST /communities/create`, `RegisterVillageHandler`):
 
 1. Middleware: `Bearer`, verificación del JWT (firma HS256, `exp` y `sub`
    obligatorios). Con un token válido, inserta `AuthenticatedAccount`.
-2. Slug (normalizado), `find_by_slug` (409), `OwnerId` desde el `sub`,
-   nombre, id UUID v4, `Community::create` (versión 0) e `insert`.
+2. Slug (normalizado), `find_by_slug` (409), `RegistrantId` desde el `sub`,
+   nombre, id UUID v4, `VillageEntry::create` (versión 0) e `insert`.
    `SlugTaken` es 409.
 
 ### 2.3 Modelo de dominio
@@ -280,14 +281,14 @@ Estados y transiciones:
 No hay borrado, suspensión, expiración de cuentas sin verificar ni fecha de
 alta guardada.
 
-**`Community` (`communities`).** Campos: `CommunityId`, `OwnerId`,
-`CommunitySlug`, `CommunityName`, `public` y `version`.
+**`VillageEntry` (`amenope`).** Campos: `VillageId`, `RegistrantId`,
+`VillageSlug`, `VillageName`, `public` y `version`.
 
 | Elemento | Invariantes |
 |---|---|
-| `CommunitySlug` | Recortado. De 3 a 32 bytes. Solo letras ASCII y `-` (**sin dígitos**), en minúsculas, sin `-` al principio ni al final y sin `--` |
-| `CommunityName` | Recortado. De 5 a 64 caracteres |
-| `OwnerId` | UUID canónico 8-4-4-4-12 con guiones, en cualquier caso (se guarda en minúsculas), no nil (D2 a, D17) |
+| `VillageSlug` | Recortado. De 3 a 32 bytes. Solo letras ASCII y `-` (**sin dígitos**), en minúsculas, sin `-` al principio ni al final y sin `--` |
+| `VillageName` | Recortado. De 5 a 64 caracteres |
+| `RegistrantId` | UUID canónico 8-4-4-4-12 con guiones, en cualquier caso (se guarda en minúsculas), no nil (D2 a, D17) |
 
 Sin estados: solo existe el alta. `Membership` está previsto (ADR 0002) y
 no tiene código.
@@ -369,7 +370,7 @@ proceso sale.
 | Puerto (capa) | Producción | Otros adaptadores | Dobles de test (`testing`) | Cómo se elige |
 |---|---|---|---|---|
 | `AccountRepository` (bizmoune) | `PostgresAccountAdapter` | `InMemoryAccountAdapter` | `FakeAccountAdapter` (`stale_saves`, `overtaken_on_save_by`) | `IDENTITY_STORE` (`memory` o `postgres`), obligatoria |
-| `CommunityRepository` (communities) | `PostgresCommunityAdapter` | `InMemoryCommunityAdapter` | `FakeCommunityAdapter` | `COMMUNITIES_STORE`, obligatoria |
+| `VillageEntryRepository` (amenope) | `PostgresVillageEntryAdapter` | `InMemoryVillageEntryAdapter` | `FakeVillageEntryAdapter` | `COMMUNITIES_STORE`, obligatoria |
 | `PasswordHashingService` (bizmoune) | `Argon2PasswordHashingAdapter` | — | `FixedPasswordHashingAdapter`, `SpyPasswordHashingAdapter` | Fijo |
 | `VerificationCodeService` (bizmoune) | `RandVerificationCodeAdapter` | — | `FixedVerificationCodeAdapter`, `FakeVerificationCodeAdapter` | Fijo |
 | `VerificationCodeHashingService` (bizmoune) | `HmacVerificationCodeHashingAdapter` | — | `SpyVerificationCodeHashingAdapter` | Fijo |
@@ -389,7 +390,7 @@ batería (TDD-2).
 | Batería | Casos | Corre contra | Dónde corre |
 |---|---|---|---|
 | `account_repository_contract!` | 25 en Postgres | `FakeAccountAdapter`, `InMemoryAccountAdapter`, `PostgresAccountAdapter` | Fake y en memoria en `cargo test`; Postgres con `#[ignore]` en `rust-containers` |
-| `community_repository_contract!` | 15 | `FakeCommunityAdapter`, `InMemoryCommunityAdapter`, `PostgresCommunityAdapter` | Igual |
+| `village_entry_repository_contract!` | 15 | `FakeVillageEntryAdapter`, `InMemoryVillageEntryAdapter`, `PostgresVillageEntryAdapter` | Igual |
 | `verification_code_delivery_gateway_contract!` | 2 | `SpyVerificationCodeDeliveryAdapter`, `SmtpVerificationCodeDeliveryAdapter` | SMTP contra Mailpit en `rust-containers` |
 | `password_hashing_service_contract!` | 4 | Argon2, Fixed, Spy | `cargo test` |
 | `access_token_service_contract!` | 6 | JWT, Fake | `cargo test` |
@@ -597,7 +598,7 @@ se diga otra cosa, lo que pasaría está **deducido** del código.
 | 3 | **Entrega del correo dentro de la petición** | `RegisterAccountHandler`, `ResendVerificationCodeHandler` | No depende de la cantidad de instancias, pero escala mal: cada alta y cada reenvío mantiene la petición abierta durante el diálogo SMTP (hasta 10 s de timeout). Una caída del proveedor da 201 sin correo en el alta (solo una línea en stderr de una de las N instancias) y 500 en el reenvío. No hay cola ni reintento. |
 | 4 | **Sin eventos de dominio ni outbox** | Ningún contexto emite eventos; `DomainEvent` no tiene implementaciones | Nada se pierde hoy porque nada se publica. Pero el primer flujo entre contextos (baja de la cuenta dueña, nombre del dueño) o la entrega del correo fuera de la petición (disparador de D32) piden una outbox en Postgres y un proceso que la consuma. Con varias instancias, ese consumidor necesita coordinación (bloqueo por fila o un único consumidor). |
 | 5 | **Almacenes en memoria** (`IDENTITY_STORE=memory`, `COMMUNITIES_STORE=memory`) | `InMemory*Adapter` | Cada instancia tendría sus propias cuentas y comunidades: inválido con más de una instancia (y con una, se pierde todo al reiniciar). Solo sirven para `cargo run` y los tests. En compose van fijos a Postgres. |
-| 6 | **Migraciones al arrancar, en cada instancia** | `PostgresAccountAdapter::connect`, `PostgresCommunityAdapter::connect` | Arrancan a la vez y compiten por migrar. sqlx 0.8 toma por defecto un advisory lock de Postgres durante `run` (**sin confirmar**: el código no lo configura y ningún test lo cubre). El riesgo mayor es el despliegue gradual: una migración que borra o renombra columnas (como `hash_verification_code`, con `DROP COLUMN`) rompe las instancias viejas que siguen sirviendo. No hay convención expand/contract ni migraciones de bajada. |
+| 6 | **Migraciones al arrancar, en cada instancia** | `PostgresAccountAdapter::connect`, `PostgresVillageEntryAdapter::connect` | Arrancan a la vez y compiten por migrar. sqlx 0.8 toma por defecto un advisory lock de Postgres durante `run` (**sin confirmar**: el código no lo configura y ningún test lo cubre). El riesgo mayor es el despliegue gradual: una migración que borra o renombra columnas (como `hash_verification_code`, con `DROP COLUMN`) rompe las instancias viejas que siguen sirviendo. No hay convención expand/contract ni migraciones de bajada. |
 | 7 | **Hash señuelo por proceso** (D6) | `containers::bizmoune::api` | Cada instancia calcula el suyo al arrancar. No rompe nada: el costo es el mismo. Agrega un hash Argon2 al tiempo de arranque. |
 | 8 | **Reloj del sistema de cada instancia** | `SystemClockAdapter` (vencimiento del código, ventanas), `SystemTime::now()` (`exp` del JWT) | Un desfase entre instancias adelanta o atrasa el vencimiento de 30 min y el `exp` del token. Hace falta NTP en cada nodo. |
 | 9 | **Secretos compartidos** | `JWT_SECRET`, `VERIFICATION_CODE_KEY` | Todas las instancias necesitan los mismos valores: un token o un código emitido en una tiene que validarse en otra. Rotar `JWT_SECRET` invalida todos los tokens a la vez (no hay `kid` ni clave anterior). Rotar `VERIFICATION_CODE_KEY` invalida los códigos pendientes. |
@@ -628,17 +629,17 @@ verde y 61 ignorados** (los que corren contra contenedores), sin fallos.
 
 | Tipo | Cantidad | Dónde |
 |---|---|---|
-| Unitarios de dominio | 115 | `bizmoune-domain` 82, `communities-domain` 33 |
-| Unitarios de aplicación (handlers con dobles, más las baterías sobre los Fake) | 187 | `bizmoune-application` 156, `communities-application` 31 |
-| Adaptadores en proceso (en memoria, Argon2, JWT, HMAC, `rand`, con sus baterías) | 75 | `bizmoune-infrastructure` 52 + 8 (`account_lifecycle`), `communities-infrastructure` 15 |
+| Unitarios de dominio | 115 | `bizmoune-domain` 82, `amenope-domain` 33 |
+| Unitarios de aplicación (handlers con dobles, más las baterías sobre los Fake) | 187 | `bizmoune-application` 156, `amenope-application` 31 |
+| Adaptadores en proceso (en memoria, Argon2, JWT, HMAC, `rand`, con sus baterías) | 75 | `bizmoune-infrastructure` 52 + 8 (`account_lifecycle`), `amenope-infrastructure` 15 |
 | Unitarios de los crates Postgres y SMTP sin servicio | 14 | Postgres 3 + 3; SMTP 1 + 3 (`fault_detail`) + 4 (`smtp_dialogue`, un servidor SMTP falso en proceso) |
 | Borde HTTP (`edge-http`, con la batería del limitador) | 38 | `edge-http` |
-| Adaptadores driving (`api`) | 66 | `bizmoune-api` 54 + 4, `communities-api` 7 + 1 |
+| Adaptadores driving (`api`) | 66 | `bizmoune-api` 54 + 4, `amenope-api` 7 + 1 |
 | HTTP de punta a punta (caracterización, con `Router` en proceso) | 104 | `apps/oasis/tests`: `auth_api` 77, `communities_api` 25, `health_api` 1, `serve_api` 1 (sobre un socket real) |
 | Composition root y servidor (unitarios de `oasis`) | 49 | `apps/oasis/src` (configuración, pánicos, healthcheck) |
 | Infraestructura compartida y kernel | 9 | `stderr` 2, `system` 1, `uuid` 2, `kernel` 4 |
 | Arquitectura (`tools/architecture`) | 164 | 10 archivos: `naming` 35, `output` 23, `ratchet` 23, `contracts` 16, `dependencies` 16, `port_shape` 15, `ports` 15, `persistence` 9, `errors` 8, `kernel` 4 |
-| **Contra contenedores** (`#[ignore]`, solo en `rust-containers`) | 61 | `bizmoune-infrastructure-postgres` 25 + 6 + 3, `communities-infrastructure-postgres` 15 + 3 + 3, `bizmoune-infrastructure-smtp` 2 + 3 + 1 |
+| **Contra contenedores** (`#[ignore]`, solo en `rust-containers`) | 61 | `bizmoune-infrastructure-postgres` 25 + 6 + 3, `amenope-infrastructure-postgres` 15 + 3 + 3, `bizmoune-infrastructure-smtp` 2 + 3 + 1 |
 
 Los 61 ignorados no se corrieron localmente para este documento. El CI los
 exige en cada PR (`rust-containers` es obligatorio).
@@ -695,7 +696,7 @@ La medición anterior, en P4 (`90b87f0`, antes de Postgres y SMTP), dio
 | ID | Estado | Resumen |
 |---|---|---|
 | D1 | Reemplazada por D21 | Verificar dos veces respondía 400 |
-| D2 | Vigente | `OwnerId` valida el UUID, rechaza el nil y conserva los códigos `IDENTITY_INVALID_ACCOUNT_ID(_FORMAT)` |
+| D2 | Vigente | `RegistrantId` (antes `OwnerId`) valida el UUID, rechaza el nil y conserva los códigos `IDENTITY_INVALID_ACCOUNT_ID(_FORMAT)` |
 | D3 | Vigente | Se eliminó `ListPublicCommunities`; no hay ruta de listado |
 | D4 | Vigente | Se retiró el andamiaje de eventos sin uso; se implementan cuando algo los consuma |
 | D5 | Vigente (ajustada por D14) | Problem Details con `code` como extensión, `title` genérico y el mensaje en `detail` |
@@ -710,7 +711,7 @@ La medición anterior, en P4 (`90b87f0`, antes de Postgres y SMTP), dio
 | D14 | Vigente | El 500 va sin `detail`, con `code: INTERNAL_ERROR` |
 | D15 | Vigente (histórica) | `Field` cerrado en las hojas (R22b) |
 | D16 | Vigente | `todo!` en deny también en los tests; `dbg!` sí en los tests |
-| D17 | Vigente | `OwnerId` solo en la forma canónica del UUID |
+| D17 | Vigente | `RegistrantId` (antes `OwnerId`) solo en la forma canónica del UUID |
 | D18 | Vigente | Cada caso de uso tiene su propio enum de campos y de recursos |
 | D19 | Vigente | `AccountStatus` solo con `Registered` y `Active` |
 | D20 | Cumplida | ERR-3.4 y ERR-3.5 se resolvieron con la base real e `insert` (#89, #90). La condición «antes del primer despliegue con usuarios» rige los trabajos 1 a 6, ya hechos |
@@ -776,7 +777,7 @@ La medición anterior, en P4 (`90b87f0`, antes de Postgres y SMTP), dio
      Argon2;
    - #5: renombrar `InvalidVerification` a `WrongVerificationCode`;
    - #6: renombrar el paquete `app` a `server`;
-   - #7: las features de `tokio` en `bizmoune-infrastructure`, `communities-api`
+   - #7: las features de `tokio` en `bizmoune-infrastructure`, `amenope-api`
      y `apps/server`.
 6. **Siguiente funcionalidad del dominio:** `Membership` en `communities`
    (resuelve T2) y sesiones o tokens de refresco en `bizmoune` (T1).

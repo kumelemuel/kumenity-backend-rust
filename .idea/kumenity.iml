@@ -5,7 +5,7 @@
       <sourceFolder url="file://$MODULE_DIR$/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/src/users/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/apps/oasis/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/contexts/communities/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/contexts/amenope/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/contexts/bizmoune/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/contexts/membership/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/shared/src" isTestSource="false" />

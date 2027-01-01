@@ -1,0 +1,16 @@
+[package]
+name = "amenope-application"
+version.workspace = true
+edition.workspace = true
+description = "Use cases and ports of amenope, the village directory of the oasis: registering a village. Named after the Onomasticon of Amenope, an ancient Egyptian catalogue with a section of towns."
+
+[features]
+# Dobles y baterías de contrato de `testing` para los tests de otros crates.
+testing = []
+
+[dependencies]
+amenope-domain.workspace = true
+kernel.workspace = true
+
+[lints]
+workspace = true

@@ -12,7 +12,7 @@ pub struct AppConfig {
     pub verification_code_key: VerificationCodeKey,
     /// Dónde persiste `bizmoune` (`IDENTITY_STORE`, `IDENTITY_DATABASE_URL`).
     pub identity_store: Store,
-    /// Dónde persiste `communities` (`COMMUNITIES_STORE`,
+    /// Dónde persiste `amenope` (`COMMUNITIES_STORE`,
     /// `COMMUNITIES_DATABASE_URL`).
     pub communities_store: Store,
     /// El servidor SMTP que entrega los códigos de verificación (`SMTP_*`,
