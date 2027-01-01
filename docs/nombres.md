@@ -252,6 +252,7 @@ siguiente:
 | *(sin nombre)* `kid` de la clave que firma | `OASIS_ACTIVE_SIGNING_KEY_ID` (D47) |
 | *(sin nombre)* `iss` de los tokens (y su `aud` y su `client_id` mientras las villages no sean clientes OIDC) | `OASIS_ISSUER_URL` (D47) |
 | *(sin nombre)* ruta del JWKS | `GET /.well-known/jwks.json` (D47) |
+| *(sin nombre)* clave que sella los códigos de verificación en el outbox de `bizmoune` | `IDENTITY_OUTBOX_KEY` (D48; prefijo `IDENTITY_*` del contexto, confirmado por el usuario) |
 
 `JWT_EXPIRATION_TIME` se queda con su nombre (D47): cambiarlo no entraba en
 el alcance de los tokens asimétricos.

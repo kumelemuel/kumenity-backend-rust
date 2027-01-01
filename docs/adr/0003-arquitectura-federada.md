@@ -477,7 +477,11 @@ reestructuración:
 
 1. **Tokens asimétricos con `kid` y audiencia**, sobre el login actual.
 2. **Eventos de dominio y outbox**, en la misma transacción que el agregado
-   (ADR 0001 y 0002 ya lo prevén).
+   (ADR 0001 y 0002 ya lo prevén). *(2027-01-01)* **Primer uso hecho con D48**
+   (`docs/roadmap.md`, #TBD): el outbox de `bizmoune` en su propia base, con
+   un despachador dentro del `oasis` que entrega al menos una vez, y la
+   entrega del código de verificación como primer suscriptor. Quedan el
+   `OasisOutbox` hacia las villages y los eventos hacia `footpath`.
 3. **La comunidad como frontera explícita de los datos.** Todo dato que
    pertenece a una comunidad se guarda bajo su identificador y fuera de
    `iam`, y ninguna consulta cruza comunidades.

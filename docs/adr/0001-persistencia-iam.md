@@ -16,6 +16,15 @@
 > que en un ADR aceptado solo admite cambiar «Estado» y «Reemplazado por»
 > (D42 de `docs/roadmap.md`).
 
+> *(2027-01-01)* **D48 suma una tabla a la base `bizmoune`: `account_outbox`**
+> (`docs/roadmap.md`, #TBD). La cuenta y sus eventos se guardan en la misma
+> transacción, como ya preveía este ADR para los eventos. La decisión no
+> cambia: todo sigue en PostgreSQL, en la misma base. La fila guarda el
+> código de verificación sellado con AES-256-GCM (`IDENTITY_OUTBOX_KEY`),
+> nunca en claro, y lo borra al procesar el evento. Las filas procesadas
+> todavía no se purgan: es un pendiente de D48, y si crecen sin control, el
+> disparador de *bloat* de la tabla de sesiones vale también para esta.
+
 > *(2026-12-24)* **ADR 0003 (arquitectura federada) cambia partes de este
 > ADR.** La decisión se mantiene: `iam` persiste en PostgreSQL, ahora como
 > contexto del hub. Necesitan revisión las sesiones o tokens de refresco
