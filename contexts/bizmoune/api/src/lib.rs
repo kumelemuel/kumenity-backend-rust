@@ -5,6 +5,7 @@ mod authenticate;
 pub mod authenticate_account;
 pub mod codes;
 pub mod identify_account;
+pub mod list_verification_keys;
 pub mod rate_limits;
 pub mod register_account;
 pub mod requests;
@@ -15,10 +16,15 @@ mod testing;
 pub mod verify_account;
 
 use authenticate_account::AuthenticateAccountState;
-use axum::{Router, middleware::from_fn_with_state, routing::post};
+use axum::{
+    Router,
+    middleware::from_fn_with_state,
+    routing::{get, post},
+};
 use bizmoune_application::ports::inbound::{
     authenticate_account_use_case::AuthenticateAccountUseCase,
     identify_account_use_case::IdentifyAccountUseCase,
+    list_verification_keys_use_case::ListVerificationKeysUseCase,
     register_account_use_case::RegisterAccountUseCase,
     resend_verification_code_use_case::ResendVerificationCodeUseCase,
     verify_access_token_use_case::VerifyAccessTokenUseCase,
@@ -26,6 +32,7 @@ use bizmoune_application::ports::inbound::{
 };
 use identify_account::IdentifyAccountState;
 use kernel::FaultReporter;
+use list_verification_keys::ListVerificationKeysState;
 use rate_limits::{BizmouneRateLimits, RateLimiting};
 use register_account::RegisterAccountState;
 use resend_verification_code::ResendVerificationCodeState;
@@ -42,6 +49,7 @@ pub struct BizmouneApi {
     pub verify_account: Arc<dyn VerifyAccountUseCase>,
     pub identify_account: Arc<dyn IdentifyAccountUseCase>,
     pub verify_access_token: Arc<dyn VerifyAccessTokenUseCase>,
+    pub list_verification_keys: Arc<dyn ListVerificationKeysUseCase>,
     pub resend_verification_code: Arc<dyn ResendVerificationCodeUseCase>,
     pub faults: Arc<dyn FaultReporter>,
     /// Los contadores de los límites (D31), uno por instancia y compartido
@@ -52,8 +60,8 @@ pub struct BizmouneApi {
 }
 
 impl BizmouneApi {
-    /// Rutas sin identidad: alta, login, verificación, reenvío del código e
-    /// identificación.
+    /// Rutas sin identidad: alta, login, verificación, reenvío del código,
+    /// identificación y el JWKS (`GET /.well-known/jwks.json`).
     pub fn public(&self) -> Router {
         Router::new()
             .route(
@@ -99,6 +107,13 @@ impl BizmouneApi {
                     faults: self.faults.clone(),
                     rate_limiting: self.rate_limiting.clone(),
                     limits: self.rate_limits.identify,
+                }),
+            )
+            .route(
+                "/.well-known/jwks.json",
+                get(list_verification_keys::jwks).with_state(ListVerificationKeysState {
+                    use_case: self.list_verification_keys.clone(),
+                    faults: self.faults.clone(),
                 }),
             )
     }

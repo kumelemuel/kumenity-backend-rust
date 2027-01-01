@@ -122,6 +122,25 @@ pub async fn expired_token_is_an_invalid_verdict<S: AccessTokenService>(
     );
 }
 
+/// El servicio publica al menos una clave para verificar sus tokens, cada
+/// una con su `kid`, y ningún `kid` se repite: quien verifica elige la clave
+/// por el `kid` del token.
+pub async fn publishes_its_verification_keys<S: AccessTokenService>(new_service: impl Fn() -> S) {
+    let service = new_service();
+
+    let keys = service
+        .verification_keys()
+        .await
+        .expect("contrato: verification_keys no falla con el servicio sano");
+
+    assert!(!keys.is_empty(), "publica al menos una clave");
+    let mut kids: Vec<&str> = keys.iter().map(|key| key.kid.as_str()).collect();
+    assert!(kids.iter().all(|kid| !kid.is_empty()), "{keys:?}");
+    kids.sort_unstable();
+    kids.dedup();
+    assert_eq!(kids.len(), keys.len(), "un kid por clave: {keys:?}");
+}
+
 /// Genera un `#[test]` por caso del contrato para un servicio.
 ///
 /// - `new_service`: construye el servicio. Se evalúa en un módulo hijo del que
@@ -178,6 +197,11 @@ macro_rules! access_token_service_contract {
                     || $new_service,
                     || $another_issuer,
                 ));
+            }
+
+            #[test]
+            fn publishes_its_verification_keys() {
+                ($run)(contract::publishes_its_verification_keys(|| $new_service));
             }
 
             #[test]

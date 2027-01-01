@@ -8,12 +8,19 @@
 # compilación de las dependencias, que solo se rehace si cambian los
 # Cargo.toml o el Cargo.lock.
 #
-# Configuración solo por variables de entorno (JWT_SECRET,
-# JWT_EXPIRATION_TIME, VERIFICATION_CODE_KEY, IDENTITY_STORE, DIRECTORY_STORE y,
-# con `postgres`, sus *_DATABASE_URL; SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_TLS y, si el servidor
-# las pide, SMTP_USERNAME y SMTP_PASSWORD; opcionales, los RATE_LIMIT_*):
+# Configuración solo por variables de entorno (OASIS_SIGNING_KEYS_DIR,
+# OASIS_ACTIVE_SIGNING_KEY_ID, OASIS_ISSUER_URL, JWT_EXPIRATION_TIME,
+# VERIFICATION_CODE_KEY, IDENTITY_STORE, DIRECTORY_STORE y, con `postgres`,
+# sus *_DATABASE_URL; SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_TLS y, si el
+# servidor las pide, SMTP_USERNAME y SMTP_PASSWORD; opcionales, los
+# RATE_LIMIT_*) y las claves de firma, que se montan en el directorio de
+# OASIS_SIGNING_KEYS_DIR y tiene que poder leer el usuario nonroot (65532):
 # ningún secreto entra en la imagen. Las migraciones van embebidas en el binario
 # (`sqlx::migrate!`).
+#
+# La firma de los tokens usa aws-lc (jsonwebtoken con `aws_lc_rs`, D46):
+# aws-lc-sys se compila con el gcc de la etapa `toolchain`, y el job `docker`
+# del CI comprueba que la imagen arranca y publica el JWKS.
 
 ARG DEBIAN=trixie
 

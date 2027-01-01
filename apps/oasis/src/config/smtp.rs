@@ -86,7 +86,7 @@ mod tests {
     }
 
     /// Sin una de las cuatro, el servidor no arranca: no hay valores por
-    /// defecto (como `JWT_SECRET`).
+    /// defecto (como `VERIFICATION_CODE_KEY`).
     #[test]
     fn each_variable_is_required() {
         for name in ["SMTP_HOST", "SMTP_PORT", "SMTP_FROM", "SMTP_TLS"] {

@@ -1,5 +1,5 @@
 use crate::config::{
-    jwt::JwtConfig, rate_limit::RateLimitConfig, store::Store,
+    access_token::AccessTokenConfig, rate_limit::RateLimitConfig, store::Store,
     verification_code::VerificationCodeKey,
 };
 use bizmoune_api::{BizmouneApi, rate_limits::RateLimiting};
@@ -17,7 +17,9 @@ use bizmoune_application::{
         verification_code_service::VerificationCodeService,
     },
     queries::{
-        identify_account::IdentifyAccountHandler, verify_access_token::VerifyAccessTokenHandler,
+        identify_account::IdentifyAccountHandler,
+        list_verification_keys::ListVerificationKeysHandler,
+        verify_access_token::VerifyAccessTokenHandler,
     },
     workflows::issue_verification_code::IssueVerificationCodeWorkflow,
 };
@@ -43,7 +45,8 @@ use std::{
 
 /// The outbound adapters of `bizmoune`. The composition root builds them
 /// (`production`, with the account repository of `IDENTITY_STORE`, the SMTP
-/// delivery of `SMTP_*` and the HMAC key of `VERIFICATION_CODE_KEY`); a test
+/// delivery of `SMTP_*`, the HMAC key of `VERIFICATION_CODE_KEY` and the
+/// signing keys of `OASIS_SIGNING_KEYS_DIR`); a test
 /// can hand in doubles instead, such as a clock it moves.
 pub struct BizmouneAdapters {
     pub accounts: Arc<dyn AccountRepository>,
@@ -63,7 +66,7 @@ impl BizmouneAdapters {
     /// the caller picks (`accounts(&store)`, `code_delivery(&smtp)`): no
     /// store nor mail server is chosen here by default.
     pub fn production(
-        jwt: &JwtConfig,
+        access_tokens: &AccessTokenConfig,
         code_key: &VerificationCodeKey,
         accounts: Arc<dyn AccountRepository>,
         code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
@@ -80,8 +83,9 @@ impl BizmouneAdapters {
             code_hasher: Arc::new(code_hasher),
             clock: Arc::new(SystemClockAdapter),
             access_tokens: Arc::new(JwtAccessTokenAdapter::new(
-                jwt.secret.clone(),
-                jwt.expiration_time,
+                access_tokens.keys.clone(),
+                access_tokens.issuer.clone(),
+                access_tokens.expiration_time,
             )),
         }
     }
@@ -190,7 +194,8 @@ pub async fn api(
             code_delivery,
         )),
         identify_account: Arc::new(IdentifyAccountHandler::new(accounts)),
-        verify_access_token: Arc::new(VerifyAccessTokenHandler::new(access_tokens)),
+        verify_access_token: Arc::new(VerifyAccessTokenHandler::new(access_tokens.clone())),
+        list_verification_keys: Arc::new(ListVerificationKeysHandler::new(access_tokens)),
         faults,
         rate_limiting: RateLimiting {
             rate_limiter: Arc::new(InMemoryRateLimiterAdapter::new(

@@ -30,7 +30,7 @@ pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
     let accounts = containers::bizmoune::accounts(&config.identity_store).await?;
     let code_delivery = containers::bizmoune::code_delivery(&config.smtp)?;
     let bizmoune = BizmouneAdapters::production(
-        &config.jwt,
+        &config.access_tokens,
         &config.verification_code_key,
         accounts,
         code_delivery,

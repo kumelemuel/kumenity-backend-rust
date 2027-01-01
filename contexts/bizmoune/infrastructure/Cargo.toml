@@ -2,7 +2,7 @@
 name = "bizmoune-infrastructure"
 version.workspace = true
 edition.workspace = true
-description = "Driven adapters of bizmoune that need no external service: accounts in memory, Argon2 passwords, HMAC verification codes, random codes and JWT access tokens. Named after Bizmoune Cave in Morocco, whose shell beads, among the oldest known, may have marked identity."
+description = "Driven adapters of bizmoune that need no external service: accounts in memory, Argon2 passwords, HMAC verification codes, random codes and RS256 JWT access tokens (RFC 9068). Named after Bizmoune Cave in Morocco, whose shell beads, among the oldest known, may have marked identity."
 
 [dependencies]
 argon2.workspace = true
@@ -11,14 +11,18 @@ jsonwebtoken.workspace = true
 rand.workspace = true
 serde.workspace = true
 sha2.workspace = true
+simple_asn1.workspace = true
 tokio = { workspace = true, features = ["full"] }
+uuid.workspace = true
 
 bizmoune-application.workspace = true
 bizmoune-domain.workspace = true
 kernel.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 bizmoune-application = { workspace = true, features = ["testing"] }
+serde_json.workspace = true
 
 [lints]
 workspace = true

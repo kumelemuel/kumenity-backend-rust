@@ -7,7 +7,7 @@ use std::fmt;
 const MIN_KEY_BYTES: usize = HmacVerificationCodeHashingAdapter::MIN_KEY_BYTES;
 
 /// The HMAC key of the verification codes (`VERIFICATION_CODE_KEY`, D24):
-/// its own, never `JWT_SECRET`. `Debug` está escrito a mano para no mostrarla
+/// its own, used for nothing else. `Debug` está escrito a mano para no mostrarla
 /// (ERR-4).
 pub struct VerificationCodeKey(String);
 

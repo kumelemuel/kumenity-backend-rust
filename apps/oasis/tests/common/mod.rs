@@ -1,12 +1,16 @@
 //! Black-box helpers for HTTP characterization tests.
 //!
 //! The tests only depend on the HTTP contract (paths, JSON bodies, status
-//! codes, error codes, JWT format), so they survive moving modules around.
+//! codes, error codes, the format of the access token and of the JWKS), so
+//! they survive moving modules around.
 //! The one exception is the construction of the app in `app()`: it uses
 //! `oasis::build_app_with` with the production adapters, except for a fixed
 //! verification code (`FixedVerificationCodeAdapter`), a spy instead of the
 //! SMTP delivery (`SpyVerificationCodeDeliveryAdapter`), and accounts in
-//! memory (`InMemoryAccountAdapter`, as with `IDENTITY_STORE=memory`).
+//! memory (`InMemoryAccountAdapter`, as with `IDENTITY_STORE=memory`). The
+//! signing keys are those of `testdata/signing-keys`, as with
+//! `OASIS_SIGNING_KEYS_DIR`: `KEY_A` signs (`OASIS_ACTIVE_SIGNING_KEY_ID`)
+//! and `KEY_B` only verifies, as after a rotation.
 //! `app_resending()` is the same app with a sequence of codes, so that a
 //! resend draws a code other than the registration's, and with the spy of
 //! the delivery in the test's hands. `app_at(clock)` is `app()` on a clock
@@ -30,13 +34,19 @@ use bizmoune_application::testing::{
     FakeClockAdapter, FakeVerificationCodeAdapter, FixedVerificationCodeAdapter,
     SpyVerificationCodeDeliveryAdapter,
 };
-use bizmoune_infrastructure::persistence::in_memory::in_memory_account::InMemoryAccountAdapter;
+use bizmoune_infrastructure::{
+    persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
+    services::jwt_access_token::{SigningKey, SigningKeys},
+};
 use edge_http::RateLimit;
 use http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use oasis::{
     BizmouneAdapters, build_app_with,
-    config::{jwt::JwtConfig, rate_limit::RateLimitConfig, verification_code::VerificationCodeKey},
+    config::{
+        access_token::AccessTokenConfig, rate_limit::RateLimitConfig,
+        verification_code::VerificationCodeKey,
+    },
 };
 use serde_json::{Value, json};
 use std::{
@@ -47,8 +57,16 @@ use std::{
 };
 use tower::ServiceExt;
 
-pub const SECRET: &str = "characterization-secret";
-/// The HMAC key of the verification codes (D24): its own, not `SECRET`.
+/// `OASIS_ISSUER_URL`: the `iss`, the `aud` and the `client_id` of the
+/// tokens.
+pub const ISSUER: &str = "https://oasis.test";
+/// The active signing key (`testdata/signing-keys`).
+pub const KEY_A: &str = include_str!("../../testdata/signing-keys/rsa-2048-a.pem");
+/// The other key of the directory: it verifies, but no longer signs.
+pub const KEY_B: &str = include_str!("../../testdata/signing-keys/rsa-2048-b.pem");
+/// A key outside the directory.
+pub const FOREIGN_KEY: &str = include_str!("../../testdata/foreign-key.pem");
+/// The HMAC key of the verification codes (D24).
 pub const CODE_KEY: &str = "characterization-verification-code-key";
 pub const ACCOUNT_ID: &str = "6f1c1a9e-3a3e-4d7b-9d0c-2f5b0f6a7c11";
 pub const PASSWORD: &str = "s3cret-password";
@@ -66,9 +84,11 @@ pub struct TestResponse {
 
 /// The production adapters of `bizmoune`, with accounts in memory and `delivery`.
 fn production(delivery: Arc<SpyVerificationCodeDeliveryAdapter>) -> BizmouneAdapters {
+    let keys = vec![signing_key(KEY_A), signing_key(KEY_B)];
     BizmouneAdapters::production(
-        &JwtConfig {
-            secret: SECRET.to_string(),
+        &AccessTokenConfig {
+            keys: SigningKeys::new(keys, &kid_of(KEY_A)).expect("the active key is there"),
+            issuer: ISSUER.to_string(),
             expiration_time: 3600,
         },
         &VerificationCodeKey::new(CODE_KEY.to_string()).expect("a key of 32 bytes or more"),
@@ -302,32 +322,91 @@ fn now() -> u64 {
         .as_secs()
 }
 
-/// Mints an HS256 JWT with `sub` and `exp`, the format the API accepts.
-pub fn token_for(sub: &str, secret: &str, exp: u64) -> String {
+fn signing_key(pem: &str) -> SigningKey {
+    SigningKey::from_pem(pem.as_bytes()).expect("a valid signing key")
+}
+
+/// The `kid` of `pem`: the RFC 7638 thumbprint of its public key.
+pub fn kid_of(pem: &str) -> String {
+    signing_key(pem).kid().to_string()
+}
+
+/// The claims of RFC 9068, §2.2, as the server issues them, for `sub` and
+/// `exp`.
+pub fn claims_for(sub: &str, exp: u64) -> Value {
+    json!({
+        "iss": ISSUER, "aud": ISSUER, "client_id": ISSUER, "sub": sub,
+        "iat": now(), "exp": exp, "jti": "a-test-jti",
+    })
+}
+
+/// The header the server writes: `RS256`, `at+jwt` and `kid`.
+pub fn header_with(kid: &str) -> jsonwebtoken::Header {
+    let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
+    header.typ = Some("at+jwt".to_string());
+    header.kid = Some(kid.to_string());
+    header
+}
+
+/// `claims` under `header`, signed with the RSA key `pem`.
+pub fn signed_with(pem: &str, header: &jsonwebtoken::Header, claims: &Value) -> String {
     jsonwebtoken::encode(
-        &jsonwebtoken::Header::default(),
-        &json!({ "sub": sub, "exp": exp }),
-        &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()),
+        header,
+        claims,
+        &jsonwebtoken::EncodingKey::from_rsa_pem(pem.as_bytes()).expect("RSA PEM"),
     )
     .expect("token can be encoded")
 }
 
+/// A token in the format the server issues (RFC 9068), signed with `pem`
+/// and with its `kid`.
+pub fn token_signed_with(pem: &str, sub: &str, exp: u64) -> String {
+    signed_with(pem, &header_with(&kid_of(pem)), &claims_for(sub, exp))
+}
+
+/// A token of the active key, as the server issues it.
+pub fn token_for(sub: &str, exp: u64) -> String {
+    token_signed_with(KEY_A, sub, exp)
+}
+
 pub fn valid_token_for(sub: &str) -> String {
-    token_for(sub, SECRET, now() + 3600)
+    token_for(sub, now() + 3600)
 }
 
 pub fn expired_token_for(sub: &str) -> String {
-    token_for(sub, SECRET, now() - 3600)
+    token_for(sub, now() - 3600)
 }
 
-/// `sub` of a token the API issued, checked against `SECRET` and `exp`.
+/// The decoded header of `token`, without checking anything.
+pub fn header_of(token: &str) -> Value {
+    serde_json::to_value(jsonwebtoken::decode_header(token).expect("a JWT header"))
+        .expect("a header is JSON")
+}
+
+/// `sub` of a token the API issued, checked against the public key of
+/// `KEY_A`, `ISSUER` and `exp`.
 pub fn subject_of(token: &str) -> Value {
+    let jwk = jsonwebtoken::jwk::Jwk::from_encoding_key(
+        &jsonwebtoken::EncodingKey::from_rsa_pem(KEY_A.as_bytes()).expect("RSA PEM"),
+        jsonwebtoken::Algorithm::RS256,
+    )
+    .expect("a JWK");
+    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
+    validation.set_issuer(&[ISSUER]);
+    validation.set_audience(&[ISSUER]);
     jsonwebtoken::decode::<Value>(
         token,
-        &jsonwebtoken::DecodingKey::from_secret(SECRET.as_bytes()),
-        &jsonwebtoken::Validation::default(),
+        &jsonwebtoken::DecodingKey::from_jwk(&jwk).expect("a public key"),
+        &validation,
     )
-    .expect("a valid HS256 token")
+    .expect("a valid RS256 token")
     .claims["sub"]
         .clone()
+}
+
+/// `GET path`, without a body.
+pub fn get(path: &str) -> Request<Body> {
+    Request::get(path)
+        .body(Body::empty())
+        .expect("valid request")
 }

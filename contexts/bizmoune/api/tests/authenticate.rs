@@ -36,6 +36,7 @@ use bizmoune_application::{
     ports::inbound::{
         authenticate_account_use_case::AuthenticateAccountUseCase,
         identify_account_use_case::IdentifyAccountUseCase,
+        list_verification_keys_use_case::ListVerificationKeysUseCase,
         register_account_use_case::RegisterAccountUseCase,
         resend_verification_code_use_case::ResendVerificationCodeUseCase,
         verify_access_token_use_case::VerifyAccessTokenUseCase,
@@ -43,6 +44,9 @@ use bizmoune_application::{
     },
     queries::{
         identify_account::{IdentifyAccountError, IdentifyAccountQuery, IdentifyAccountResponse},
+        list_verification_keys::{
+            ListVerificationKeysError, ListVerificationKeysQuery, ListVerificationKeysResponse,
+        },
         verify_access_token::{
             VerifyAccessTokenError, VerifyAccessTokenQuery, VerifyAccessTokenResponse,
         },
@@ -103,6 +107,7 @@ struct StubAuthenticateAccountUseCase;
 struct StubVerifyAccountUseCase;
 struct StubIdentifyAccountUseCase;
 struct StubResendVerificationCodeUseCase;
+struct StubListVerificationKeysUseCase;
 
 fn unreached<T, E>() -> BoxFuture<'static, Result<T, Failure<E>>>
 where
@@ -110,6 +115,16 @@ where
     E: Send + 'static,
 {
     Box::pin(ready(Err(Failure::Unexpected(Fault::new("not reached")))))
+}
+
+impl ListVerificationKeysUseCase for StubListVerificationKeysUseCase {
+    fn execute(
+        &self,
+        _query: ListVerificationKeysQuery,
+    ) -> BoxFuture<'_, Result<ListVerificationKeysResponse, Failure<ListVerificationKeysError>>>
+    {
+        unreached()
+    }
 }
 
 impl RegisterAccountUseCase for StubRegisterAccountUseCase {
@@ -186,6 +201,7 @@ fn get_protected(outcome: fn() -> Outcome, authorization: Option<&str>) -> Sent 
         verify_account: Arc::new(StubVerifyAccountUseCase),
         identify_account: Arc::new(StubIdentifyAccountUseCase),
         verify_access_token: verify_access_token.clone(),
+        list_verification_keys: Arc::new(StubListVerificationKeysUseCase),
         resend_verification_code: Arc::new(StubResendVerificationCodeUseCase),
         faults: faults.clone(),
         // `protect` never limits: a failing limiter would show if it did.

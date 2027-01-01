@@ -26,6 +26,7 @@ infrastructure-uuid.workspace = true
 kernel.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 bizmoune-application = { workspace = true, features = ["testing"] }
 http.workspace = true
 http-body-util.workspace = true
