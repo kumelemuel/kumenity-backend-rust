@@ -16,8 +16,9 @@ Este documento no toma decisiones nuevas. Si choca con un ADR, manda el ADR.
 **Nombres.** Cada pieza se llama por su nombre en inglés, el de
 [`docs/nombres.md`](nombres.md), que es la fuente de verdad. «Comunidad»
 nombra aquí solo al grupo de personas; lo que instala y opera ese grupo es su
-`village`. El código todavía usa los nombres anteriores (la ruta, los códigos y la base de `communities`, hasta R4b)
-hasta que se hagan los renombres del roadmap.
+`village`. El código todavía usa algunos nombres anteriores (la ruta, los
+códigos y la base de `communities`) hasta que se hagan los renombres del
+roadmap.
 
 ---
 
@@ -124,7 +125,8 @@ Lo operamos nosotros. Es un sistema con varios servicios:
   sus datos (decisión 4).
 - **`amenope`: el directorio de villages.** Cada village se registra con su
   dominio verificado, la URL de su política de privacidad, sus claves y su
-  `DeliveryAddress`. Reemplaza al contexto `communities` (decisión 7), que desde R4 ya se llama `amenope` y solo tiene el alta.
+  `DeliveryAddress`. El contexto `amenope` de hoy (antes `communities`,
+  decisión 7) solo tiene el alta; la reestructuración le suma el resto.
 - **`footpath`: las villages de cada persona.** La lista, las solicitudes de
   membresía y el estado de cada vínculo (solicitada, activa o terminada),
   que informa la village. Se coordina con `bizmoune` por eventos: retirar el
@@ -314,7 +316,7 @@ haga su renombre, el código usa el nombre anterior, que va entre paréntesis.
 | `Account` | La cuenta de una persona en el `oasis`: username, email, contraseña y estado, con los estados `Registered` (espera el código de verificación) y `Active`. Una sola para todas las villages. Todavía no hay suspensión ni baja | Cuenta | `Account`, en `bizmoune` |
 | `activate` / `deactivate` | Encender o apagar una gemstone de un pillar instalado. Son operaciones de la gemstone, no del pillar. Desactivar conserva los datos. «Desactivar un pillar» apaga todas sus gemstones. Si otras dependen de ella, `pillar-management` muestra todo lo que se apagará y pide confirmación (ADR 0004, decisiones 5 y 9) | Activar / desactivar | `activate` / `deactivate` |
 | `agadir` | El puente del `oasis` por el que pasan todos los sobres entre villages. Acepta, guarda hasta 30 días, entrega, borra con el acuse y caduca, sin leer el contenido. Tiene binario, contenedor, base y subdominio (`envelopes`) propios, y está aislado de `bizmoune` (ADR 0005, D4 a D6) | Rupu, el puente cifrado | `agadir`, en `apps/agadir` (hoy no hay código) |
-| `amenope` | El directorio de villages del `oasis`: cada `VillageEntry`, con su dominio verificado, la URL de su política de privacidad, el registro de su `OidcClient` (con `private_key_jwt`), sus claves públicas y su `DeliveryAddress` (ADR 0005, D4 y D9). No es `quarry`, que lista pillars | Directorio de comunidades; `directory` | `amenope-*` (hoy `communities-*`) |
+| `amenope` | El directorio de villages del `oasis`: cada `VillageEntry`, con su dominio verificado, la URL de su política de privacidad, el registro de su `OidcClient` (con `private_key_jwt`), sus claves públicas y su `DeliveryAddress` (ADR 0005, D4 y D9). No es `quarry`, que lista pillars | Directorio de comunidades; `directory` | `amenope-*` (la ruta, los códigos y la base siguen con `communities` hasta R4b) |
 | `Announcement` | Un mensaje de una village a todas sus suscritas. Viaja como `Publication` | Anuncio | `Announcement` |
 | `Audience` | Destinatario de un token, en el claim `aud`: el `client_id` de la village para la que se emitió. Un token emitido para una village no sirve en otra. El token de hoy (HS256) no la lleva | Audiencia | `Audience` |
 | `baobab` | El servicio aislado del `oasis` que alojará el canal común a todas las villages, separado de `agadir` y de `bizmoune`. Lee el contenido porque participa. Fuera del MVP (ADR 0005, D20) | Canal general | Sin código; su binario no se llama solo `baobab` |

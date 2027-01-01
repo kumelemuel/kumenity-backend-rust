@@ -7,7 +7,7 @@ pub enum RegisterVillageError {
     Conflict(Conflict<RegisterVillageResource>),
 }
 
-/// Field of the input that create refuses (ERR-2, D18). Closed: the edge
+/// Field of the input that the registration refuses (ERR-2, D18). Closed: the edge
 /// gives each one its code with a `match` that names every field, with no
 /// wildcard (ERR-4), so a new field does not compile until it has its own.
 ///
@@ -28,7 +28,7 @@ pub enum RegistrantRejection {
     WrongFormat,
 }
 
-/// What is already taken when create collides (ERR-2, D18).
+/// What is already taken when the registration collides (ERR-2, D18).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegisterVillageResource {
     Slug,

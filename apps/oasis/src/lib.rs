@@ -35,8 +35,10 @@ pub async fn build_app(config: &AppConfig) -> Result<Router, Fault> {
         accounts,
         code_delivery,
     );
-    let amenope = containers::amenope::repository(&config.communities_store).await?;
-    let container = AppContainer::build(bizmoune, amenope, config.rate_limits).await?;
+    let village_entry_repository =
+        containers::amenope::repository(&config.communities_store).await?;
+    let container =
+        AppContainer::build(bizmoune, village_entry_repository, config.rate_limits).await?;
     Ok(Server::build(container))
 }
 

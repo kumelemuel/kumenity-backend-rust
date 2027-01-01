@@ -11,7 +11,8 @@
 
 > *(2027-01-01)* **R4 renombra `communities` a `amenope`** ([ADR
 > 0006](0006-nombres.md)). `Contextos` suma el nombre nuevo, y este ADR rige
-> para `amenope` sin cambiar la decisión, mientras exista `contexts/amenope`
+> para `amenope` (el `directory` de ADR 0003; ver `docs/nombres.md`) sin
+> cambiar la decisión, mientras exista `contexts/amenope`
 > (antes `contexts/communities`). El título, el nombre del archivo y el texto
 > conservan `communities` como historia. Es una desviación de la plantilla,
 > que en un ADR aceptado solo admite cambiar «Estado» y «Reemplazado por»

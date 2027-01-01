@@ -24,12 +24,12 @@ pub struct AppContainer {
 impl AppContainer {
     pub async fn build(
         bizmoune_adapters: BizmouneAdapters,
-        amenope: Arc<dyn VillageEntryRepository>,
+        village_entry_repository: Arc<dyn VillageEntryRepository>,
         rate_limits: RateLimitConfig,
     ) -> Result<Self, Fault> {
         Self::compose(
             bizmoune_adapters,
-            amenope,
+            village_entry_repository,
             Arc::new(StderrFaultReporterAdapter),
             rate_limits,
         )

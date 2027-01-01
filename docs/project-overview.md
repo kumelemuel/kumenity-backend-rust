@@ -7,7 +7,8 @@
 > base y el usuario `bizmoune`, las variables `IDENTITY_STORE` e
 > `IDENTITY_DATABASE_URL`, los códigos `IDENTITY_*`, el prefijo `identity:`
 > de los límites y el prefijo `meseret:identity:verification-code:v3:` del
-> HMAC), que esta instantánea ya nombra. No es válida para el producto: es anterior a ADR 0003
+> HMAC) y R4 (el contexto `amenope` en `contexts/amenope`, con los crates
+> `amenope-*` y los tipos de `docs/nombres.md`), que esta instantánea ya nombra. No es válida para el producto: es anterior a ADR 0003
 > a 0006, que rediseñaron la federación, los pillars, la comunicación entre
 > villages y los nombres (el producto se llama Meseret). Lo vigente está en
 > [`docs/vision.md`](vision.md), [`docs/roadmap.md`](roadmap.md) y

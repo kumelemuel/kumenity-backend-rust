@@ -16,7 +16,7 @@ use std::{
 /// un doble de application (TDD-2).
 #[derive(Default)]
 pub struct InMemoryVillageEntryAdapter {
-    amenope: Mutex<HashMap<VillageId, VillageEntry>>,
+    entries: Mutex<HashMap<VillageId, VillageEntry>>,
 }
 
 impl InMemoryVillageEntryAdapter {
@@ -25,7 +25,7 @@ impl InMemoryVillageEntryAdapter {
     }
 
     fn store(&self) -> MutexGuard<'_, HashMap<VillageId, VillageEntry>> {
-        self.amenope
+        self.entries
             .lock()
             .expect("invariante: mutex sin envenenar")
     }
@@ -51,14 +51,14 @@ impl VillageEntryRepository for InMemoryVillageEntryAdapter {
     ) -> BoxFuture<'a, Result<VillageEntryInsertion, Fault>> {
         Box::pin(async move {
             // Comparar y guardar bajo el mismo bloqueo: atómico (PER-3).
-            let mut amenope = self.store();
-            if amenope.contains_key(village_entry.id()) {
+            let mut entries = self.store();
+            if entries.contains_key(village_entry.id()) {
                 return Err(Fault::new("in-memory repository: id repetido"));
             }
-            if amenope.values().any(|c| c.slug() == village_entry.slug()) {
+            if entries.values().any(|c| c.slug() == village_entry.slug()) {
                 return Ok(VillageEntryInsertion::SlugTaken);
             }
-            amenope.insert(village_entry.id().clone(), village_entry.clone());
+            entries.insert(village_entry.id().clone(), village_entry.clone());
             Ok(VillageEntryInsertion::Inserted)
         })
     }
@@ -69,9 +69,9 @@ impl VillageEntryRepository for InMemoryVillageEntryAdapter {
     ) -> BoxFuture<'a, Result<VillageEntrySave, Fault>> {
         Box::pin(async move {
             // Comparar la versión y guardar bajo el mismo bloqueo: atómico (D26).
-            let mut amenope = self.store();
+            let mut entries = self.store();
             // Solo actualiza (contrato): un id desconocido es `Fault`.
-            let Some(stored) = amenope.get_mut(village_entry.id()) else {
+            let Some(stored) = entries.get_mut(village_entry.id()) else {
                 return Err(Fault::new(
                     "in-memory repository: save de un id desconocido",
                 ));

@@ -59,7 +59,7 @@ pub enum VillageEntryOperation {
 /// No se fusionan: este es un doble de application; aquel, un adaptador de
 /// infraestructura (TDD-2).
 pub struct FakeVillageEntryAdapter {
-    amenope: Mutex<Vec<VillageEntry>>,
+    entries: Mutex<Vec<VillageEntry>>,
     /// `failing()`: todas, también las que se agreguen al puerto.
     failing_all: bool,
     failing: Vec<VillageEntryOperation>,
@@ -72,7 +72,7 @@ pub struct FakeVillageEntryAdapter {
 impl FakeVillageEntryAdapter {
     pub fn empty() -> Self {
         Self {
-            amenope: Mutex::new(Vec::new()),
+            entries: Mutex::new(Vec::new()),
             failing_all: false,
             failing: Vec::new(),
             stale_reads: false,
@@ -113,7 +113,7 @@ impl FakeVillageEntryAdapter {
 
     /// Lo guardado, en orden de alta.
     pub fn saved(&self) -> Vec<VillageEntry> {
-        self.amenope
+        self.entries
             .lock()
             .expect("invariante: mutex sin envenenar")
             .clone()
@@ -127,7 +127,7 @@ impl FakeVillageEntryAdapter {
             return Err(Fault::new("fake repository outage"));
         }
         Ok(self
-            .amenope
+            .entries
             .lock()
             .expect("invariante: mutex sin envenenar"))
     }
@@ -151,8 +151,8 @@ impl VillageEntryRepository for FakeVillageEntryAdapter {
         slug: &'a str,
     ) -> BoxFuture<'a, Result<Option<VillageEntry>, Fault>> {
         Box::pin(async move {
-            let amenope = self.store(VillageEntryOperation::FindBySlug)?;
-            Ok(amenope
+            let entries = self.store(VillageEntryOperation::FindBySlug)?;
+            Ok(entries
                 .iter()
                 .find(|village_entry| village_entry.slug().as_str() == slug)
                 .filter(|_| !self.stale_reads)
@@ -166,14 +166,14 @@ impl VillageEntryRepository for FakeVillageEntryAdapter {
     ) -> BoxFuture<'a, Result<VillageEntryInsertion, Fault>> {
         Box::pin(async move {
             // Comparar y guardar bajo el mismo bloqueo: atómico (PER-3).
-            let mut amenope = self.store(VillageEntryOperation::Insert)?;
-            if amenope.iter().any(|c| c.id() == village_entry.id()) {
+            let mut entries = self.store(VillageEntryOperation::Insert)?;
+            if entries.iter().any(|c| c.id() == village_entry.id()) {
                 return Err(Fault::new("fake repository: id repetido"));
             }
-            if amenope.iter().any(|c| c.slug() == village_entry.slug()) {
+            if entries.iter().any(|c| c.slug() == village_entry.slug()) {
                 return Ok(VillageEntryInsertion::SlugTaken);
             }
-            amenope.push(village_entry.clone());
+            entries.push(village_entry.clone());
             Ok(VillageEntryInsertion::Inserted)
         })
     }
@@ -184,9 +184,9 @@ impl VillageEntryRepository for FakeVillageEntryAdapter {
     ) -> BoxFuture<'a, Result<VillageEntrySave, Fault>> {
         Box::pin(async move {
             // Comparar la versión y guardar bajo el mismo bloqueo: atómico (D26).
-            let mut amenope = self.store(VillageEntryOperation::Save)?;
+            let mut entries = self.store(VillageEntryOperation::Save)?;
             // Solo actualiza (contrato): un id desconocido es `Fault`.
-            let Some(existing) = amenope.iter_mut().find(|c| c.id() == village_entry.id()) else {
+            let Some(existing) = entries.iter_mut().find(|c| c.id() == village_entry.id()) else {
                 return Err(Fault::new("fake repository: save de un id desconocido"));
             };
             // Un rival gana antes: sube la versión guardada, y este pierde.
