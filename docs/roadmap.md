@@ -13,7 +13,25 @@ Estado de la infraestructura y del trabajo posterior a la adopción del harness.
 el mismo PR: mueve lo que cierra a «Hecho», con su número de PR, y ajusta
 «Pendiente» y «Decisiones abiertas».
 
-Última revisión: 2027-01-01, con R1 (errores internos): pasa R1 a «Hecho» y cierra el punto 8 #5. La revisión anterior (2026-12-31, ADR 0006, nombres): el producto pasa a llamarse Meseret. Suma los cinco renombres (R1 a R5) como trabajos aparte, antes de las funcionalidades, y reemplaza con ellos los puntos 8 #5 y #6. Pone los nombres nuevos en las etapas y en los puntos, cierra tres decisiones abiertas (el nombre del hub, cómo se detecta la caída del hub para el modo emergencia, que se elimina, y dónde van los consentimientos, el cliente OIDC y el acceso) y suma las preguntas abiertas de ADR 0006 y una propuesta a ai-harness para verificar los nombres. La revisión anterior (2026-12-30, ADR 0005) suma la etapa 5 del MVP y la comunicación entre comunidades (punto 12), pone Witral interno en la etapa 3 y la prueba de JOSE en la etapa 2, cierra la autenticación del servidor de comunidad ante el hub (`private_key_jwt`) y agrega sus decisiones abiertas y diferidas. La revisión anterior (2026-12-28, ADR 0004) ordenó lo pendiente en las etapas del MVP y sumó los pilares (punto 10) y la gobernanza (punto 11).
+## Reglas de trabajo
+
+*(2027-01-01)* Rigen desde la revisión de coherencia que siguió a ADR 0003
+a 0006:
+
+- **No se escriben ADR nuevos hasta que funcione el corte vertical de la
+  etapa 2**, salvo los de persistencia que exige PER-1 antes del primer
+  crate con driver de cada contexto. Lo que se decida mientras tanto va en
+  «Decisiones cerradas», con una nota fechada en cada ADR que cambia.
+- **Las decisiones se toman en lote por etapa, antes de empezarla:** las
+  «Decisiones abiertas» y los nombres pendientes que bloquean esa etapa se
+  cierran juntos, y no a medida que aparecen.
+- **Hito: el corte vertical de la etapa 2**, un login OIDC de punta a punta
+  con una village mínima (de `OasisSignIn` a una `VillageSession`).
+  **Después de R1 a R5 y de la etapa 1, se compara el avance con la fecha
+  del disparador de ADR 0003** (2027-12-24: el `oasis` abierto a terceros),
+  y el resultado se anota aquí.
+
+Última revisión: 2027-01-01, coherencia después de ADR 0003 a 0006 (solo documentación): suma las reglas de trabajo, cierra D34 a D42 (`footpath`, `OasisSignIn`, la clave de `private_key_jwt`, `LastKnownAccountStatus`, el `VillageSteward`, el alcance de R3 a R5, «administrador», el orden de la prueba de JOSE y los nombres de R2 y R3), pasa la prueba de JOSE a la etapa 1 y la generación de la clave de firma de la village a la etapa 2, y suma lo que faltaba: documentación para quien opera una village, baterías de contrato, ciclos en la CI de los pillars, privacidad y obligaciones legales, operación de Postgres, TLS y CORS, y la revisión de marca. La revisión anterior (2027-01-01, R1, errores internos): pasa R1 a «Hecho» y cierra el punto 8 #5. La revisión anterior (2026-12-31, ADR 0006, nombres): el producto pasa a llamarse Meseret. Suma los cinco renombres (R1 a R5) como trabajos aparte, antes de las funcionalidades, y reemplaza con ellos los puntos 8 #5 y #6. Pone los nombres nuevos en las etapas y en los puntos, cierra tres decisiones abiertas (el nombre del hub, cómo se detecta la caída del hub para el modo emergencia, que se elimina, y dónde van los consentimientos, el cliente OIDC y el acceso) y suma las preguntas abiertas de ADR 0006 y una propuesta a ai-harness para verificar los nombres. La revisión anterior (2026-12-30, ADR 0005) suma la etapa 5 del MVP y la comunicación entre comunidades (punto 12), pone Witral interno en la etapa 3 y la prueba de JOSE en la etapa 2, cierra la autenticación del servidor de comunidad ante el hub (`private_key_jwt`) y agrega sus decisiones abiertas y diferidas. La revisión anterior (2026-12-28, ADR 0004) ordenó lo pendiente en las etapas del MVP y sumó los pilares (punto 10) y la gobernanza (punto 11).
 
 Fuentes: `docs/harness-adoption.md` (la lista «se hace»), `docs/adr/`, los PRs
 mergeados y el repo. Las decisiones siguen la numeración del registro de la
@@ -41,8 +59,7 @@ después de la adopción van en «Decisiones cerradas», en este documento.
 | Entrega del código de verificación (D23, trabajo 2a; parte de «se hace» #13) | Puerto `VerificationCodeDeliveryGateway` en iam (`Gateway` porque `hex_5_outbound_ports_are_named_by_role` no admite `VerificationCodeDelivery` a secas), con `SpyVerificationCodeDeliveryAdapter` y su batería. Crate `iam-infrastructure-smtp` con `lettre` 0.11 (tokio y rustls): `SmtpVerificationCodeDeliveryAdapter`, y de un error de SMTP queda solo la clase y el código de respuesta, nunca el texto (ni el código de verificación ni la contraseña SMTP, fijado por `tests/fault_detail.rs`). `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` y `SMTP_TLS` (`none`, `starttls`, `tls`) son obligatorias; `SMTP_USERNAME` y `SMTP_PASSWORD`, juntas o ninguna. `register` entrega el código después de un `insert` `Inserted`; si la entrega falla, responde igual y el `Fault` se reporta con el `FaultReporter` (D32, desviación aceptada de ERR-4: ver «Aceptado» en `docs/harness-adoption.md`). Mailpit en compose (`axllent/mailpit:v1.35.1`, interfaz en `MAILPIT_UI_PORT`) y como servicio de `rust-containers`, que corre las pruebas del adaptador contra Mailpit real (`TEST_SMTP_URL`, `TEST_MAILPIT_API_URL`). `LOG_VERIFICATION_CODES` se retiró en 2b (#99). | #98 |
 | Reenvío del código (D23, trabajo 2b; cierra «se hace» #13) | `POST /auth/verification-code/resend` con `{ "email" }`. Caso de uso `ResendVerificationCode`: `Account::renew_code` reemplaza el código pendiente (el anterior deja de confirmar), se guarda con `save` y el mismo reintento ante `Stale` que `verify_account` (D26, 3 intentos) y, solo si se guardó, se entrega. 202 sin cuerpo. Cuenta inexistente o email malformado: 404 `IAM_ACCOUNT_NOT_FOUND` (D27, como verify). Cuenta ya verificada: 409 `IAM_ACCOUNT_ALREADY_VERIFIED`. Una entrega que falla es un `Fault` devuelto, el 500 de `unexpected`: a diferencia del alta (D32), aquí la entrega es el propósito y el cliente reintenta. Doble nuevo `FakeVerificationCodeAdapter` (una secuencia de códigos) para el flujo HTTP. | #99 |
 | Límites de frecuencia (D31), reutilizables en el trabajo 4 | En `edge-http`: el trait `RateLimiter` (`attempt(key, limit)` consulta y registra en un paso; asíncrono y con `Fault`, para que quepa un almacén compartido), `RateLimit` (máximo por ventana), `RateDecision::{Allowed, Limited { retry_after }}` e `InMemoryRateLimiterAdapter`: ventana fija que empieza con el primer intento de la clave, sobre `kernel::Clock`. Un intento limitado no se registra. Un barrido periódico (como mucho uno por segundo del reloj) descarta las ventanas vencidas, y el mapa tiene un tope de claves, `RATE_LIMIT_MAX_ENTRIES` (100000 por defecto). Al llegar al tope, una clave nueva falla cerrado: un `Fault`, el mismo 500 de `unexpected` que si el limitador falla; las claves que ya están siguen respondiendo. La batería `rate_limiter_contract!` (feature `testing` de `edge-http`) la pasan el adaptador y `FakeRateLimiterAdapter`, con `failing()`; si el limitador falla, el endpoint responde el 500 de `unexpected` y no atiende sin límite. Vivir en `edge-http` es una desviación de RS-1 que aceptó el usuario (`docs/harness-adoption.md`, «Aceptado»). `kernel::Clock` e `infrastructure/system` (`SystemClockAdapter`) son copias de la plantilla. `Problem::too_many_requests` lleva `Retry-After` en segundos redondeados hacia arriba (mínimo 1). La IP sale de `ConnectInfo`: `app::serve`, que usa `main`, sirve con `into_make_service_with_connect_info`, y lo fija `apps/server/tests/serve_api.rs` sobre un socket real por el extractor `ConnectionAddress`, en `Option`: sin ella, `unexpected`. `ClientIpSource` lee `X-Forwarded-For` solo con `RATE_LIMIT_TRUSTED_PROXY_HOPS` > 0 (0 por defecto): toma la entrada a esa distancia desde la derecha y, si no está, usa la de la conexión. `ip_key` agrupa una IPv6 por su /64. En el reenvío se aplican en `iam-api`, antes del caso de uso: por IP, después por cuenta por minuto y por hora. Un intento que pasa un límite y choca con el siguiente cuenta en el primero. Por cuenta, la clave es el email en minúsculas y sin espacios, como lo guarda el alta (desde #101, su digest). 429 Problem con `code` `IAM_RATE_LIMITED`. Umbrales por variable de entorno, opcionales, con los valores de D31: `RATE_LIMIT_RESEND_PER_IP_PER_HOUR` (10), `RATE_LIMIT_RESEND_PER_ACCOUNT_PER_MINUTE` (1) y `RATE_LIMIT_RESEND_PER_ACCOUNT_PER_HOUR` (5). Un 0, o algo que no es un número, detiene el arranque. | #99 |
-
-| Código con HMAC, vencimiento e intentos (D24, D25, D29, trabajo 3; cierra «se hace» #12) | El código ya no se guarda: `Account` guarda un `PendingCode` con el digest (`CodeDigest`, 32 bytes opacos, `PartialEq` en tiempo constante escrito con std, `Debug` oculto), el momento de emisión y los intentos fallidos. `Account::confirm(digest, now)` decide: vencido (más de 30 minutos, `CODE_LIFETIME`) o agotado, `CodeExpired` aunque sea el código correcto; incorrecto, suma un intento y responde `Confirmation::WrongCode`, o `Exhausted` si llegó a 5 (`MAX_FAILED_ATTEMPTS`); correcto y vigente, `Confirmed`. `create` y `renew_code` reciben el digest y `now`, con los intentos en 0 (el reenvío trae 5 intentos y 30 minutos nuevos). Puerto `VerificationCodeHashingService`, con su batería, el doble `SpyVerificationCodeHashingAdapter` y `HmacVerificationCodeHashingAdapter` (`hmac` y `sha2`, HMAC-SHA256 de un prefijo de dominio, el largo del id de la cuenta en 8 bytes, el id y el código, fijado con un vector calculado con `openssl`: el mismo código en dos cuentas da digests distintos). `IssueVerificationCodeWorkflow` (genera, hashea y sella con el `Clock` del kernel) lo comparten el alta y el reenvío. `VerifyAccountHandler` guarda también el intento fallido antes de responder, con el reintento ante `Stale` de D26: un intento no se pierde ni se cuenta dos veces. `VERIFICATION_CODE_KEY` es obligatoria, de 32 bytes o más y distinta de `JWT_SECRET`; sin ella, el servidor no arranca. `IamAdapters` suma `code_hasher` y `clock`, y el limitador de frecuencia usa ese mismo reloj. Migración `hash_verification_code`: `verification_code` pasa a `code_digest` (`BYTEA`, 32 bytes), `code_issued_at` (`TIMESTAMPTZ`) y `code_failed_attempts` (`SMALLINT`, 0 a 5). Los códigos que ya estaban guardados en claro quedan vencidos y agotados, y hace falta pedir un reenvío. Sin usuarios reales, vaciar las bases de desarrollo también sirve. **Contrato HTTP de `/auth/verify` (D29, deliberado):** el quinto intento fallido, y un código vencido o agotado aunque sea el correcto, responden 400 `IAM_VERIFICATION_CODE_EXPIRED`. Los intentos 1 a 4 siguen respondiendo 400 `IAM_ACCOUNT_INVALID_VERIFICATION`, y la cuenta ya verificada, 409. | #100 |
+| Código con HMAC, vencimiento e intentos (D24, D25, D29, trabajo 3; cierra «se hace» #12) | El código ya no se guarda: `Account` guarda un `PendingCode` con el digest (`CodeDigest`, 32 bytes opacos, `PartialEq` en tiempo constante escrito con std, `Debug` oculto), el momento de emisión y los intentos fallidos. `Account::confirm(digest, now)` decide: vencido (más de 30 minutos, `CODE_LIFETIME`) o agotado, `CodeExpired` aunque sea el código correcto; incorrecto, suma un intento y responde `Confirmation::WrongCode`, o `Exhausted` si llegó a 5 (`MAX_FAILED_ATTEMPTS`); correcto y vigente, `Confirmed`. `create` y `renew_code` reciben el digest y `now`, con los intentos en 0 (el reenvío trae 5 intentos y 30 minutos nuevos). Puerto `VerificationCodeHashingService`, con su batería, el doble `SpyVerificationCodeHashingAdapter` y `HmacVerificationCodeHashingAdapter` (`hmac` y `sha2`, HMAC-SHA256 de un prefijo de dominio, el largo del id de la cuenta en 8 bytes, el id y el código, fijado con un vector calculado con `openssl`: el mismo código en dos cuentas da digests distintos). `IssueVerificationCodeWorkflow` (genera, hashea y sella con el `Clock` del kernel) lo comparten el alta y el reenvío. `VerifyAccountHandler` guarda también el intento fallido antes de responder, con el reintento ante `Stale` de D26: un intento no se pierde ni se cuenta dos veces. `VERIFICATION_CODE_KEY` es obligatoria, de 32 bytes o más y distinta de `JWT_SECRET`; sin ella, el servidor no arranca. *(2027-01-01)* «Distinta» es un requisito de la documentación: el servidor no lo verifica y arranca con las dos iguales. Rechazarlo es un trabajo del punto 4. `IamAdapters` suma `code_hasher` y `clock`, y el limitador de frecuencia usa ese mismo reloj. Migración `hash_verification_code`: `verification_code` pasa a `code_digest` (`BYTEA`, 32 bytes), `code_issued_at` (`TIMESTAMPTZ`) y `code_failed_attempts` (`SMALLINT`, 0 a 5). Los códigos que ya estaban guardados en claro quedan vencidos y agotados, y hace falta pedir un reenvío. Sin usuarios reales, vaciar las bases de desarrollo también sirve. **Contrato HTTP de `/auth/verify` (D29, deliberado):** el quinto intento fallido, y un código vencido o agotado aunque sea el correcto, responden 400 `IAM_VERIFICATION_CODE_EXPIRED`. Los intentos 1 a 4 siguen respondiendo 400 `IAM_ACCOUNT_INVALID_VERIFICATION`, y la cuenta ya verificada, 409. | #100 |
 | Límites de frecuencia en cuatro endpoints (D27, D30, D31, trabajo 4; cierra «se hace» #11 como aceptado) | Por IP en `identify` (20 por minuto), `register` (5 por hora), `authenticate` (10 por minuto) y `verify` (20 por minuto), y por identificador más IP en `authenticate` (5 por minuto: el mismo username desde otra IP tiene su propio contador; ver D31). Al superarlos, 429 `IAM_RATE_LIMITED` con `Retry-After`, como el reenvío. Cada ruta tiene su propio contador por IP (`iam:{ruta}:ip:…`), y lo fija un test. Se aplican en `iam-api`, antes del caso de uso, con `RateLimiting::refuse` (`contexts/iam/api/src/rate_limits.rs`), que también usa el reenvío, sin cambiar su comportamiento: primero la IP y después las demás claves, en orden. Un intento limitado por IP no cuenta para el identificador. Las claves que siguen a la de la IP la reciben (`iam:authenticate:identifier:{ip}:{digest}`). **Clave del identificador:** `Username::lookup_key` en el dominio (la `key()` del username, o, si no es un username válido, el texto recortado y en minúsculas), expuesta por `AuthenticateAccountCommand::lookup_key` porque `iam-api` no ve el dominio. Así, otras mayúsculas o espacios alrededor del mismo username comparten el límite desde una IP, y lo fija un test HTTP. Otro test fija que agotarlo desde una IP no bloquea la cuenta desde otra. **Claves acotadas:** la parte de la clave que viene del texto del cliente (ese identificador y el email del reenvío) es un digest de 64 bits (`text_key`, `DefaultHasher` de std), así que un texto de 2 MB ocupa lo mismo que uno corto. Lo señaló el revisor de arquitectura. Umbrales opcionales, con los valores de D31: `RATE_LIMIT_IDENTIFY_PER_IP_PER_MINUTE`, `RATE_LIMIT_REGISTER_PER_IP_PER_HOUR`, `RATE_LIMIT_AUTHENTICATE_PER_IP_PER_MINUTE`, `RATE_LIMIT_AUTHENTICATE_PER_IDENTIFIER_PER_MINUTE` y `RATE_LIMIT_VERIFY_PER_IP_PER_MINUTE`. Un 0, o algo que no es un número, detiene el arranque. `ConnectionAddress` lee la dirección por el extractor `ConnectInfo` de axum, que también toma la de un `MockConnectInfo`. Sin ninguna de las dos, el endpoint sigue respondiendo 500 (falla cerrado). `build_app_with` recibe el `RateLimitConfig`. El helper de `apps/server/tests/common` aplica `MockConnectInfo` y umbrales altos en los cuatro endpoints (el reenvío queda con D31), y `app_with_d31_limits()` tiene los de D31, sobre un reloj fijo. Ningún test existente de `apps/server/tests/` cambió. **Contrato HTTP: agrega** el 429 a los cuatro endpoints, y sus respuestas de hoy no cambian. | #101 |
 | Publicación de la imagen en GHCR (D28, trabajo 5) | `.github/workflows/publish.yml` (reutilizable, `workflow_call`) publica `ghcr.io/kumelemuel/kumenity-backend-rust`. Lo llama el job `publish` de `ci.yml`, con `needs: [rust, rust-containers, docker]` y un `if` que exige un push a `main` o de un tag `v*`: en un PR queda omitido, como muestra el PR de prueba (la evidencia está en la descripción de #102). El CI corre también en los tags `v*`. Solo usa el `GITHUB_TOKEN`, con `packages: write` únicamente en ese job, sin credenciales nuevas. **Etiquetas:** en `main`, el SHA completo del commit y `main`; en un tag, el SHA y el nombre del tag tal cual (`v1.2.0`). Un tag que apunta a un commit fuera de `main`, o cuyo nombre no es una etiqueta de imagen válida, hace fallar el job sin publicar. No hay `latest`. Solo `linux/amd64` (arm64 queda diferido). La procedencia (`provenance: mode=max`) y el SBOM (`sbom: true`) los genera BuildKit y van adjuntos a la imagen como atestaciones, sin acciones externas. Etiquetas OCI `source`, `revision`, `version`, `created` y `title`. | #102 |
 | Usernames con caracteres latinos explícitos y clave plegada solo con std (D33, trabajo 6; reemplaza lo aceptado sobre los homoglifos, R31) | `Username::new` compone las formas descompuestas de Latin-1 con una tabla (`COMPOSITIONS`: base más grave, agudo, circunflejo, tilde, diéresis, anillo o cedilla), valida la forma compuesta contra el conjunto explícito (`A`–`Z`, `a`–`z`, U+00C0–U+00FF sin `×` ni `÷`, dígitos, `.`, `_` y `-`) y cuenta el largo (3..=32) sobre ella. `key()` compone, pasa a minúsculas y pliega «ß» en «ss»: equivale a NFKC_Casefold dentro del conjunto, solo con std. `value()` conserva la forma escrita (D13), también la descompuesta. `lookup_key` no cambia: un identificador inválido cuenta por su texto recortado y en minúsculas, sin componer. Lo fija `every_allowed_character_has_the_expected_key`: recorre los 127 caracteres del conjunto, en mayúscula y minúscula y en forma compuesta y descompuesta, contra claves literales sacadas de NFKC + casefold de Python (Unicode 16), y comprueba que cualquier otro carácter de Unicode se rechaza. **Contrato HTTP:** cambio deliberado en `register` (400 fuera del conjunto; 409 por la forma descompuesta o por «ss» frente a «ß»), `identify` (200 con esas formas) y `authenticate` (verifica contra la cuenta con esas formas, y las formas compuesta y descompuesta comparten el límite por identificador más IP, el test anotado en #101). **Filas guardadas:** la clave de una fila cambia si el username tiene «ß» o un acento descompuesto, y una fila fuera del conjunto deja de ser válida; en los dos casos la fila pasa a ser `Fault` al leerla. Sin usuarios reales, alcanza con vaciar las bases de desarrollo. | #104 |
@@ -51,6 +68,7 @@ después de la adopción van en «Decisiones cerradas», en este documento.
 | ADR 0005: comunicación entre comunidades | Sobre genérico en el núcleo y contratos de comunicación versionados en las gemas, con dos primitivas (mensaje dirigido y publicación). **Witral**, contexto del núcleo con base propia, recibe, autoriza, entrega y registra todo mensaje; el resguardo es un buzón técnico en el esquema de cada gema. Entre servidores todo pasa por **Rupu**, un puente del hub aislado de identidad, que la comunidad consulta con espera larga y que guarda hasta 30 días. JWS y JWE, con entrega aplanada por suscriptor; dos pares de claves por servidor, fijadas en la relación; relaciones aprobadas con permisos por contrato; decide la gobernanza de cada comunidad. Canal general y Economía, fuera del MVP. Notas fechadas en ADR 0003 y 0004, la sección y el glosario en `docs/vision.md`. Solo documentación. | #109 |
 | ADR 0006: nombres | El producto kumenity pasa a llamarse **Meseret**. Dominio literal y plataforma en metáfora, en un solo mundo, *Origins*; contratos públicos literales; inglés estadounidense. El hub es el `oasis` (`bizmoune`, `amenope`, `footpath`, `quarry`, `agadir` y, en el futuro, `baobab`), y el servidor de comunidad, la `village` (`foundation` con `gatehouse`, `ochre` y `crossroads`). Cambios de diseño: dos logins y paso automático desde el `oasis`, se elimina el modo emergencia (`LocalSignIn` es permanente), `footpath` guarda el vínculo de cada persona con sus villages, el acceso se separa de la membresía y los consentimientos quedan en `bizmoune`. Registro de nombres en `docs/nombres.md`, glosario y sección *Origins* en `docs/vision.md`, notas fechadas en ADR 0003, 0004 y 0005, y la regla de nombres en `CLAUDE.md`. Solo documentación: los renombres del código son R1 a R5 | #110 |
 | R1: errores internos | Los tres errores de aplicación de `iam` toman su nombre de `docs/nombres.md`: `LoginFailed` → `SignInFailed`, `InvalidVerification` → `WrongVerificationCode` y `CannotAuthenticate` → `AuthenticationNotAllowed`, con sus archivos en `iam-application/src/errors/`, los handlers, la traducción en `iam-api` y nueve tests renombrados. El `CannotAuthenticate` del dominio se queda. Sin alias. El contrato HTTP no cambia: los `code` `IAM_*` y sus mensajes siguen hasta R3, y ningún test de `apps/server/tests/` cambió. La línea base sigue vacía | #111 |
+| Coherencia después de ADR 0003 a 0006 | Reglas de trabajo y decisiones D34 a D42, con sus notas fechadas en ADR 0002 a 0006, el glosario de `docs/vision.md` y `docs/nombres.md`. Notas sin decisión en ADR 0003 (S3, S5, T2 y la tabla de la decisión 6), ADR 0004 (decisión 16) y ADR 0005 (D2). La prueba de JOSE pasa a la etapa 1, y la clave de firma de la village, a la etapa 2. Se suman los trabajos que faltaban. Se aclaran la fila de #100, «se hace» #5 y #6 en `docs/harness-adoption.md` y la cabecera de `docs/project-overview.md`. Se corrigen la tabla «Hecho», un enlace roto del archivo de la adopción y una pregunta abierta repetida. Solo documentación | #112 |
 
 CI hoy: los jobs `rust` (fmt, clippy y tests), `rust-containers` (baterías
 contra Postgres y pruebas del adaptador SMTP contra Mailpit) y `docker`
@@ -70,12 +88,13 @@ utilizable, y el MVP puede terminar en la etapa 4, sin la etapa 5. `economy`
 y `baobab` (el canal común entre villages) quedan fuera del MVP.
 
 **Antes de la etapa 1 van los renombres** R1 a R5 (ADR 0006, ver
-«Renombres»). R1 ya está hecho.
+«Renombres»). R1 ya está hecho. *(2027-01-01)* R5 espera la revisión de
+marca y de dominio de Meseret, que hace el usuario (D42).
 
 | Etapa | Resultado | Puntos de esta lista |
 |---|---|---|
-| 1 | Lo que ADR 0003 pone primero: tokens asimétricos, eventos con outbox, frontera de datos y preparación para producción | 2, 4 y 5 |
-| 2 | `oasis` y `village`: entrar (los dos logins) y ser miembro. Suma la prueba corta de JOSE en Rust (ADR 0005, D8) | 6, 9 y 12 (paso 1) |
+| 1 | Lo que ADR 0003 pone primero: la prueba corta de JOSE en Rust (ADR 0005, D8; *(2027-01-01)* antes de los tokens, D41), tokens asimétricos, eventos con outbox, frontera de datos y preparación para producción | 2, 4, 5 y 12 (paso 1) |
+| 2 | `oasis` y `village`: entrar (los dos logins) y ser miembro. *(2027-01-01)* Suma la clave de firma de la village (D36), la documentación para quien opera una village y, antes de abrir el `oasis` a terceros, la privacidad y las obligaciones legales. Termina en el hito de «Reglas de trabajo» | 6, 9 y 13 |
 | 3 | `pillar-contract`, `pillar-sdk`, `mason`, `quarry` con el `SignedIndex`, elección de pillars al inicializar, `crossroads` interno, y `communication` con una gemstone básica | 10 y 12 (paso 2) |
 | 4 | Diseño de roles y gobernanza; después, `governance` con una gemstone básica y, al final, `organization` con una gemstone muy básica | 11 |
 | 5 | Comunicación con otras villages: claves, relaciones e invitación por enlace; `agadir` con mensajes dirigidos; publicaciones (ADR 0005) | 12 (pasos 3 a 5) |
@@ -113,7 +132,10 @@ renombre el repositorio.
   desviación para la propuesta de reemplazo parcial), o escribir un ADR de
   persistencia nuevo que reemplace al viejo. Para `amenope`, ADR 0003 ya
   prevé que 0002 pase a «Reemplazado» cuando se escriba el ADR de
-  persistencia del directorio.
+  persistencia del directorio. *(2027-01-01)* **Decidido (D42):** R3 y R4
+  suman el nombre nuevo a `Contextos` de ADR 0001 y 0002 con una nota
+  fechada, sin ADR nuevo. El ADR de persistencia de `amenope` sigue en la
+  reestructuración (punto 6).
 - **Rutas en la línea base o en las exenciones.** Hoy `baseline.txt` está
   vacía y `material-exempt.txt` no tiene rutas con los nombres antiguos
   (comprobado el 2026-12-31). Si el renombre hace aparecer una, o si una
@@ -134,10 +156,10 @@ renombre el repositorio.
 | Orden | Trabajo | Qué incluye | Riesgos propios | Contrato |
 |---|---|---|---|---|
 | R1 | ~~**Errores internos**~~ *Hecho en #111 (ver «Hecho»).* | `LoginFailed` → `SignInFailed`, `InvalidVerification` → `WrongVerificationCode` y `CannotAuthenticate` → `AuthenticationNotAllowed`, **solo el error de aplicación**: el `CannotAuthenticate` del dominio se queda. Archivos, handlers, la traducción en `iam-api` y los tests. Reemplaza el punto 8 #5 | Cada error vivía en un archivo con su nombre (`errors/login_failed.rs`, `errors/invalid_verification.rs`, `errors/cannot_authenticate.rs`): se renombraron con el tipo, y `tools/architecture` siguió en verde. D25 y «Aceptado» de `docs/harness-adoption.md` nombran `InvalidVerification` como historia, y no se editan | No cambia: los `code` siguen siendo `IAM_*` hasta R3 |
-| R2 | **Aplicación** | `apps/server` (paquete `app`) → `apps/oasis` (paquete `oasis`), con el `Dockerfile` (`--package`, `--bin`, la ruta del binario, `HEALTHCHECK` y `ENTRYPOINT`), el job `docker` del CI y la documentación que describe la imagen. Reemplaza el punto 8 #6. **La imagen publicada no cambia todavía** | El nombre del binario, hoy `app`, no está en el registro: se confirma con el usuario antes del PR. El servicio `app` de `docker-compose.yml` tampoco tiene nombre nuevo decidido. El fixture de `tools/architecture` nombra `apps/server`, y no se toca | No cambia |
-| R3 | **`iam` → `bizmoune`** | Directorio, crates (`bizmoune-*`), tipos (`BizmouneApi`, `BizmouneRateLimits`, `BizmouneAdapters`), base y usuario, los códigos `IAM_*` → `IDENTITY_*` (incluidos los dos que hoy define `communities-api`) y las variables `IDENTITY_STORE` e `IDENTITY_DATABASE_URL` | `per_1` y ADR 0001 (ver arriba). **Las claves de los límites de frecuencia** empiezan con `iam:` (`iam:{ruta}:ip:…`, `iam:authenticate:identifier:…`, `iam:resend:account:…`) en `iam-api` y en `apps/server/tests/common`, y un test fija que cada ruta tenga su contador: el prefijo nuevo no está decidido (ADR 0006, «Pendientes»). El resto del código de `WrongVerificationCode` (hoy `IAM_ACCOUNT_INVALID_VERIFICATION`) tampoco | **Modifica** los `code` de todos los errores de `/auth/*` y de los dos de `POST /communities/create`, y las variables `IAM_STORE` e `IAM_DATABASE_URL` |
-| R4 | **`communities` → `amenope`** | Directorio, crates (`amenope-*`), tipos (`Community` → `VillageEntry`, `CommunityId` → `VillageId`, `OwnerId` → `RegistrantId`, `CreateCommunity` → `RegisterVillage` y los demás de `docs/nombres.md`), adaptadores (`{Tecnología}VillageEntryAdapter`), base y usuario, la tabla `communities` → `village_entries`, la ruta `POST /communities/create` → `POST /villages/register`, y los códigos y variables `DIRECTORY_*`. Los datos nuevos del directorio (dominio, claves, dirección de entrega) siguen en la reestructuración (punto 6) | `per_1` y ADR 0002 (ver arriba). **La tabla cambia con una migración nueva**, sin editar las aplicadas. El adaptador traduce las restricciones únicas por su nombre: si la migración renombra la tabla, revisar que los nombres de las restricciones que busca sigan coincidiendo (o renombrarlas en la misma migración). El punto 4 («Límite de frecuencia en `POST /communities/create`») pasa a la ruta nueva | **Modifica** la ruta, sus `code` y las variables `COMMUNITIES_STORE` y `COMMUNITIES_DATABASE_URL` |
-| R5 | **Producto → `meseret`** | El repositorio, las imágenes y las referencias que queden a `kumenity` en configuración y CI. **El repositorio lo renombra el usuario en GitHub** | **Antes del renombre:** `publish.yml` publica `ghcr.io/kumelemuel/kumenity-backend-rust` y pone ese nombre en `org.opencontainers.image.title`; pasa a `meseret-oasis` (las imágenes `meseret-village` y `meseret-agadir` llegan con sus aplicaciones). Las etiquetas locales `kumenity-backend:ci` (job `docker`) y `kumenity-backend:dev` (`docker-compose.yml`), y los enlaces de la documentación. **Después:** GitHub redirige la URL vieja, pero hay que actualizar el remoto local y comprobar que el ruleset `main` y sus tres checks sigan activos. La imagen nueva es otro paquete de GHCR, que nace privado: si se quiere pública, la cambia el usuario. La vieja queda como está. **npm:** ya existe un paquete `meseret`, así que los paquetes de los frontends necesitan un prefijo, que se decide aparte | No cambia la API. Cambia el nombre de la imagen publicada |
+| R2 | **Aplicación** | `apps/server` (paquete `app`) → `apps/oasis` (paquete `oasis`), con el `Dockerfile` (`--package`, `--bin`, la ruta del binario, `HEALTHCHECK` y `ENTRYPOINT`), el job `docker` del CI y la documentación que describe la imagen. *(2027-01-01)* El binario y el servicio de `docker-compose.yml` pasan de `app` a `oasis` (D42). Reemplaza el punto 8 #6. **La imagen publicada no cambia todavía** | ~~El nombre del binario y el del servicio de compose no están en el registro.~~ *(2027-01-01)* Decididos y registrados (D42). El fixture de `tools/architecture` nombra `apps/server`, y no se toca | No cambia |
+| R3 | **`iam` → `bizmoune`** | Directorio, crates (`bizmoune-*`), tipos (`BizmouneApi`, `BizmouneRateLimits`, `BizmouneAdapters`), base y usuario, los códigos `IAM_*` → `IDENTITY_*` (incluidos los dos que hoy define `communities-api`) y las variables `IDENTITY_STORE` e `IDENTITY_DATABASE_URL`. *(2027-01-01)* También (D39 y D42): las claves de los límites pasan de `iam:` a `identity:`; el código de `WrongVerificationCode` pasa a `IDENTITY_WRONG_VERIFICATION_CODE`; el prefijo de dominio del HMAC del código de verificación (`kumenity:iam:verification-code:v2:`) pasa a empezar con `meseret:`, con versión `v3` y un vector de prueba nuevo calculado con `openssl`; la `description` de cada `Cargo.toml` renombrado, con la línea que explica el nombre (principio 7 de ADR 0006); y la nota en `Contextos` de ADR 0001 | `per_1` y ADR 0001 (ver arriba). **Las claves de los límites de frecuencia** empiezan con `iam:` (`iam:{ruta}:ip:…`, `iam:authenticate:identifier:…`, `iam:resend:account:…`) en `iam-api` y en `apps/server/tests/common`, y un test fija que cada ruta tenga su contador. **El HMAC:** cambiar el prefijo cambia todos los digests e invalida los códigos pendientes (hoy no hay usuarios), y el vector fijado en `hmac_verification_code_hashing.rs` se recalcula. El segmento del contexto dentro del prefijo (hoy `iam`) se confirma con el usuario en el PR | **Modifica** los `code` de todos los errores de `/auth/*` y de los dos de `POST /communities/create`, y las variables `IAM_STORE` e `IAM_DATABASE_URL` |
+| R4 | **`communities` → `amenope`** | Directorio, crates (`amenope-*`), tipos (`Community` → `VillageEntry`, `CommunityId` → `VillageId`, `OwnerId` → `RegistrantId`, `CreateCommunity` → `RegisterVillage` y los demás de `docs/nombres.md`), adaptadores (`{Tecnología}VillageEntryAdapter`), base y usuario, la tabla `communities` → `village_entries`, la ruta `POST /communities/create` → `POST /villages/register`, y los códigos y variables `DIRECTORY_*`. *(2027-01-01)* También la `description` de cada `Cargo.toml` renombrado (D39) y la nota en `Contextos` de ADR 0002 (D42). Los datos nuevos del directorio (dominio, claves, dirección de entrega) siguen en la reestructuración (punto 6) | `per_1` y ADR 0002 (ver arriba). **La tabla cambia con una migración nueva**, sin editar las aplicadas. El adaptador traduce las restricciones únicas por su nombre: si la migración renombra la tabla, revisar que los nombres de las restricciones que busca sigan coincidiendo (o renombrarlas en la misma migración). El punto 4 («Límite de frecuencia en `POST /communities/create`») pasa a la ruta nueva | **Modifica** la ruta, sus `code` y las variables `COMMUNITIES_STORE` y `COMMUNITIES_DATABASE_URL` |
+| R5 | **Producto → `meseret`** | El repositorio, las imágenes y las referencias que queden a `kumenity` en configuración y CI. *(2027-01-01)* También lo que ve el usuario (D39): el asunto y el cuerpo del correo del código de verificación, que dicen «Kumenity» (`smtp_verification_code_delivery.rs`), y los ejemplos de `SMTP_FROM` en `.env.example`, `docker-compose.yml` y los tests de la configuración SMTP. **El repositorio lo renombra el usuario en GitHub** | **Espera la revisión de marca y de dominio de Meseret** (D42), un trabajo del usuario: renombrar con un nombre sin revisar es retrabajo. **Antes del renombre:** `publish.yml` publica `ghcr.io/kumelemuel/kumenity-backend-rust` y pone ese nombre en `org.opencontainers.image.title`; pasa a `meseret-oasis` (las imágenes `meseret-village` y `meseret-agadir` llegan con sus aplicaciones). Las etiquetas locales `kumenity-backend:ci` (job `docker`) y `kumenity-backend:dev` (`docker-compose.yml`), y los enlaces de la documentación. **Después:** GitHub redirige la URL vieja, pero hay que actualizar el remoto local y comprobar que el ruleset `main` y sus tres checks sigan activos. La imagen nueva es otro paquete de GHCR, que nace privado: si se quiere pública, la cambia el usuario. La vieja queda como está. **npm:** ya existe un paquete `meseret`, así que los paquetes de los frontends necesitan un prefijo, que se decide aparte | No cambia la API. Cambia el nombre de la imagen publicada |
 
 ### 1. Protección de `main`. Resuelto
 
@@ -306,17 +328,19 @@ Valen para cualquier destino. Salen de `docs/project-overview.md` (§4, §5 y
 | Rechazar `VERIFICATION_CODE_KEY` igual a `JWT_SECRET` | Las docs piden claves distintas, pero el servidor arranca con las dos iguales. Que la configuración falle al arrancar. Deja de hacer falta cuando los tokens sean asimétricos (punto 5): `JWT_SECRET` desaparece | XS | No cambia |
 | Límite de frecuencia en `POST /communities/create` (`POST /villages/register` desde R4) | Es la única ruta que escribe sin límite. Por cuenta autenticada, con el limitador de D31 | S | **Agrega** el 429 |
 | Apagado ordenado con SIGTERM | El binario es PID 1 y no maneja la señal: `docker stop` espera el plazo y lo mata con SIGKILL, cortando las peticiones en curso (deducido, sin probar). `with_graceful_shutdown` con SIGTERM y SIGINT | S | No cambia |
-| Chequeos de vida y de disponibilidad separados | `/health` responde 200 aunque la base esté caída. Vida sin dependencias (el `HEALTHCHECK` de la imagen) y disponibilidad que consulte las dos bases, para que el balanceador deje de mandar tráfico sin reiniciar el proceso | S | **Agrega** la ruta de disponibilidad |
+| Chequeos de vida y de disponibilidad separados | `/health` responde 200 aunque la base esté caída. Vida sin dependencias (el `HEALTHCHECK` de la imagen) y disponibilidad que consulte las dos bases, para que el balanceador deje de mandar tráfico sin reiniciar el proceso. *(2027-01-01)* **La ruta nueva necesita un nombre**, que se discute con el usuario antes del PR (regla de nombres): pendiente | S | **Agrega** la ruta de disponibilidad |
 | Registro de peticiones estructurado | `TraceLayer` está montado, pero falta `tracing-subscriber` en el workspace: no hay registro de peticiones y los fallos salen como texto en stderr. Un subscriber JSON con método, ruta, estado y duración, sin datos personales (ERR-4) | S | No cambia |
 
 ### 5. Lo que sirve en cualquier escenario (ADR 0003, decisión 8)
 
 Valen con cualquier modelo (M1, M2 o M5) y van antes de la reestructuración,
 junto con los puntos 2 y 4. Todavía sin desglosar ni estimar.
+*(2027-01-01)* La prueba de JOSE va primero (D41).
 
 | Trabajo | Por qué | Contrato HTTP |
 |---|---|---|
-| Tokens asimétricos con `kid` y audiencia | Reemplazan al HS256 con `JWT_SECRET`: rotar la clave sin cortar sesiones y que un tercero verifique sin poder emitir. Pide decidir EdDSA o RS256 («Decisiones abiertas») | **Modifica** el token de `authenticate` y su verificación en las rutas protegidas |
+| Prueba corta de JOSE en Rust (el paso 1 del punto 12) | *(2027-01-01, D41)* Sale de la etapa 2. `jsonwebtoken` firma pero no cifra: si la prueba elige otra biblioteca o curva para los sobres, elegir antes el algoritmo de los tokens deja dos pilas de JOSE. De su resultado salen el juego de los sobres y la elección de EdDSA o RS256 | No cambia |
+| Tokens asimétricos con `kid` y audiencia | Reemplazan al HS256 con `JWT_SECRET`: rotar la clave sin cortar sesiones y que un tercero verifique sin poder emitir. Pide decidir EdDSA o RS256 («Decisiones abiertas»), después de la prueba de JOSE | **Modifica** el token de `authenticate` y su verificación en las rutas protegidas |
 | Eventos de dominio y outbox | Con ADR 0003 el outbox deja de ser opcional: la propagación de cambios de contacto y de bajas a las villages tiene que llegar aunque la village esté caída (el `OasisOutbox`). Con ADR 0006, también lleva los eventos entre `bizmoune` y `footpath`. Activa el disparador de D32: la entrega del código pasa a un suscriptor del outbox y se cierra esa desviación | No cambia, salvo que la entrega del código deja de ocurrir dentro de la petición |
 | La village como frontera explícita de los datos | Todo dato que pertenece a una village se guarda bajo su identificador y fuera de `bizmoune` (hoy `iam`), y ninguna consulta cruza villages | No cambia: es una regla para los datos nuevos |
 
@@ -336,6 +360,27 @@ R4 no lo escribió), `footpath`, `ochre` y `gatehouse`, y pasar ADR 0002 a
 «Reemplazado». Tamaño: L, en muchos PRs. Va después del punto 5 y de los
 renombres R1 a R5.
 
+*(2027-01-01)* Lo que ya se sabe que entra, además:
+
+- **`footpath` como índice privado de cada persona** (D34), no como
+  directorio de personas ni como copia de la membresía.
+- **`OasisSignIn` con el flujo de código y PKCE**, con autenticación
+  silenciosa si hay una `OasisSession` abierta (D35).
+- **La clave de firma de la village** (D36, antes en el paso 3 del punto
+  12): la village genera su par de claves de firma al inicializarse, lo
+  incluye en su respaldo y registra la clave pública en `amenope`, porque la
+  necesita su `OidcClient` para `private_key_jwt`.
+- **`LocalSignIn` respeta el `LastKnownAccountStatus`** (D37).
+- **La batería de contrato del `oasis-protocol`**, que corre contra la
+  versión actual y la anterior (ADR 0003, «Lo que queda obligado»).
+- **Documentación de instalación y operación para quien opera una village**
+  (ADR 0003, supuesto S5 y consecuencias): dominio con TLS, el SMTP propio
+  de `LocalSignIn`, la base y sus respaldos, y el respaldo de las claves de
+  la village (ADR 0005, D9).
+- **Los nombres que pide la etapa, en lote** (ver «Reglas de trabajo»):
+  entre ellos, el del papel de quien opera la village (D40) y los de
+  «Nombres pendientes de ADR 0006».
+
 ### 7. Dependiente del despliegue
 
 Se resuelven después de elegir el destino (ver «Decisiones diferidas»),
@@ -348,6 +393,11 @@ porque la respuesta depende de él.
 | Migraciones en dos fases para despliegues graduales | Cada instancia migra al arrancar, y hay migraciones que borran columnas: en un despliegue gradual, las instancias viejas fallan contra el esquema nuevo. Expandir primero y contraer en una versión posterior, y decidir si la migración corre al arrancar o en un paso aparte | Si el destino hace despliegues graduales | S |
 | Métricas | Los disparadores de los ADRs suponen métricas que hoy no existen | Qué recolector ofrece el destino (Prometheus, OpenTelemetry) | M |
 | Alta disponibilidad de Postgres | Una sola instancia aloja las dos bases: es el punto único de falla de los dos contextos. Respaldos, réplica y conmutación | Base administrada o propia | Sin código; operación |
+| *(2027-01-01)* Pool de Postgres configurable | `PgPoolOptions::new()` sin opciones: rigen los valores por defecto de sqlx, con dos pools por instancia contra la misma instancia de Postgres (`docs/project-overview.md`, §6.1) | Cuántas instancias corren y el `max_connections` de la base | S |
+| *(2027-01-01)* Bases y usuarios fuera de compose | Hoy las crea `docker/postgres/init.sql`, que solo corre al crear el volumen de compose y tiene contraseñas de desarrollo | Base administrada o propia | S (script u operación) |
+| *(2027-01-01)* Respaldos de Postgres | No hay respaldos, PITR ni restauración probada. Con ADR 0003, son del `oasis`: las villages hacen los suyos (punto 6, documentación para quien opera una village) | Base administrada o propia | Sin código; operación |
+| *(2027-01-01)* TLS | El servidor no termina TLS | Si lo termina un proxy del destino o el propio servidor | XS a S |
+| *(2027-01-01)* CORS | No hay CORS: hace falta cuando las páginas web del `oasis` o un frontend llamen a la API desde otro origen | Los orígenes del destino y de los frontends | S |
 
 ### 8. Limpieza, en cualquier momento
 
@@ -388,6 +438,7 @@ Va después del punto 9. Abre los repositorios `meseret-open-pillars` y
 | `mosaic` | El `component-catalog`, versionado con el `pillar-contract`, y `pillar-management` |
 | `quarry` | Firma en la CI, `SignedIndex` en el `oasis`, archivos en el `pillar-registry` (GHCR), llave pública en la imagen de la village, `download-authorization` que hoy siempre permite. Carpeta local en desarrollo |
 | Elección inicial de pillars | Al inicializar la village; se puede omitir |
+| *(2027-01-01)* Ciclos en la CI de los repos de pillars | La CI de `meseret-open-pillars` y `meseret-private-pillars` rechaza, antes de publicar, un ciclo entre gemstones o entre pillars (ADR 0004, decisión 9) |
 | Pillar `communication` con una gemstone básica | Su alcance se decide antes de construirla (ver «Decisiones diferidas») |
 
 ### 11. Roles, gobernanza y los pillars `governance` y `organization` (ADR 0004, etapa 4)
@@ -399,16 +450,20 @@ hasta cumplir el criterio de éxito con los tres pillars. Con eso se declara
 el `pillar-contract` 1.0 (ADR 0004, decisión 8). Cierra la tensión T9 de
 ADR 0004: la regla provisional del `VillageSteward`.
 
+*(2027-01-01)* Ese diseño decide también **quién es el `DecisionMaker` por
+defecto al inicializar una village** (ver «Decisiones diferidas») y **cómo
+se transfiere el cargo de `VillageSteward`** (D38).
+
 ### 12. Comunicación entre villages (ADR 0005). Sin desglosar
 
 Cinco pasos, en este orden. Todavía sin estimar.
 
 | Paso | Etapa | Trabajo | Qué incluye |
 |---|---|---|---|
-| 1 | 2 | Prueba corta de JOSE en Rust | Firmar con JWS, cifrar con JWE para varios destinatarios, separar una entrada y descifrarla en formato aplanado, con `kid`, `epk` y `alg` en la cabecera por destinatario. Rechazar un `alg` o `enc` fuera del juego fijo. De su resultado sale el juego de algoritmos (D8) |
-| 2 | 3 | `crossroads` interno | `send` en el `pillar-sdk`, dentro de la transacción de la gemstone; `GemstoneOutbox` en el esquema de cada gemstone; `CrossroadsOutbox` y `CrossroadsInbox`; mensajes entre gemstones locales (`Publication`, `DirectedMessage` y las `LocalQuery`); `Quarantine` y `CapabilityUnavailable`. `crossroads` tiene base propia (`crossroads`): antes de su primer crate con driver, su ADR de persistencia (PER-1) |
-| 3 | 5 | Claves, relaciones e invitación por enlace | Dos pares de claves por village, la de cifrado firmada por la de firma, en el respaldo; claves y `DeliveryAddress` en `amenope`; `Relationship` con permisos por `message-contract`; `RelationshipInvitation` por enlace o QR con la huella; las cuatro autorizaciones de D13 |
-| 4 | 5 | `agadir` con mensajes dirigidos | Binario (`apps/agadir`), contenedor (`meseret-agadir`), base (`agadir`) y subdominio (`envelopes`) propios, aislado de `bizmoune`, con su ADR de persistencia (PER-1); JWT de corta duración firmado por la village; espera larga; retención de 30 días, acuse y caducidad; bloqueos |
+| 1 | ~~2~~ 1 | Prueba corta de JOSE en Rust. *(2027-01-01)* Pasa a la etapa 1, en el punto 5, antes de los tokens asimétricos (D41) | Firmar con JWS, cifrar con JWE para varios destinatarios, separar una entrada y descifrarla en formato aplanado, con `kid`, `epk` y `alg` en la cabecera por destinatario. Rechazar un `alg` o `enc` fuera del juego fijo. De su resultado sale el juego de algoritmos (D8) |
+| 2 | 3 | `crossroads` interno | `send` en el `pillar-sdk`, dentro de la transacción de la gemstone; `GemstoneOutbox` en el esquema de cada gemstone; `CrossroadsOutbox` y `CrossroadsInbox`; mensajes entre gemstones locales (`Publication`, `DirectedMessage` y las `LocalQuery`); `Quarantine` y `CapabilityUnavailable`. *(2027-01-01)* La batería de contrato del `pillar-sdk`: `send` es transaccional (el mensaje sale solo si la transacción de la gemstone confirma). `crossroads` tiene base propia (`crossroads`): antes de su primer crate con driver, su ADR de persistencia (PER-1) |
+| 3 | 5 | Claves, relaciones e invitación por enlace | *(2027-01-01)* El par de firma, su respaldo y su clave pública en `amenope` pasan a la etapa 2 (D36, punto 6). Aquí queda el par de cifrado, firmado por el de firma y en el respaldo, con su clave pública y la `DeliveryAddress` en `amenope`; `Relationship` con permisos por `message-contract`; `RelationshipInvitation` por enlace o QR con la huella; las cuatro autorizaciones de D13 |
+| 4 | 5 | `agadir` con mensajes dirigidos | Binario (`apps/agadir`), contenedor (`meseret-agadir`), base (`agadir`) y subdominio (`envelopes`) propios, aislado de `bizmoune`, con su ADR de persistencia (PER-1); JWT de corta duración firmado por la village; espera larga; retención de 30 días, acuse y caducidad; bloqueos. *(2027-01-01)* La batería de contrato del sobre: quien recibe rechaza un `alg` o un `enc` fuera del juego fijo de la versión (D8) |
 | 5 | 5 | Publicaciones: anuncios a otras villages | Subir una vez; guardar el cuerpo una vez y las entradas por separado; entregar a cada suscriptor un JWE aplanado con solo su entrada (D6) |
 
 **El paso 2 es el corte de seguridad.** Es el mecanismo que necesita el
@@ -418,6 +473,18 @@ etapa 4, y los pasos 3 a 5 quedan para después.
 
 **Primera gemstone después del MVP:** `trade-agreements`, en el pillar
 `economy`, sin movimiento de valor (D21).
+
+### 13. Privacidad y obligaciones legales (etapa 2). Sin desglosar
+
+*(2027-01-01)* ADR 0003 activó el disparador de obligaciones legales de ADR
+0001: el `oasis` conserva consentimientos, entrega datos personales a
+villages de terceros y tiene que notificar bajas y revocaciones. Falta un
+trabajo propio, aparte de las licencias (que siguen en «Decisiones
+diferidas»): la política de privacidad del `oasis` (incluye los metadatos
+que ve `agadir`, ADR 0005, D19), la retención y el borrado de los
+consentimientos, las obligaciones de cada village como responsable de lo
+que recibe, y qué pide la ley donde corra el `oasis`. Probablemente con
+asesoría legal. Va antes de abrir el `oasis` a terceros.
 
 ### Sincronizaciones con ai-harness
 
@@ -452,7 +519,9 @@ como propuesta a ai-harness. Mientras tanto, la regla de nombres de
 ## Decisiones cerradas
 
 Tomadas el 2026-12-22, después de la adopción. Siguen la numeración de D1 a
-D22.
+D22. *(2027-01-01)* D34 a D42 salen de la revisión de coherencia después de
+ADR 0003 a 0006. Por la primera regla de trabajo, no llevan ADR propio: cada
+una tiene su nota fechada en los ADR que cambia.
 
 - **D23. Entrega del código de verificación («se hace» #13).** Un puerto en
   iam (por ejemplo `VerificationCodeDelivery`) con un adaptador SMTP genérico
@@ -578,6 +647,76 @@ D22.
   alfabetos mezclados y agregaba el skeleton a la clave; en #96 admitía
   primero `Script=Latin` con clave NFC en minúsculas, y después la clave era
   NFKC_Casefold con una dependencia.)*
+- **D34. `footpath` es un índice privado de cada persona** (2027-01-01).
+  Guarda las villages de una persona, sus solicitudes y el estado de cada
+  vínculo, y solo lo ve ella. No es un directorio de personas, porque nadie
+  más lo consulta ni lo recorre, ni una copia de la membresía, que sigue en
+  `ochre`, en la village, que es la autoridad. Así conviven ADR 0006 (cambio
+  5) con ADR 0005, D19 («no hay directorio de personas en el hub»), y con
+  ADR 0002 («el hub no conoce las membresías»). Notas en ADR 0005, D19, y en
+  ADR 0002, «Tensiones». Se aplica al diseñar `footpath` (punto 6).
+- **D35. `OasisSignIn` es el flujo de código de autorización con PKCE de ADR
+  0003, decisión 1** (2027-01-01). No hay mecanismo propio. Si hay una
+  `OasisSession` abierta, el `oasis` responde sin pedir credenciales
+  (autenticación silenciosa), y en la redirección viaja el código, no un
+  token. El modelo de la `OasisSession` sigue abierto. Notas en ADR 0003,
+  decisión 1, y en ADR 0006, cambio 2, y glosario de `docs/vision.md`.
+- **D36. `private_key_jwt` usa la clave de firma de la village de ADR 0005,
+  D9** (2027-01-01), sin una tercera clave. Cada uso de la clave de firma
+  (el `private_key_jwt` ante el `oasis`, el JWT ante `agadir` y la firma de
+  los sobres) lleva su propio `typ` y su propia `aud`, y quien verifica
+  exige los de su uso. **La generación de la clave de firma sube a la etapa
+  2** (punto 6), con su respaldo y su registro en `amenope`, porque la
+  necesita el login OIDC. El par de cifrado y la `DeliveryAddress` siguen en
+  la etapa 5 (punto 12, paso 3). Notas en ADR 0005, D9, y en ADR 0003,
+  decisión 1.
+- **D37. Una cuenta suspendida en su último estado conocido no entra por
+  `LocalSignIn`** (2027-01-01). Se mantiene la regla de ADR 0003, decisión
+  5, y ahora vale siempre, porque `LocalSignIn` es permanente. Sigue el
+  riesgo aceptado: una suspensión reciente puede no haber llegado a la
+  village. Hoy no existe la suspensión (D19). Notas en ADR 0003 (decisión 5,
+  T2 y disparadores) y en ADR 0006 («Pendientes»), y glosario
+  (`LastKnownAccountStatus`). Sale de «Decisiones abiertas».
+- **D38. El cargo de `VillageSteward` es transferible** (2027-01-01). Es un
+  cambio de diseño, no un renombre: ADR 0004, decisión 5, ataba el «dueño» a
+  la cuenta que inicializa la village. Esa cuenta es el primer
+  `VillageSteward`, y el cargo puede pasar a otra persona. Cómo se transfiere
+  y quién lo decide va con el diseño de roles (punto 11). Nota en ADR 0004,
+  decisión 5.
+- **D39. Lo que suman los renombres por el nombre del producto**
+  (2027-01-01). **R3:** el prefijo de dominio del HMAC del código de
+  verificación pasa de `kumenity:iam:verification-code:v2:` a uno que
+  empieza con `meseret:`, con versión `v3` y su vector de prueba nuevo.
+  Invalida los códigos pendientes, y hoy no hay usuarios. **R5:** el asunto
+  y el cuerpo del correo del código, y los ejemplos de `SMTP_FROM`. **R3 y
+  R4:** la `description` de cada `Cargo.toml` que renombran (principio 7 de
+  ADR 0006). Agregado al alcance de cada uno en «Renombres».
+- **D40. «Administrador» no se usa en los documentos vigentes**
+  (2027-01-01). Choca con el principio de autogobierno («el software no
+  supone administradores») y con ADR 0006, que deja sin nombre el papel de
+  quien opera la village. Los documentos vigentes dicen «quien opera la
+  village», y los ADR conservan el término como historia. El nombre de ese
+  papel queda pendiente para el lote de nombres de la etapa 2. Corregido en
+  `docs/vision.md` §6. Notas en ADR 0005, D9, y en ADR 0006, «Pendientes».
+- **D41. La prueba de JOSE va antes de elegir EdDSA o RS256** (2027-01-01).
+  Pasa de la etapa 2 a la etapa 1, antes de los tokens asimétricos (punto
+  5). `jsonwebtoken` firma pero no cifra, y si la prueba elige otra
+  biblioteca o curva, elegir antes el algoritmo de los tokens dejaría dos
+  pilas de JOSE. Nota en ADR 0004, decisión 16.
+- **D42. Nombres de R2 y R3, `per_1` y R5** (2027-01-01).
+  - El binario de `apps/oasis` y el servicio de `docker-compose.yml` se
+    llaman `oasis` (R2).
+  - Las claves de los límites de frecuencia empiezan con `identity:`, y el
+    código de `WrongVerificationCode` es `IDENTITY_WRONG_VERIFICATION_CODE`
+    (R3).
+  - Para `per_1`, R3 y R4 suman el contexto nuevo al campo `Contextos` de
+    ADR 0001 y 0002 con una nota fechada, sin ADR nuevo. Es otra desviación
+    de la plantilla para la propuesta de reemplazo parcial.
+  - R5 espera la revisión de marca y de dominio de Meseret, que hace el
+    usuario.
+
+  Registrados en `docs/nombres.md`, con notas en ADR 0006 («Pendientes»).
+  Dejan de bloquear R2 y R3.
 
 ## Decisiones abiertas
 
@@ -588,7 +727,8 @@ la primera: el servidor de comunidad se autentica ante el hub con
 `private_key_jwt`, sin secretos compartidos. Las dos siguientes salen de las
 notas de ADR 0004 en ADR 0003 y de ADR 0004 mismo, y el resto, de ADR 0005:
 
-- EdDSA o RS256 para firmar los tokens.
+- EdDSA o RS256 para firmar los tokens. *(2027-01-01)* Se decide después
+  de la prueba de JOSE (D41).
 - Cómo se verifica el dominio de una comunidad (registro DNS TXT o un
   archivo en `/.well-known/`).
 - Cómo se versiona el `oasis-protocol` y cuánto dura la compatibilidad hacia
@@ -637,21 +777,35 @@ notas de ADR 0004 en ADR 0003 y de ADR 0004 mismo, y el resto, de ADR 0005:
     nombre de su binario.
 - **Preguntas abiertas de ADR 0006** (nombres), sin resolver:
   - la revisión formal de marcas y de dominio de Meseret, que hace el
-    usuario;
+    usuario. *(2027-01-01)* Es un trabajo del usuario, antes de R5, que
+    espera su resultado (D42);
   - el prefijo de los paquetes npm de los frontends (en npm ya existe
     `meseret`);
   - si las relaciones entre villages merecen un contexto propio, fuera de
-    `crossroads`;
-  - dónde vive `oasis-protocol` en el harness;
-  - cómo usa `LocalSignIn` el `LastKnownAccountStatus`, ahora que el login de
-    la village es permanente;
+    `crossroads` (reabre ADR 0005, D2, que lleva su nota);
+  - ~~dónde vive `oasis-protocol` en el harness~~. *(2027-01-01)* Era la
+    misma pregunta que la de ADR 0003, más arriba («Cómo se exige que
+    `apps/oasis` y `apps/village` no compartan contextos, y dónde vive el
+    `oasis-protocol`»): queda solo allí;
+  - ~~cómo usa `LocalSignIn` el `LastKnownAccountStatus`, ahora que el login
+    de la village es permanente~~. *(2027-01-01)* **Cerrada por D37:** una
+    cuenta suspendida en su último estado conocido no entra;
   - los roles y permisos dentro de la village (etapa 4; ver «Decisiones
     diferidas»).
+- **Etapa 3: dónde vive la llave privada de firma de la CI** (2027-01-01).
+  ADR 0004, decisión 13, firma los pillars en la CI de sus repositorios,
+  pero ningún documento dice dónde se guarda la llave privada, quién puede
+  usarla ni cómo se rota. Se decide con el lote de la etapa 3, antes de
+  `quarry` (punto 10).
 - **Nombres pendientes de ADR 0006.** Se discuten con el usuario antes de
   usarlos (regla de nombres de `CLAUDE.md`). La lista está en
-  [ADR 0006, «Pendientes»](adr/0006-nombres.md#pendientes); los que bloquean
-  un renombre son el prefijo de las claves de los límites (R3), el código de
-  `WrongVerificationCode` (R3) y el binario de `apps/oasis` (R2).
+  [ADR 0006, «Pendientes»](adr/0006-nombres.md#pendientes).
+  ~~Los que bloquean un renombre son el prefijo de las claves de los límites
+  (R3), el código de `WrongVerificationCode` (R3) y el binario de
+  `apps/oasis` (R2).~~ *(2027-01-01)* Decididos en D42: ya ninguno bloquea
+  un renombre. El del papel de quien opera la village va en el lote de la
+  etapa 2 (D40). Se suma uno que no estaba en la lista: el de la ruta de
+  disponibilidad (punto 4), que pide un nombre antes de su PR.
 
 ## Decisiones diferidas
 

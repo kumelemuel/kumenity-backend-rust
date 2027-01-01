@@ -15,7 +15,9 @@ anteriores. Mientras un renombre no esté hecho (ver «Renombres» en
 [`docs/roadmap.md`](roadmap.md)), el código sigue con el nombre de «Hoy», y la
 documentación técnica que describe ese código también.
 
-Registrado el 2026-12-31.
+Registrado el 2026-12-31. *(2027-01-01)* Se suman el binario y el servicio de
+compose de `apps/oasis`, el prefijo de las claves de los límites y el código
+de `WrongVerificationCode` (decisión D42 de [`docs/roadmap.md`](roadmap.md)).
 
 ## Principios
 
@@ -197,6 +199,7 @@ palabra inventada ni propia.
 | Hoy | Nombre |
 |---|---|
 | paquete `app`, en `apps/server` (futuro `apps/hub`) | `oasis`, en `apps/oasis` |
+| binario `app` y servicio `app` de `docker-compose.yml` | `oasis` (R2) |
 | `apps/community` | `village`, en `apps/village` |
 | *(sin nombre)* binario de rupu | `agadir`, en `apps/agadir` |
 | repositorio `kumenity-backend-rust` | `meseret`. Incluirá también los frontends |
@@ -223,6 +226,8 @@ siguiente:
 | códigos `IAM_*`, `IAM_STORE`, `IAM_DATABASE_URL` | `IDENTITY_*`, `IDENTITY_STORE`, `IDENTITY_DATABASE_URL` |
 | `LoginFailed` | `SignInFailed` |
 | `InvalidVerification` | `WrongVerificationCode` |
+| código `IAM_ACCOUNT_INVALID_VERIFICATION` | `IDENTITY_WRONG_VERIFICATION_CODE` |
+| prefijo `iam:` de las claves de los límites de frecuencia | `identity:` |
 | `CannotAuthenticate` (solo el error de aplicación) | `AuthenticationNotAllowed` |
 | crates `communities-*` | `amenope-*` |
 | `CommunitiesApi` | `AmenopeApi` |

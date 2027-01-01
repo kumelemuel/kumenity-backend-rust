@@ -187,7 +187,11 @@ Con PostgreSQL desaparece la tensión principal de la versión anterior:
 `Membership` ya no tira hacia otra base. Quedan dos, que no dependen de la
 base elegida. *(2026-12-24)* **Con ADR 0003,** T1 pasa a `directory`, en el
 hub, y T2 pasa al servidor de comunidad, junto con DR3, DR4 y DR7. El hub no
-conoce las membresías.
+conoce las membresías. *(2027-01-01)* Con ADR 0006 (cambio 5) y la decisión
+D34 de `docs/roadmap.md`, el `oasis` guarda en `footpath` las villages de
+cada persona: es un índice privado de cada persona, no un directorio de
+personas ni una copia de la membresía, que sigue en la village (`ochre`).
+T2 y el contador de miembros siguen en la village.
 
 **T1. El descubrimiento de comunidades públicas tira hacia un buscador.** Las
 dos preguntas de PER-1:

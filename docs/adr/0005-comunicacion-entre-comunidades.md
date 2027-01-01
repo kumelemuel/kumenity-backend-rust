@@ -174,6 +174,12 @@ reintentos y la cuarentena, y el camino síncrono de las consultas locales
 que el núcleo aprenda el negocio de las gemas (HEX-8 aplicado al núcleo: lo
 compartido no tiene modelo de negocio).
 
+*(2027-01-01)* **ADR 0006 reabrió una parte:** si las relaciones entre
+villages merecen un contexto propio, fuera de `crossroads` (ADR 0006,
+«Pendientes»). Mientras no se decida, rige lo de arriba: las gestiona
+`crossroads`. La pregunta está en «Decisiones abiertas» de
+`docs/roadmap.md`.
+
 ### D3. Outbox general en Witral, con resguardo en la base del pilar
 
 La gema solo llama a `enviar(mensaje)`. Dentro de la transacción de la gema,
@@ -326,6 +332,16 @@ su disparador.
 **Motivo:** proteger el primer contacto sin ningún trámite al instalar. El
 DNS se descartó como requisito por el trámite que impone.
 
+*(2027-01-01)* **La clave de firma también autentica al cliente OIDC**
+(decisión D36 de `docs/roadmap.md`). El `private_key_jwt` de la village ante
+el `oasis` (ADR 0003, decisión 1) usa esta misma clave de firma, sin una
+tercera. Cada uso lleva su propio `typ` y su propia `aud`, y quien verifica
+exige los de su uso, así que un JWT firmado para un uso no sirve en otro.
+Como el login OIDC es de la etapa 2, **la generación de las claves de la
+village sube a la etapa 2**. Con ADR 0006, quien «no las gestiona a mano» es
+quien opera la village, un papel que todavía no tiene nombre (decisión D40
+de `docs/roadmap.md`: los documentos vigentes no dicen «administrador»).
+
 ### D10. Regla de aislamiento, nueva redacción
 
 > Nada que emita una comunidad otorga identidad, sesión ni permisos fuera de
@@ -470,6 +486,17 @@ y el estándar no define cómo se autentican los servidores («Hechos»).
 **Motivo:** el hub no guarda membresías (ADR 0003, decisión 4), y cada
 comunidad responde por lo que recibe.
 
+*(2027-01-01)* **Con ADR 0006 (cambio 5) y la decisión D34 de
+`docs/roadmap.md`:** el `oasis` guarda, en `footpath`, las villages de cada
+persona, así que el motivo ya no es «el hub no guarda membresías». La
+decisión no cambia. `footpath` es un índice privado de cada persona: sus
+villages, sus solicitudes y el estado de cada vínculo, que solo ve ella. No
+es un directorio de personas, porque nadie más lo consulta ni lo recorre, y
+no es una copia de la membresía, que sigue en `ochre`, en la village. La
+alternativa descartada («el hub tendría que conocer membresías») se lee
+igual: un directorio o un aviso centralizado obligaría a exponer ese índice
+a terceros.
+
 ### D20. Canal general: diseñado, fuera del MVP
 
 Un **canal** es un contrato de comunicación con **anfitrión**: las
@@ -563,7 +590,7 @@ un ADR entero; la propuesta de un reemplazo parcial a ai-harness está en
 | D15 | Moderar cualquier queja | Respuesta amplia | El hub arbitra contenido que no lee | Contradice que el hub no arbitre |
 | D18 | Adoptarlo ya | Interopera | Encaja mal con cifrado y puente; costo alto | Ver la tabla |
 | D18 | Alinear el formato | Acerca la traducción | No interopera por sí solo; costo medio | Ver la tabla |
-| D19 | Avisos centralizados en el hub o directorio de personas | Un solo lugar | El hub tendría que conocer membresías | El hub no guarda membresías |
+| D19 | Avisos centralizados en el hub o directorio de personas | Un solo lugar | El hub tendría que conocer membresías | El hub no guarda membresías. *(2027-01-01)* Con ADR 0006 guarda el índice privado de `footpath`: ver la nota de D19 |
 | D20 | Foro en el hub | Mismo orden e historial | No se participa desde la propia comunidad; no usa las primitivas | Ver la tabla |
 | D20 | Sin anfitrión, todas a todas | Sin servicio central | Sin orden ni historial común | Ver la tabla |
 | D21 | Saldo compartido | Una sola cifra | Consenso distribuido | D12 lo excluye |

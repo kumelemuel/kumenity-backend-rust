@@ -129,6 +129,11 @@ fechada (2026-12-31) en el ADR que cambia.
 2. **Paso automático a la village.** Desde el oasis se entra con un clic: la
    village le pide al oasis que confirme la identidad. Ningún token viaja en
    la redirección. El oasis necesita sesión propia (`OasisSession`).
+   *(2027-01-01)* **El mecanismo es el de ADR 0003, decisión 1** (decisión
+   D35 de `docs/roadmap.md`): `OasisSignIn` es el flujo de código de
+   autorización con PKCE. Si hay una `OasisSession` abierta, el oasis
+   responde sin pedir credenciales (autenticación silenciosa), y en la
+   redirección viaja el código, no un token.
 3. **Límites del login de la village** (`LocalSignIn`). Solo sirve a quien ya
    es miembro, y cada village puede desactivarlo con su gobernanza. Nadie
    crea una cuenta en una village sin pasar por el oasis.
@@ -259,12 +264,17 @@ abiertas» de `docs/roadmap.md`.
 **Preguntas abiertas:**
 
 - La revisión formal de marcas y de dominio de Meseret, que hace el usuario.
+  *(2027-01-01)* Es un trabajo del usuario en el roadmap, antes de R5, que
+  espera su resultado (decisión D42 de `docs/roadmap.md`).
 - El prefijo de los paquetes npm de los frontends.
 - Si las relaciones entre villages merecen un contexto propio, fuera de
   `crossroads`.
 - Dónde vive `oasis-protocol` en el harness.
-- Cómo usa `LocalSignIn` el `LastKnownAccountStatus`, ahora que el login de
-  la village es permanente.
+- ~~Cómo usa `LocalSignIn` el `LastKnownAccountStatus`, ahora que el login de
+  la village es permanente.~~ *(2027-01-01)* **Cerrada** (decisión D37 de
+  `docs/roadmap.md`): se mantiene la regla de ADR 0003, decisión 5. Una
+  cuenta suspendida en su último estado conocido no entra por
+  `LocalSignIn`.
 - Los roles y permisos dentro de la village (etapa 4).
 
 **Elementos sin nombre** (se discuten con el usuario antes de usarlos):
@@ -277,19 +287,27 @@ abiertas» de `docs/roadmap.md`.
 - El binario y la aplicación de `baobab` (no puede llamarse solo `baobab`).
 - Los binarios de `apps/oasis` y `apps/village`: está decidido el paquete
   (`oasis`, `village`), no el binario, que hoy es `app`. Tampoco el servicio
-  `app` de `docker-compose.yml`.
+  `app` de `docker-compose.yml`. *(2027-01-01)* **Decididos los de
+  `apps/oasis`** (decisión D42 de `docs/roadmap.md`): el binario y el
+  servicio de compose se llaman `oasis` (R2). Sigue pendiente el binario de
+  `apps/village`.
 - Los subdominios del oasis y de `baobab`. Solo está decidido `envelopes`,
   el de `agadir`.
-- El prefijo de las claves de los límites de frecuencia, que hoy empiezan con
-  `iam:`.
-- El código de error de `WrongVerificationCode`: hoy es
+- ~~El prefijo de las claves de los límites de frecuencia, que hoy empiezan con
+  `iam:`.~~ *(2027-01-01)* **Decidido** (decisión D42 de
+  `docs/roadmap.md`): `identity:` (R3).
+- ~~El código de error de `WrongVerificationCode`: hoy es
   `IAM_ACCOUNT_INVALID_VERIFICATION`, y está decidido el prefijo
-  (`IDENTITY_`), no el resto.
+  (`IDENTITY_`), no el resto.~~ *(2027-01-01)* **Decidido** (decisión D42
+  de `docs/roadmap.md`): `IDENTITY_WRONG_VERIFICATION_CODE` (R3).
 - Las gemstones básicas de `communication`, `governance` y `organization`
   del MVP, y los grupos internos de `organization` (que no se llaman
   *organizations*).
 - El papel de quien opera la village (el «administrador» de ADR 0003), que
-  no es un rol de gobierno.
+  no es un rol de gobierno. *(2027-01-01)* Se decide en el lote de nombres
+  de la etapa 2. Mientras tanto, los documentos vigentes dicen «quien opera
+  la village» y no usan «administrador» (decisión D40 de
+  `docs/roadmap.md`).
 
 ## Disparadores de reevaluación
 

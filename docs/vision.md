@@ -7,7 +7,8 @@ amplió el 2026-12-30 con la comunicación entre villages y se actualizó el
 ([pilares y gemas](adr/0004-pilares-y-gemas.md)), de ADR 0005
 ([comunicación entre comunidades](adr/0005-comunicacion-entre-comunidades.md))
 y de ADR 0006 ([nombres](adr/0006-nombres.md)). El estado del trabajo está en
-[`docs/roadmap.md`](roadmap.md), y el del código, en
+[`docs/roadmap.md`](roadmap.md). Una instantánea del código en `d6329bf`,
+válida para el código pero no para el producto, está en
 [`docs/project-overview.md`](project-overview.md).
 
 Este documento no toma decisiones nuevas. Si choca con un ADR, manda el ADR.
@@ -249,8 +250,8 @@ Las decisiones, las alternativas y sus disparadores están en
 - **Qué ve el `oasis` y qué no.** `agadir` no lee el contenido: va cifrado
   entre villages. Sí ve quién habla con quién, cuándo y cuánto, y los
   bloqueos, y la política de privacidad del `oasis` lo declara. El cifrado es
-  entre villages, no entre personas: quien administra una village puede leer
-  lo que recibe. Por este canal no viajan datos de contacto.
+  entre villages, no entre personas: quien opera una village puede leer lo
+  que recibe. Por este canal no viajan datos de contacto.
 - **Quién decide con quién se habla.** Cada village, con su gobernanza:
   aprueba sus `Relationship`, habilita qué `message-contract` expone a cada
   una y puede bloquear sin avisar. Nada interno sale si una gemstone no lo
@@ -351,7 +352,7 @@ haga su renombre, el código usa el nombre anterior, que va entre paréntesis.
 | `HostedChannel` / `ChannelHost` | Un canal es un `message-contract` con anfitrión: las villages le envían `DirectedMessage`, y el anfitrión los ordena, los modera y los publica a las suscritas. Lee el contenido porque participa. El del canal común es `baobab` (ADR 0005, D20) | Canal / anfitrión | `HostedChannel` / `ChannelHost` |
 | `install` / `uninstall` | Operaciones del pillar. Instalar es descargarlo del `pillar-registry`, verificarlo, crear su base y migrar sus gemstones; se ofrece al inicializar la village y después desde `pillar-management`. Desinstalar borra permanentemente los datos de todas sus gemstones, con aviso y después de ofrecer una exportación; está bloqueado mientras otra gemstone instalada dependa de él, y el código sale de memoria al reiniciar (ADR 0004, decisiones 2, 5 y 6) | Instalar / desinstalar | `install` / `uninstall` |
 | `Issuer` | Quien emite y firma un token, en el claim `iss`. La village solo acepta al `oasis`, y no se configura otro | Emisor | `Issuer` |
-| `LastKnownAccountStatus` | El estado de una cuenta que la village guardó en el último login o en la última propagación del `oasis`. Una suspensión reciente puede no llegar durante una caída del `oasis` (riesgo aceptado en ADR 0003). Cómo lo usa `LocalSignIn` ahora que es permanente sigue abierto | Último estado conocido | `LastKnownAccountStatus`, en `ochre` |
+| `LastKnownAccountStatus` | El estado de una cuenta que la village guardó en el último login o en la última propagación del `oasis`. Una suspensión reciente puede no llegar durante una caída del `oasis` (riesgo aceptado en ADR 0003). Una cuenta suspendida en su último estado conocido no entra por `LocalSignIn` (ADR 0003, decisión 5; D37 del roadmap) | Último estado conocido | `LastKnownAccountStatus`, en `ochre` |
 | `LocalCopy` | Dato de otra gemstone que una gemstone guarda para no consultarlo cada vez, alimentado por eventos. Siempre se puede reconstruir consultando a su dueño, por ejemplo al activar una gemstone tarde o al reactivarla (ADR 0004, decisión 11) | Copia local | `LocalCopy` |
 | `LocalQuery` | Mensaje con el que una gemstone lee datos de otra sin efectos. Es síncrono, pasa por `crossroads` sin `GemstoneOutbox` ni `CrossroadsOutbox`, y solo existe dentro de una village (ADR 0004, decisión 11; ADR 0005, D1). No es una query de CQRS | Consulta | `LocalQuery` |
 | `LocalSignIn` | La entrada propia y permanente de la village, en `gatehouse`: la village envía un código por email a los `ContactDetails` del miembro. El código se guarda con HMAC-SHA256 y una clave propia de la village, vence y admite un número limitado de intentos. Solo para quien ya es miembro, y cada village puede desactivarla con su gobernanza (ADR 0003, decisión 5, y ADR 0006) | Acceso de emergencia | `LocalSignIn` |
@@ -365,7 +366,7 @@ haga su renombre, el código usa el nombre anterior, que va entre paréntesis.
 | `oasis-protocol` | Contrato entre el `oasis` y las villages: OIDC, el registro en `amenope`, la propagación de los cambios de contacto y de las bajas, y, con ADR 0005, los sobres, las claves, las relaciones y las versiones. Versionado desde el inicio y compatible hacia atrás. Es distinto del `pillar-contract`, y los dos se versionan por separado: los pillars no hablan con el `oasis` (ADR 0004, decisión 8) | Protocolo (hub y servidor de comunidad) | `oasis-protocol` (dónde vive sigue abierto) |
 | `OasisOutbox` | El outbox de eventos de los contextos del `oasis` (ADR 0003, decisión 8). No es el `CrossroadsOutbox` | Outbox de eventos del hub | `OasisOutbox` |
 | `OasisSession` | La sesión propia del `oasis`, en `bizmoune`. La necesitan el login del `oasis` y el paso automático a la village. Su modelo sigue abierto | Sesión de SSO del hub | `OasisSession` |
-| `OasisSignIn` | La entrada a la village desde el `oasis`, en `gatehouse`: con un clic, la village le pide al `oasis` que confirme la identidad. Ningún token viaja en la redirección (ADR 0006) | Paso automático desde el hub | `OasisSignIn` |
+| `OasisSignIn` | La entrada a la village desde el `oasis`, en `gatehouse`: con un clic, la village le pide al `oasis` que confirme la identidad. Es el flujo de código de autorización con PKCE de ADR 0003 (decisión 1): si hay una `OasisSession` abierta, el `oasis` responde sin pedir credenciales (autenticación silenciosa), y en la redirección viaja el código, no un token (ADR 0006; D35 del roadmap) | Paso automático desde el hub | `OasisSignIn` |
 | `ochre` | Contexto de `foundation` con la membresía: `Membership`, `ContactDetails` y `LastKnownAccountStatus`. Si el miembro deja la village o retira el consentimiento, la village borra sus datos. Se escribe *ochre*, no *ocher* | Membresía; `membership` | `ochre` (hoy no hay código) |
 | `OidcClient` | El cliente OIDC de la village, en `gatehouse`. Acepta como `Issuer` solo al `oasis`, rechaza un token cuya `Audience` no es la suya y se autentica con `private_key_jwt` | Cliente OIDC | `OidcClient` |
 | `open pillars` / `private pillars` | Los pillars gratuitos, que aceptan contribuciones por PR, y los de pago, que solo crea el dueño del proyecto. Viven en `meseret-open-pillars` y `meseret-private-pillars` (ADR 0004, decisiones 1 y 13) | Pilares libres / pilares privados | `meseret-open-pillars` / `meseret-private-pillars` |
@@ -387,7 +388,7 @@ haga su renombre, el código usa el nombre anterior, que va entre paréntesis.
 | `village` | El producto que instala y opera cada comunidad: su `foundation`, siempre presente, y los pillars que instala. En el MVP, una instalación sirve a una sola village. En el código y la documentación técnica, la comunidad es la `Village`; «comunidad» queda para los textos al público | Servidor de comunidad; comunidad | `apps/village` (hoy no hay código); `Village` |
 | `VillageEntry` | La entrada de una village en `amenope`: slug único, nombre, visibilidad y `Registrant`, más los datos del directorio. Reemplaza al agregado `Community` | Entrada del directorio; `Community` | `VillageEntry` (hoy `Community`, en `communities`) |
 | `VillageSession` | La sesión que crea la village después del login, en `gatehouse`. No depende del `oasis`, sobrevive a su caída y solo vale en esa village | Sesión local | `VillageSession` |
-| `VillageSteward` | La cuenta que cuida la village en nombre de los demás. Normalmente es la que la inicializó, y el cargo puede pasar a otra persona. No es necesariamente el `Registrant`. **Papel provisional:** hasta que se diseñen los roles, es el único que instala pillars y activa gemstones. No es un rol de gobierno (ADR 0004, decisión 5) | Dueño de la comunidad | `VillageSteward` |
+| `VillageSteward` | La cuenta que cuida la village en nombre de los demás. Normalmente es la que la inicializó, y el cargo puede pasar a otra persona. No es necesariamente el `Registrant`. **Papel provisional:** hasta que se diseñen los roles, es el único que instala pillars y activa gemstones. No es un rol de gobierno. Que el cargo sea transferible es un cambio de diseño respecto de ADR 0004, que lo ataba a la cuenta que inicializó la village (ADR 0004, decisión 5, con su nota; D38 del roadmap) | Dueño de la comunidad | `VillageSteward` |
 
 **Términos retirados.** No se usan en código ni en documentos nuevos; solo
 quedan en la historia de los ADR, en las tablas de equivalencias y donde se
