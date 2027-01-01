@@ -19,7 +19,7 @@ Mapa breve (una línea por nombre; «hoy» es el nombre en el código):
 - **Meseret** (`meseret`): el producto entero. No es `foundation`.
 - **`oasis`**: el servicio central (`apps/oasis`, paquete `oasis`).
   - `bizmoune`: cuentas, login, sesión del oasis, tokens y consentimientos; será el proveedor OIDC (`contexts/bizmoune`, crates `bizmoune-*`, base `bizmoune`, códigos y variables `IDENTITY_*`).
-  - `amenope`: directorio de villages (hoy `communities`).
+  - `amenope`: directorio de villages (`contexts/amenope`, crates `amenope-*`; hasta R4b, la ruta `/communities/create`, los códigos y variables `COMMUNITIES_*` y la base `communities`).
   - `footpath`: villages de cada persona, con sus solicitudes y estados (sin código).
   - `quarry`: catálogo de pillars, con el `SignedIndex` (sin código).
   - `agadir`: guarda y entrega sobres cifrados sin leerlos; despliegue propio en `apps/agadir` (antes `rupu`; sin código).

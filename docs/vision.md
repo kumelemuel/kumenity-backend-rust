@@ -16,7 +16,7 @@ Este documento no toma decisiones nuevas. Si choca con un ADR, manda el ADR.
 **Nombres.** Cada pieza se llama por su nombre en inglés, el de
 [`docs/nombres.md`](nombres.md), que es la fuente de verdad. «Comunidad»
 nombra aquí solo al grupo de personas; lo que instala y opera ese grupo es su
-`village`. El código todavía usa los nombres anteriores (`communities`, hasta R4)
+`village`. El código todavía usa los nombres anteriores (la ruta, los códigos y la base de `communities`, hasta R4b)
 hasta que se hagan los renombres del roadmap.
 
 ---
@@ -124,7 +124,7 @@ Lo operamos nosotros. Es un sistema con varios servicios:
   sus datos (decisión 4).
 - **`amenope`: el directorio de villages.** Cada village se registra con su
   dominio verificado, la URL de su política de privacidad, sus claves y su
-  `DeliveryAddress`. Reemplaza al contexto `communities` de hoy (decisión 7).
+  `DeliveryAddress`. Reemplaza al contexto `communities` (decisión 7), que desde R4 ya se llama `amenope` y solo tiene el alta.
 - **`footpath`: las villages de cada persona.** La lista, las solicitudes de
   membresía y el estado de cada vínculo (solicitada, activa o terminada),
   que informa la village. Se coordina con `bizmoune` por eventos: retirar el
@@ -380,13 +380,13 @@ haga su renombre, el código usa el nombre anterior, que va entre paréntesis.
 | `Publication` | Primitiva de `crossroads`: un mensaje de uno a N suscriptores. Un `EventMessage` viaja así, y un `Announcement` a otras villages también: se sube una sola vez y `agadir` lo reparte, entregando a cada suscriptor solo su entrada (ADR 0005, D1 y D6). No es el contenido de `communication` | Publicación | `Publication` |
 | `Quarantine` | Estado de un mensaje que falla repetidamente al entregarse. `crossroads` lo aparta y lo muestra en `pillar-management` (ADR 0005, D16) | Cuarentena | `Quarantine` |
 | `quarry` | El catálogo de pillars del `oasis`: lista los que se pueden instalar, con el `SignedIndex`. No guarda los archivos, que están en el `pillar-registry`. No es `amenope`, que lista villages (ADR 0004, decisión 13) | Catálogo de pilares | `quarry` |
-| `Registrant` | La cuenta que inscribió la village en `amenope`. No es el `VillageSteward` | Dueño de la entrada del directorio | `Registrant`, `RegistrantId` (hoy `OwnerId`) |
+| `Registrant` | La cuenta que inscribió la village en `amenope`. No es el `VillageSteward` | Dueño de la entrada del directorio | `Registrant`, `RegistrantId` |
 | `Relationship` | Vínculo entre dos villages. Es uno solo, y dentro cada parte habilita `message-contract`. Cada lado guarda su estado: `Requested`, `Active`, `Suspended` o `Ended`. Un desconocido solo puede enviar una `RelationshipRequest`. Es `Unverified` si se llegó por el directorio sin comprobar la huella de la clave (sirve para anuncios y primer contacto; un `oasis` comprometido podría suplantar a la otra parte), y `Verified` si la huella se comprobó por una `RelationshipInvitation` o por un código comparado por otro medio; lo delicado la exige, y si una clave se pierde, vuelve a `Unverified` (ADR 0005, D9 y D12) | Relación | `Relationship` |
 | `RelationshipInvitation` | Enlace o QR con la huella de la clave de una village, que lleva a una `Relationship` `Verified`. Es la forma de verificar que entra en el MVP (ADR 0005, D9) | Invitación | `RelationshipInvitation` |
 | `send` | La operación del `pillar-sdk` con que una gemstone envía un mensaje: lo anota en su `GemstoneOutbox`, dentro de su transacción (ADR 0005, D3) | `enviar` | `send` |
 | `SignedIndex` | Lista que publica `quarry` con cada pillar: nombre, versión, contrato que necesita, dependencias, acceso (`open` o `authorization_required`) y huella de cada archivo. Firma la CI, nunca el `oasis`, y `mason` verifica firma y huella antes de cargar (ADR 0004, decisión 13) | Índice firmado | `SignedIndex` |
 | `village` | El producto que instala y opera cada comunidad: su `foundation`, siempre presente, y los pillars que instala. En el MVP, una instalación sirve a una sola village. En el código y la documentación técnica, la comunidad es la `Village`; «comunidad» queda para los textos al público | Servidor de comunidad; comunidad | `apps/village` (hoy no hay código); `Village` |
-| `VillageEntry` | La entrada de una village en `amenope`: slug único, nombre, visibilidad y `Registrant`, más los datos del directorio. Reemplaza al agregado `Community` | Entrada del directorio; `Community` | `VillageEntry` (hoy `Community`, en `communities`) |
+| `VillageEntry` | La entrada de una village en `amenope`: slug único, nombre, visibilidad y `Registrant`, más los datos del directorio. Reemplaza al agregado `Community` | Entrada del directorio; `Community` | `VillageEntry` |
 | `VillageSession` | La sesión que crea la village después del login, en `gatehouse`. No depende del `oasis`, sobrevive a su caída y solo vale en esa village | Sesión local | `VillageSession` |
 | `VillageSteward` | La cuenta que cuida la village en nombre de los demás. Normalmente es la que la inicializó, y el cargo puede pasar a otra persona. No es necesariamente el `Registrant`. **Papel provisional:** hasta que se diseñen los roles, es el único que instala pillars y activa gemstones. No es un rol de gobierno. Que el cargo sea transferible es un cambio de diseño respecto de ADR 0004, que lo ataba a la cuenta que inicializó la village (ADR 0004, decisión 5, con su nota; D38 del roadmap) | Dueño de la comunidad | `VillageSteward` |
 
