@@ -80,8 +80,8 @@ pub async fn identify(
 fn not_found(leaf: NotFound<IdentifyAccountResource>) -> Response {
     match leaf.resource {
         IdentifyAccountResource::Account => {
-            Problem::not_found(codes::IAM_ACCOUNT_NOT_FOUND_MESSAGE)
-                .with_code(codes::IAM_ACCOUNT_NOT_FOUND)
+            Problem::not_found(codes::IDENTITY_ACCOUNT_NOT_FOUND_MESSAGE)
+                .with_code(codes::IDENTITY_ACCOUNT_NOT_FOUND)
                 .into_response()
         }
     }
@@ -234,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn an_account_not_found_returns_404_iam_account_not_found() {
+    fn an_account_not_found_returns_404_identity_account_not_found() {
         let response = respond(|| {
             Err(Failure::expected(NotFound {
                 resource: IdentifyAccountResource::Account,
@@ -244,7 +244,7 @@ mod tests {
         assert_problem(
             response,
             StatusCode::NOT_FOUND,
-            "IAM_ACCOUNT_NOT_FOUND",
+            "IDENTITY_ACCOUNT_NOT_FOUND",
             "No account was found with the provided information.",
         );
     }

@@ -267,7 +267,7 @@ async fn create_with_non_uuid_subject_returns_400() {
     assert_error(
         &response,
         StatusCode::BAD_REQUEST,
-        "IAM_INVALID_ACCOUNT_ID_FORMAT",
+        "IDENTITY_INVALID_ACCOUNT_ID_FORMAT",
         "The account ID format is invalid.",
     );
 }
@@ -286,7 +286,7 @@ async fn create_with_nil_uuid_subject_returns_400() {
     assert_error(
         &response,
         StatusCode::BAD_REQUEST,
-        "IAM_INVALID_ACCOUNT_ID",
+        "IDENTITY_INVALID_ACCOUNT_ID",
         "The account ID is invalid.",
     );
 }

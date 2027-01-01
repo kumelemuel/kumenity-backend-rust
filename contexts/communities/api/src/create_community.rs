@@ -57,7 +57,7 @@ pub async fn create(
 
 /// One helper per leaf (ERR-4). One code per field, and per reason when the
 /// field has several, with no wildcard: a field the edge does not know does
-/// not compile. The owner keeps the `IAM_` codes of today (D2 a).
+/// not compile. The owner keeps the `IDENTITY_` codes of `bizmoune` (D2 a).
 fn validation(leaf: Validation<CreateCommunityField>) -> Response {
     let (code, message) = match leaf.field {
         CreateCommunityField::Slug => (
@@ -69,12 +69,12 @@ fn validation(leaf: Validation<CreateCommunityField>) -> Response {
             codes::COMMUNITIES_INVALID_COMMUNITY_NAME_MESSAGE,
         ),
         CreateCommunityField::Owner(OwnerRejection::Nil) => (
-            codes::IAM_INVALID_ACCOUNT_ID,
-            codes::IAM_INVALID_ACCOUNT_ID_MESSAGE,
+            codes::IDENTITY_INVALID_ACCOUNT_ID,
+            codes::IDENTITY_INVALID_ACCOUNT_ID_MESSAGE,
         ),
         CreateCommunityField::Owner(OwnerRejection::WrongFormat) => (
-            codes::IAM_INVALID_ACCOUNT_ID_FORMAT,
-            codes::IAM_INVALID_ACCOUNT_ID_FORMAT_MESSAGE,
+            codes::IDENTITY_INVALID_ACCOUNT_ID_FORMAT,
+            codes::IDENTITY_INVALID_ACCOUNT_ID_FORMAT_MESSAGE,
         ),
     };
     Problem::validation(message).with_code(code).into_response()
@@ -246,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn a_nil_owner_returns_400_iam_invalid_account_id() {
+    fn a_nil_owner_returns_400_identity_invalid_account_id() {
         assert_problem(
             respond(|| {
                 Failure::expected(Validation {
@@ -254,13 +254,13 @@ mod tests {
                 })
             }),
             StatusCode::BAD_REQUEST,
-            "IAM_INVALID_ACCOUNT_ID",
+            "IDENTITY_INVALID_ACCOUNT_ID",
             "The account ID is invalid.",
         );
     }
 
     #[test]
-    fn a_malformed_owner_returns_400_iam_invalid_account_id_format() {
+    fn a_malformed_owner_returns_400_identity_invalid_account_id_format() {
         assert_problem(
             respond(|| {
                 Failure::expected(Validation {
@@ -268,7 +268,7 @@ mod tests {
                 })
             }),
             StatusCode::BAD_REQUEST,
-            "IAM_INVALID_ACCOUNT_ID_FORMAT",
+            "IDENTITY_INVALID_ACCOUNT_ID_FORMAT",
             "The account ID format is invalid.",
         );
     }

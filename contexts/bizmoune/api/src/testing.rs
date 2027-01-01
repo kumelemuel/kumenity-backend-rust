@@ -10,7 +10,10 @@ use axum::{
     response::Response,
 };
 use bizmoune_application::testing::block_on;
-use edge_http::{ClientIpSource, ConnectionAddress, testing::FakeRateLimiterAdapter};
+use edge_http::{
+    ClientIpSource, ConnectionAddress,
+    testing::{FakeRateLimiterAdapter, SpyRateLimiterAdapter},
+};
 use kernel::{Fault, FaultReporter};
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
@@ -78,6 +81,17 @@ impl FaultReporter for SpyFaultReporterAdapter {
     }
 }
 
+/// Counters that start empty and record each attempt, with the IP of the
+/// connection.
+pub fn recording_limiting() -> (RateLimiting, Arc<SpyRateLimiterAdapter>) {
+    let spy = Arc::new(SpyRateLimiterAdapter::new());
+    let limiting = RateLimiting {
+        rate_limiter: spy.clone(),
+        client_ip: ClientIpSource::connection(),
+    };
+    (limiting, spy)
+}
+
 /// Counters that start empty, with the IP of the connection.
 pub fn limiting() -> RateLimiting {
     RateLimiting {
@@ -113,6 +127,6 @@ pub fn assert_rate_limited(response: Response, retry_after: &str) {
     assert_eq!(response.headers()[RETRY_AFTER], retry_after);
     assert_eq!(
         body_of(response),
-        r#"{"type":"/problems/too-many-requests","title":"Too many requests","status":429,"detail":"Too many requests. Please try again later.","code":"IAM_RATE_LIMITED"}"#
+        r#"{"type":"/problems/too-many-requests","title":"Too many requests","status":429,"detail":"Too many requests. Please try again later.","code":"IDENTITY_RATE_LIMITED"}"#
     );
 }

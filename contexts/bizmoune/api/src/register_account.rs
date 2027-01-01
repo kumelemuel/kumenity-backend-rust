@@ -83,14 +83,17 @@ pub async fn register(
 fn validation(leaf: Validation<RegisterAccountField>) -> Response {
     let (code, message) = match leaf.field {
         RegisterAccountField::Password(PasswordRejection::TooShort) => (
-            codes::IAM_PASSWORD_TOO_SHORT,
-            codes::IAM_PASSWORD_TOO_SHORT_MESSAGE,
+            codes::IDENTITY_PASSWORD_TOO_SHORT,
+            codes::IDENTITY_PASSWORD_TOO_SHORT_MESSAGE,
         ),
         RegisterAccountField::Username => (
-            codes::IAM_INVALID_USERNAME,
-            codes::IAM_INVALID_USERNAME_MESSAGE,
+            codes::IDENTITY_INVALID_USERNAME,
+            codes::IDENTITY_INVALID_USERNAME_MESSAGE,
         ),
-        RegisterAccountField::Email => (codes::IAM_INVALID_EMAIL, codes::IAM_INVALID_EMAIL_MESSAGE),
+        RegisterAccountField::Email => (
+            codes::IDENTITY_INVALID_EMAIL,
+            codes::IDENTITY_INVALID_EMAIL_MESSAGE,
+        ),
     };
     Problem::validation(message).with_code(code).into_response()
 }
@@ -98,12 +101,12 @@ fn validation(leaf: Validation<RegisterAccountField>) -> Response {
 fn conflict(leaf: Conflict<RegisterAccountResource>) -> Response {
     let (code, message) = match leaf.resource {
         RegisterAccountResource::Email => (
-            codes::IAM_ACCOUNT_EMAIL_ALREADY_EXISTS,
-            codes::IAM_ACCOUNT_EMAIL_ALREADY_EXISTS_MESSAGE,
+            codes::IDENTITY_ACCOUNT_EMAIL_ALREADY_EXISTS,
+            codes::IDENTITY_ACCOUNT_EMAIL_ALREADY_EXISTS_MESSAGE,
         ),
         RegisterAccountResource::Username => (
-            codes::IAM_ACCOUNT_USERNAME_ALREADY_EXISTS,
-            codes::IAM_ACCOUNT_USERNAME_ALREADY_EXISTS_MESSAGE,
+            codes::IDENTITY_ACCOUNT_USERNAME_ALREADY_EXISTS,
+            codes::IDENTITY_ACCOUNT_USERNAME_ALREADY_EXISTS_MESSAGE,
         ),
     };
     Problem::conflict(message).with_code(code).into_response()
@@ -269,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn a_password_validation_returns_400_iam_password_too_short() {
+    fn a_password_validation_returns_400_identity_password_too_short() {
         assert_problem(
             respond(|| {
                 Failure::expected(Validation {
@@ -277,13 +280,13 @@ mod tests {
                 })
             }),
             StatusCode::BAD_REQUEST,
-            "IAM_PASSWORD_TOO_SHORT",
+            "IDENTITY_PASSWORD_TOO_SHORT",
             "Password must be at least 8 characters long.",
         );
     }
 
     #[test]
-    fn a_username_validation_returns_400_iam_invalid_username() {
+    fn a_username_validation_returns_400_identity_invalid_username() {
         assert_problem(
             respond(|| {
                 Failure::expected(Validation {
@@ -291,13 +294,13 @@ mod tests {
                 })
             }),
             StatusCode::BAD_REQUEST,
-            "IAM_INVALID_USERNAME",
+            "IDENTITY_INVALID_USERNAME",
             "Please enter a valid username.",
         );
     }
 
     #[test]
-    fn an_email_validation_returns_400_iam_invalid_email() {
+    fn an_email_validation_returns_400_identity_invalid_email() {
         assert_problem(
             respond(|| {
                 Failure::expected(Validation {
@@ -305,13 +308,13 @@ mod tests {
                 })
             }),
             StatusCode::BAD_REQUEST,
-            "IAM_INVALID_EMAIL",
+            "IDENTITY_INVALID_EMAIL",
             "Please enter a valid email address.",
         );
     }
 
     #[test]
-    fn an_email_conflict_returns_409_iam_account_email_already_exists() {
+    fn an_email_conflict_returns_409_identity_account_email_already_exists() {
         assert_problem(
             respond(|| {
                 Failure::expected(Conflict {
@@ -319,13 +322,13 @@ mod tests {
                 })
             }),
             StatusCode::CONFLICT,
-            "IAM_ACCOUNT_EMAIL_ALREADY_EXISTS",
+            "IDENTITY_ACCOUNT_EMAIL_ALREADY_EXISTS",
             "This email is already in use.",
         );
     }
 
     #[test]
-    fn a_username_conflict_returns_409_iam_account_username_already_exists() {
+    fn a_username_conflict_returns_409_identity_account_username_already_exists() {
         assert_problem(
             respond(|| {
                 Failure::expected(Conflict {
@@ -333,7 +336,7 @@ mod tests {
                 })
             }),
             StatusCode::CONFLICT,
-            "IAM_ACCOUNT_USERNAME_ALREADY_EXISTS",
+            "IDENTITY_ACCOUNT_USERNAME_ALREADY_EXISTS",
             "This username is already in use.",
         );
     }

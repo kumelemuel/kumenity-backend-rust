@@ -12,7 +12,7 @@ use edge_http::{AuthenticatedAccount, Problem, unexpected};
 use kernel::Failure;
 
 /// Middleware of `BizmouneApi::protect`. Every 401 carries the same Problem with
-/// `IAM_UNAUTHENTICATED` (D22): it does not say why the token was refused.
+/// `IDENTITY_UNAUTHENTICATED` (D22): it does not say why the token was refused.
 pub(crate) async fn handle(
     State(api): State<BizmouneApi>,
     mut request: Request,
@@ -52,6 +52,6 @@ pub(crate) async fn handle(
 
 fn unauthenticated() -> Response {
     Problem::unauthorized()
-        .with_code(codes::IAM_UNAUTHENTICATED)
+        .with_code(codes::IDENTITY_UNAUTHENTICATED)
         .into_response()
 }

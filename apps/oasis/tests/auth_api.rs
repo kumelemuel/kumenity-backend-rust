@@ -74,7 +74,7 @@ async fn register_rejects_duplicated_email_with_409() {
     assert_error(
         &response,
         StatusCode::CONFLICT,
-        "IAM_ACCOUNT_EMAIL_ALREADY_EXISTS",
+        "IDENTITY_ACCOUNT_EMAIL_ALREADY_EXISTS",
         "This email is already in use.",
     );
 }
@@ -89,7 +89,7 @@ async fn register_rejects_duplicated_username_with_409() {
     assert_error(
         &response,
         StatusCode::CONFLICT,
-        "IAM_ACCOUNT_USERNAME_ALREADY_EXISTS",
+        "IDENTITY_ACCOUNT_USERNAME_ALREADY_EXISTS",
         "This username is already in use.",
     );
 }
@@ -101,7 +101,10 @@ async fn register_checks_email_before_username_when_both_are_taken() {
 
     let response = register(&app, "ana", "ana@example.com", PASSWORD).await;
 
-    assert_eq!(response.body["code"], "IAM_ACCOUNT_EMAIL_ALREADY_EXISTS");
+    assert_eq!(
+        response.body["code"],
+        "IDENTITY_ACCOUNT_EMAIL_ALREADY_EXISTS"
+    );
 }
 
 #[tokio::test]
@@ -114,7 +117,7 @@ async fn register_rejects_same_email_with_different_casing_with_409() {
     assert_error(
         &response,
         StatusCode::CONFLICT,
-        "IAM_ACCOUNT_EMAIL_ALREADY_EXISTS",
+        "IDENTITY_ACCOUNT_EMAIL_ALREADY_EXISTS",
         "This email is already in use.",
     );
 }
@@ -129,7 +132,7 @@ async fn register_rejects_same_username_with_surrounding_spaces_with_409() {
     assert_error(
         &response,
         StatusCode::CONFLICT,
-        "IAM_ACCOUNT_USERNAME_ALREADY_EXISTS",
+        "IDENTITY_ACCOUNT_USERNAME_ALREADY_EXISTS",
         "This username is already in use.",
     );
 }
@@ -149,7 +152,7 @@ async fn register_rejects_same_username_with_different_casing_with_409() {
     assert_error(
         &response,
         StatusCode::CONFLICT,
-        "IAM_ACCOUNT_USERNAME_ALREADY_EXISTS",
+        "IDENTITY_ACCOUNT_USERNAME_ALREADY_EXISTS",
         "This username is already in use.",
     );
 }
@@ -166,7 +169,7 @@ async fn register_rejects_invalid_username_before_checking_taken_email() {
     assert_error(
         &response,
         StatusCode::BAD_REQUEST,
-        "IAM_INVALID_USERNAME",
+        "IDENTITY_INVALID_USERNAME",
         "Please enter a valid username.",
     );
 }
@@ -180,7 +183,7 @@ async fn register_rejects_password_shorter_than_8_chars() {
     assert_error(
         &response,
         StatusCode::BAD_REQUEST,
-        "IAM_PASSWORD_TOO_SHORT",
+        "IDENTITY_PASSWORD_TOO_SHORT",
         "Password must be at least 8 characters long.",
     );
 }
@@ -209,7 +212,7 @@ async fn register_rejects_password_of_4_multibyte_characters() {
     assert_error(
         &response,
         StatusCode::BAD_REQUEST,
-        "IAM_PASSWORD_TOO_SHORT",
+        "IDENTITY_PASSWORD_TOO_SHORT",
         "Password must be at least 8 characters long.",
     );
 }
@@ -220,7 +223,7 @@ async fn register_validates_password_before_username_and_email() {
 
     let response = register(&app, "x", "not-an-email", "short").await;
 
-    assert_eq!(response.body["code"], "IAM_PASSWORD_TOO_SHORT");
+    assert_eq!(response.body["code"], "IDENTITY_PASSWORD_TOO_SHORT");
 }
 
 #[tokio::test]
@@ -242,7 +245,7 @@ async fn register_rejects_invalid_usernames() {
         assert_error(
             &response,
             StatusCode::BAD_REQUEST,
-            "IAM_INVALID_USERNAME",
+            "IDENTITY_INVALID_USERNAME",
             "Please enter a valid username.",
         );
     }
@@ -261,7 +264,7 @@ async fn register_rejects_username_outside_the_allowed_characters_with_400() {
         assert_error(
             &response,
             StatusCode::BAD_REQUEST,
-            "IAM_INVALID_USERNAME",
+            "IDENTITY_INVALID_USERNAME",
             "Please enter a valid username.",
         );
     }
@@ -280,7 +283,7 @@ async fn register_rejects_the_decomposed_form_of_a_taken_username_with_409() {
         assert_error(
             &response,
             StatusCode::CONFLICT,
-            "IAM_ACCOUNT_USERNAME_ALREADY_EXISTS",
+            "IDENTITY_ACCOUNT_USERNAME_ALREADY_EXISTS",
             "This username is already in use.",
         );
     }
@@ -303,7 +306,7 @@ async fn register_rejects_strasse_when_the_eszett_form_is_taken_with_409() {
         assert_error(
             &response,
             StatusCode::CONFLICT,
-            "IAM_ACCOUNT_USERNAME_ALREADY_EXISTS",
+            "IDENTITY_ACCOUNT_USERNAME_ALREADY_EXISTS",
             "This username is already in use.",
         );
     }
@@ -330,7 +333,7 @@ async fn register_rejects_username_of_2_multibyte_characters() {
     assert_error(
         &response,
         StatusCode::BAD_REQUEST,
-        "IAM_INVALID_USERNAME",
+        "IDENTITY_INVALID_USERNAME",
         "Please enter a valid username.",
     );
 }
@@ -367,7 +370,7 @@ async fn register_rejects_invalid_emails() {
         assert_error(
             &response,
             StatusCode::BAD_REQUEST,
-            "IAM_INVALID_EMAIL",
+            "IDENTITY_INVALID_EMAIL",
             "Please enter a valid email address.",
         );
     }
@@ -440,7 +443,7 @@ async fn authenticate_unknown_username_returns_401_login_failed() {
     assert_error(
         &response,
         StatusCode::UNAUTHORIZED,
-        "IAM_LOGIN_FAILED",
+        "IDENTITY_LOGIN_FAILED",
         "The username or password is incorrect.",
     );
 }
@@ -455,7 +458,7 @@ async fn authenticate_with_wrong_password_returns_401_login_failed() {
     assert_error(
         &response,
         StatusCode::UNAUTHORIZED,
-        "IAM_LOGIN_FAILED",
+        "IDENTITY_LOGIN_FAILED",
         "The username or password is incorrect.",
     );
 }
@@ -470,7 +473,7 @@ async fn authenticate_unverified_account_returns_401_cannot_authenticate() {
     assert_error(
         &response,
         StatusCode::UNAUTHORIZED,
-        "IAM_CANNOT_AUTHENTICATE",
+        "IDENTITY_CANNOT_AUTHENTICATE",
         "This account is not allowed to sign in at the moment.",
     );
 }
@@ -488,14 +491,14 @@ async fn authenticate_finds_the_account_with_surrounding_spaces_in_the_username(
     assert_error(
         &response,
         StatusCode::UNAUTHORIZED,
-        "IAM_CANNOT_AUTHENTICATE",
+        "IDENTITY_CANNOT_AUTHENTICATE",
         "This account is not allowed to sign in at the moment.",
     );
 }
 
 /// D13 b (R31), with the whole flow: "Ana" registers and verifies, and signs
 /// in as "ANA" with a token for her account. Before R31 this was a 401
-/// IAM_LOGIN_FAILED.
+/// IDENTITY_LOGIN_FAILED.
 #[tokio::test]
 async fn authenticate_finds_the_account_with_a_username_in_another_casing() {
     let app = app().await;
@@ -551,7 +554,7 @@ async fn authenticate_finds_the_account_with_double_s() {
     assert_error(
         &response,
         StatusCode::UNAUTHORIZED,
-        "IAM_CANNOT_AUTHENTICATE",
+        "IDENTITY_CANNOT_AUTHENTICATE",
         "This account is not allowed to sign in at the moment.",
     );
 }
@@ -566,7 +569,7 @@ async fn authenticate_with_malformed_username_returns_401_login_failed() {
     assert_error(
         &response,
         StatusCode::UNAUTHORIZED,
-        "IAM_LOGIN_FAILED",
+        "IDENTITY_LOGIN_FAILED",
         "The username or password is incorrect.",
     );
 }
@@ -580,7 +583,7 @@ async fn authenticate_by_email_returns_401() {
     let response = authenticate(&app, "ana@example.com", PASSWORD).await;
 
     assert_eq!(response.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(response.body["code"], "IAM_LOGIN_FAILED");
+    assert_eq!(response.body["code"], "IDENTITY_LOGIN_FAILED");
 }
 
 // ---------- /auth/verify ----------
@@ -605,7 +608,7 @@ async fn verify_unknown_email_returns_404() {
     assert_error(
         &response,
         StatusCode::NOT_FOUND,
-        "IAM_ACCOUNT_NOT_FOUND",
+        "IDENTITY_ACCOUNT_NOT_FOUND",
         "No account was found with the provided information.",
     );
 }
@@ -620,7 +623,7 @@ async fn verify_with_malformed_email_returns_404() {
     assert_error(
         &response,
         StatusCode::NOT_FOUND,
-        "IAM_ACCOUNT_NOT_FOUND",
+        "IDENTITY_ACCOUNT_NOT_FOUND",
         "No account was found with the provided information.",
     );
 }
@@ -636,7 +639,7 @@ async fn verify_with_code_out_of_6_digit_range_returns_400() {
         assert_error(
             &response,
             StatusCode::BAD_REQUEST,
-            "IAM_INVALID_CODE_VALIDATION",
+            "IDENTITY_INVALID_CODE_VALIDATION",
             "The verification code is invalid.",
         );
     }
@@ -655,7 +658,7 @@ async fn verify_finds_the_account_with_different_email_casing() {
     assert_error(
         &response,
         StatusCode::BAD_REQUEST,
-        "IAM_INVALID_CODE_VALIDATION",
+        "IDENTITY_INVALID_CODE_VALIDATION",
         "The verification code is invalid.",
     );
 }
@@ -671,7 +674,7 @@ async fn verify_finds_the_account_with_surrounding_spaces_in_the_email() {
     assert_error(
         &response,
         StatusCode::BAD_REQUEST,
-        "IAM_INVALID_CODE_VALIDATION",
+        "IDENTITY_INVALID_CODE_VALIDATION",
         "The verification code is invalid.",
     );
 }
@@ -687,7 +690,7 @@ async fn verify_with_wrong_code_returns_400_invalid_verification() {
     assert_error(
         &response,
         StatusCode::BAD_REQUEST,
-        "IAM_ACCOUNT_INVALID_VERIFICATION",
+        "IDENTITY_WRONG_VERIFICATION_CODE",
         "Verification process is invalid.",
     );
 }
@@ -734,7 +737,7 @@ async fn register_resend_and_verify_with_the_new_code_while_the_old_one_fails() 
     assert_error(
         &with_the_old_code,
         StatusCode::BAD_REQUEST,
-        "IAM_ACCOUNT_INVALID_VERIFICATION",
+        "IDENTITY_WRONG_VERIFICATION_CODE",
         "Verification process is invalid.",
     );
     assert_eq!(
@@ -763,7 +766,7 @@ fn assert_invalid_verification(response: &TestResponse) {
     assert_error(
         response,
         StatusCode::BAD_REQUEST,
-        "IAM_ACCOUNT_INVALID_VERIFICATION",
+        "IDENTITY_WRONG_VERIFICATION_CODE",
         "Verification process is invalid.",
     );
 }
@@ -772,7 +775,7 @@ fn assert_code_expired(response: &TestResponse) {
     assert_error(
         response,
         StatusCode::BAD_REQUEST,
-        "IAM_VERIFICATION_CODE_EXPIRED",
+        "IDENTITY_VERIFICATION_CODE_EXPIRED",
         "The verification code has expired. Please request a new one.",
     );
 }
@@ -874,7 +877,7 @@ async fn verify_twice_returns_409_already_verified() {
     assert_error(
         &second,
         StatusCode::CONFLICT,
-        "IAM_ACCOUNT_ALREADY_VERIFIED",
+        "IDENTITY_ACCOUNT_ALREADY_VERIFIED",
         "This account is already verified.",
     );
 }
@@ -944,7 +947,7 @@ async fn identify_unknown_returns_404() {
     assert_error(
         &response,
         StatusCode::NOT_FOUND,
-        "IAM_ACCOUNT_NOT_FOUND",
+        "IDENTITY_ACCOUNT_NOT_FOUND",
         "No account was found with the provided information.",
     );
 }
@@ -959,7 +962,7 @@ async fn identify_with_malformed_identifier_returns_404() {
     assert_error(
         &response,
         StatusCode::NOT_FOUND,
-        "IAM_ACCOUNT_NOT_FOUND",
+        "IDENTITY_ACCOUNT_NOT_FOUND",
         "No account was found with the provided information.",
     );
 }
@@ -1132,7 +1135,7 @@ fn assert_rate_limited(response: &TestResponse, retry_after: &str) {
             "title": "Too many requests",
             "status": 429,
             "detail": "Too many requests. Please try again later.",
-            "code": "IAM_RATE_LIMITED",
+            "code": "IDENTITY_RATE_LIMITED",
         })
     );
 }
@@ -1173,7 +1176,7 @@ async fn resend_for_an_unknown_or_malformed_email_returns_404() {
         assert_error(
             &response,
             StatusCode::NOT_FOUND,
-            "IAM_ACCOUNT_NOT_FOUND",
+            "IDENTITY_ACCOUNT_NOT_FOUND",
             "No account was found with the provided information.",
         );
     }
@@ -1190,7 +1193,7 @@ async fn resend_for_a_verified_account_returns_409_already_verified() {
     assert_error(
         &response,
         StatusCode::CONFLICT,
-        "IAM_ACCOUNT_ALREADY_VERIFIED",
+        "IDENTITY_ACCOUNT_ALREADY_VERIFIED",
         "This account is already verified.",
     );
 }

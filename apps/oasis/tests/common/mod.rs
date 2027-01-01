@@ -6,7 +6,7 @@
 //! `oasis::build_app_with` with the production adapters, except for a fixed
 //! verification code (`FixedVerificationCodeAdapter`), a spy instead of the
 //! SMTP delivery (`SpyVerificationCodeDeliveryAdapter`), and accounts in
-//! memory (`InMemoryAccountAdapter`, as with `IAM_STORE=memory`).
+//! memory (`InMemoryAccountAdapter`, as with `IDENTITY_STORE=memory`).
 //! `app_resending()` is the same app with a sequence of codes, so that a
 //! resend draws a code other than the registration's, and with the spy of
 //! the delivery in the test's hands. `app_at(clock)` is `app()` on a clock
@@ -280,7 +280,7 @@ pub fn assert_unauthenticated(response: &TestResponse) {
             "type": "/problems/unauthorized",
             "title": "Unauthorized",
             "status": 401,
-            "code": "IAM_UNAUTHENTICATED",
+            "code": "IDENTITY_UNAUTHENTICATED",
         })
     );
 }

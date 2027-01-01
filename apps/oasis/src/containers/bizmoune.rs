@@ -42,7 +42,7 @@ use std::{
 };
 
 /// The outbound adapters of `bizmoune`. The composition root builds them
-/// (`production`, with the account repository of `IAM_STORE`, the SMTP
+/// (`production`, with the account repository of `IDENTITY_STORE`, the SMTP
 /// delivery of `SMTP_*` and the HMAC key of `VERIFICATION_CODE_KEY`); a test
 /// can hand in doubles instead, such as a clock it moves.
 pub struct BizmouneAdapters {
@@ -87,7 +87,7 @@ impl BizmouneAdapters {
     }
 }
 
-/// The account repository of `bizmoune` for `store` (`IAM_STORE`). A `Fault` here
+/// The account repository of `bizmoune` for `store` (`IDENTITY_STORE`). A `Fault` here
 /// is a startup failure: `main` reports it.
 pub async fn accounts(store: &Store) -> Result<Arc<dyn AccountRepository>, Fault> {
     Ok(match store {

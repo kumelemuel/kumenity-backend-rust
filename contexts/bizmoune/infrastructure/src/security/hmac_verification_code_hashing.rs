@@ -9,8 +9,9 @@ use std::{fmt, future::ready};
 
 /// Prefix of every message: a digest of this use never matches one of
 /// another use of the same key. `v2` binds the account (`v1` was the code
-/// alone, never released).
-const DOMAIN: &[u8] = b"kumenity:iam:verification-code:v2:";
+/// alone, never released); `v3` is the name of Meseret (R3b, D39): `v2`
+/// started with `kumenity:iam:`, and its codes are no longer valid.
+const DOMAIN: &[u8] = b"meseret:identity:verification-code:v3:";
 
 /// `VerificationCodeHashingService` with HMAC-SHA256 and its own key (D24),
 /// never `JWT_SECRET`: the digest of a code, without the key, cannot be
@@ -143,8 +144,8 @@ mod tests {
 
         assert_eq!(
             hex(digest.as_bytes()),
-            "3c5e1e419a956cfe556529ab493377e0ae5593f8841137e120c792ba63594d82",
-            "HMAC-SHA256(\"{KEY}\", \"kumenity:iam:verification-code:v2:\" + 5u64 BE + \"acc-1\" + \"123456\")"
+            "ab2c7750932625baf2a65052918e80e3fa4a7350a84da61f29a5c6a0b70cbf8f",
+            "HMAC-SHA256(\"{KEY}\", \"meseret:identity:verification-code:v3:\" + 5u64 BE + \"acc-1\" + \"123456\")"
         );
     }
 
