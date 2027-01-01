@@ -62,11 +62,11 @@ pub async fn resend(
             |_| {
                 vec![
                     (
-                        format!("iam:resend:account:minute:{account}"),
+                        format!("identity:resend:account:minute:{account}"),
                         state.limits.per_account_per_minute,
                     ),
                     (
-                        format!("iam:resend:account:hour:{account}"),
+                        format!("identity:resend:account:hour:{account}"),
                         state.limits.per_account_per_hour,
                     ),
                 ]
@@ -118,7 +118,7 @@ mod tests {
     use super::{
         super::testing::{
             SpyFaultReporterAdapter, assert_problem, assert_rate_limited,
-            assert_unexpected_problem, body_of, failing_limiting, max, peer,
+            assert_unexpected_problem, body_of, failing_limiting, max, peer, recording_limiting,
         },
         *,
     };
@@ -468,5 +468,26 @@ mod tests {
         let response = endpoint.post_from(peer(1), spoofed, "b@example.com");
 
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    /// D42: the keys of the limits start with `identity:`, by IP and then by
+    /// account per minute and per hour.
+    #[test]
+    fn the_keys_of_the_limits_start_with_identity() {
+        let (rate_limiting, spy) = recording_limiting();
+        let mut endpoint = endpoint(resent, generous());
+        endpoint.state.rate_limiting = rate_limiting;
+
+        endpoint.post(" Ana@Example.com ");
+
+        let account = text_key("ana@example.com");
+        assert_eq!(
+            spy.keys(),
+            [
+                "identity:resend:ip:192.0.2.1".to_string(),
+                format!("identity:resend:account:minute:{account}"),
+                format!("identity:resend:account:hour:{account}"),
+            ]
+        );
     }
 }

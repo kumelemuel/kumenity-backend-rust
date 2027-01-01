@@ -59,7 +59,7 @@ pub async fn authenticate(
             |ip| {
                 vec![(
                     format!(
-                        "iam:authenticate:identifier:{ip}:{}",
+                        "identity:authenticate:identifier:{ip}:{}",
                         text_key(&command.lookup_key())
                     ),
                     state.limits.per_identifier,
@@ -110,6 +110,7 @@ mod tests {
         super::testing::{
             SpyFaultReporterAdapter, assert_problem, assert_rate_limited,
             assert_unexpected_problem, body_of, failing_limiting, limiting, max, peer,
+            recording_limiting,
         },
         *,
     };
@@ -367,6 +368,28 @@ mod tests {
             StatusCode::UNAUTHORIZED,
             "IAM_CANNOT_AUTHENTICATE",
             "This account is not allowed to sign in at the moment.",
+        );
+    }
+
+    /// D42: the keys of the limits start with `identity:`, by IP and then by
+    /// identifier from that IP.
+    #[test]
+    fn the_keys_of_the_limits_start_with_identity() {
+        let (rate_limiting, spy) = recording_limiting();
+        let mut endpoint = endpoint(sign_in_failed, generous());
+        endpoint.state.rate_limiting = rate_limiting;
+
+        endpoint.post("Ana");
+
+        assert_eq!(
+            spy.keys(),
+            [
+                "identity:authenticate:ip:192.0.2.1".to_string(),
+                format!(
+                    "identity:authenticate:identifier:192.0.2.1:{}",
+                    text_key("ana")
+                ),
+            ]
         );
     }
 }

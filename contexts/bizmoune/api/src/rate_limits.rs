@@ -67,7 +67,8 @@ impl RateLimiting {
             ));
         };
         let ip = ip_key(ip);
-        let limits = std::iter::once((format!("iam:{route}:ip:{ip}"), per_ip)).chain(others(&ip));
+        let limits =
+            std::iter::once((format!("identity:{route}:ip:{ip}"), per_ip)).chain(others(&ip));
         for (key, limit) in limits {
             match self.rate_limiter.attempt(&key, limit).await {
                 Ok(RateDecision::Allowed) => {}
