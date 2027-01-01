@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# Imagen del servidor (`apps/server`, binario `app`).
+# Imagen del `oasis` (`apps/oasis`, binario `oasis`).
 #
 # La toolchain sale de rust-toolchain.toml (la nightly fijada), no de una
 # imagen de Rust: rustup se instala sin toolchain por defecto y
@@ -36,15 +36,15 @@ RUN cargo chef prepare --recipe-path recipe.json
 
 FROM toolchain AS builder
 COPY --from=planner /build/recipe.json recipe.json
-RUN cargo chef cook --release --locked --package app --recipe-path recipe.json
+RUN cargo chef cook --release --locked --package oasis --recipe-path recipe.json
 COPY . .
-RUN cargo build --release --locked --package app --bin app
+RUN cargo build --release --locked --package oasis --bin oasis
 
 FROM gcr.io/distroless/cc-debian13:nonroot
-COPY --from=builder /build/target/release/app /usr/local/bin/app
+COPY --from=builder /build/target/release/oasis /usr/local/bin/oasis
 USER nonroot:nonroot
 EXPOSE 3000
 # El binario hace la prueba: la imagen no tiene shell ni curl.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
-    CMD ["/usr/local/bin/app", "healthcheck"]
-ENTRYPOINT ["/usr/local/bin/app"]
+    CMD ["/usr/local/bin/oasis", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/oasis"]

@@ -36,7 +36,7 @@ services:
       timeout: 5s
       retries: 20
 
-  app:
+  oasis:
     build: .
     image: kumenity-backend:dev
     depends_on:
