@@ -211,6 +211,21 @@ después de la prueba de JOSE, [`docs/spikes/jose.md`](../spikes/jose.md)):**
   verificará los dos. Los tokens asimétricos lo actualizan de la 9, sobre
   ring, a una versión con el backend `aws_lc_rs` (D46).
 
+*(2027-01-01)* **Tokens asimétricos sobre el login actual (decisión D47 de
+`docs/roadmap.md`), hechos:**
+
+- Las claves privadas RSA del `oasis`, de 2048 bits o más, son los `.pem`
+  de `OASIS_SIGNING_KEYS_DIR`; el `kid` es la huella de RFC 7638, y
+  `OASIS_ACTIVE_SIGNING_KEY_ID` dice cuál firma. El JWKS, con todas, está
+  en `GET /.well-known/jwks.json`, que será el `jwks_uri` del proveedor.
+- El token de acceso sigue RFC 9068: `typ` `at+jwt`, con `iss`, `exp`,
+  `aud`, `sub`, `client_id`, `iat` y `jti`. Mientras las villages no sean
+  clientes OIDC, `iss`, `aud` y `client_id` son `OASIS_ISSUER_URL`; la
+  audiencia por village de la tercera condición llega con el login OIDC.
+- La rotación de la segunda condición funciona así: la clave vieja sigue en
+  el directorio, y verifica, hasta que vence el último token que firmó.
+  `JWT_SECRET` desapareció.
+
 ### 2. Emisor fijo
 
 El servidor de comunidad solo acepta como emisor (`iss`) al hub de kumenity.

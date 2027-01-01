@@ -11,7 +11,11 @@
 > `amenope-*` y los tipos de `docs/nombres.md`) y R4b (la ruta `POST
 > /villages/register`, los códigos `DIRECTORY_*`, la tabla `village_entries`, las
 > variables `DIRECTORY_STORE` y `DIRECTORY_DATABASE_URL` y la base `amenope`), que
-> esta instantánea ya nombra. No es válida para el producto: es anterior a ADR 0003
+> esta instantánea ya nombra. *(2027-01-01)* Tampoco es válida para el token
+> desde el punto 5 (D47 de [`docs/roadmap.md`](roadmap.md)): ya no es HS256
+> con `JWT_SECRET`, sino RS256 con el perfil de RFC 9068, las claves de
+> `OASIS_SIGNING_KEYS_DIR` y el JWKS en `GET /.well-known/jwks.json`. Lo que
+> esta instantánea dice de `JWT_SECRET` (§4, §6 y §7) quedó superado. No es válida para el producto: es anterior a ADR 0003
 > a 0006, que rediseñaron la federación, los pillars, la comunicación entre
 > villages y los nombres (el producto se llama Meseret). Lo vigente está en
 > [`docs/vision.md`](vision.md), [`docs/roadmap.md`](roadmap.md) y
