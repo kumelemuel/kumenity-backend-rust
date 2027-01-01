@@ -17,8 +17,9 @@ use amenope_infrastructure_postgres::PostgresVillageEntryAdapter;
 use common::{fresh_database, on_runtime};
 use sqlx::{Connection, PgConnection, migrate::Migrate};
 
-/// Las migraciones anteriores al renombre: la tabla todavía es `communities`.
-const BEFORE_THE_RENAME: usize = 2;
+/// La versión de la migración del renombre: las anteriores dejan la tabla
+/// `communities`.
+const RENAME: i64 = 20270101000000;
 
 #[test]
 #[ignore = "necesita Postgres: TEST_DATABASE_URL (tests/common/mod.rs)"]
@@ -33,7 +34,11 @@ fn a_row_saved_before_the_rename_is_a_village_entry_after_it() {
             .ensure_migrations_table()
             .await
             .expect("invariante: la tabla de migraciones se crea");
-        for migration in all.iter().take(BEFORE_THE_RENAME) {
+        assert!(
+            all.iter().any(|migration| migration.version == RENAME),
+            "invariante: la migración del renombre existe"
+        );
+        for migration in all.iter().filter(|migration| migration.version < RENAME) {
             connection
                 .apply(migration)
                 .await
@@ -59,6 +64,22 @@ fn a_row_saved_before_the_rename_is_a_village_entry_after_it() {
         .await
         .expect("invariante: la consulta del catálogo responde");
         assert_eq!(tables, (None, Some("village_entries".to_string())));
+        let mut constraints: Vec<String> = sqlx::query_scalar(
+            "SELECT conname::text FROM pg_constraint \
+             WHERE conrelid = 'village_entries'::regclass",
+        )
+        .fetch_all(&mut connection)
+        .await
+        .expect("invariante: la consulta del catálogo responde");
+        constraints.sort();
+        assert_eq!(
+            constraints,
+            [
+                "village_entries_pkey",
+                "village_entries_slug_key",
+                "village_entries_version_check"
+            ]
+        );
         let found = adapter
             .find_by_slug("rust-chile")
             .await

@@ -242,6 +242,7 @@ siguiente:
 | adaptadores `{Tecnología}CommunityAdapter` | `{Tecnología}VillageEntryAdapter` |
 | `POST /communities/create` | `POST /villages/register` |
 | tabla `communities` | `village_entries` |
+| prefijos de las bases de prueba `iam_test_` y `communities_test_` | `bizmoune_test_` (R3b) y `amenope_test_` (R4b) |
 | `JWT_SECRET` | Se elimina con los tokens asimétricos |
 
 Las migraciones ya aplicadas no se renombran ni se editan.

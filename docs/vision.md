@@ -16,8 +16,8 @@ Este documento no toma decisiones nuevas. Si choca con un ADR, manda el ADR.
 **Nombres.** Cada pieza se llama por su nombre en inglés, el de
 [`docs/nombres.md`](nombres.md), que es la fuente de verdad. «Comunidad»
 nombra aquí solo al grupo de personas; lo que instala y opera ese grupo es su
-`village`. Desde R4b, el código usa los nombres nuevos; el repositorio
-conserva el suyo hasta R5.
+`village`. Desde R4b, el código usa los nombres nuevos, salvo los de R5: el
+repositorio, las imágenes y los textos que todavía dicen «Kumenity».
 
 ---
 

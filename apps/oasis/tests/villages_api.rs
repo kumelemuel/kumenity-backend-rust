@@ -343,7 +343,14 @@ async fn there_is_no_route_to_list_communities() {
     let app = app().await;
     let auth = format!("Bearer {}", valid_token_for(ACCOUNT_ID));
 
-    for path in ["/villages", "/villages/public", "/villages/list"] {
+    for path in [
+        "/communities",
+        "/communities/public",
+        "/communities/list",
+        "/villages",
+        "/villages/public",
+        "/villages/list",
+    ] {
         let request = Request::get(path)
             .header(header::AUTHORIZATION, &auth)
             .body("".into())
