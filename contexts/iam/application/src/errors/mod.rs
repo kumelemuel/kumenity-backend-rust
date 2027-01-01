@@ -1,9 +1,9 @@
 pub mod already_verified;
-pub mod cannot_authenticate;
+pub mod authentication_not_allowed;
 pub mod code_expired;
 pub mod conflict;
-pub mod invalid_verification;
-pub mod login_failed;
 pub mod not_found;
+pub mod sign_in_failed;
 pub mod unauthenticated;
 pub mod validation;
+pub mod wrong_verification_code;

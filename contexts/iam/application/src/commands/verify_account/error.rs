@@ -1,6 +1,6 @@
 use super::super::super::errors::{
-    already_verified::AlreadyVerified, code_expired::CodeExpired,
-    invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
+    already_verified::AlreadyVerified, code_expired::CodeExpired, not_found::NotFound,
+    validation::Validation, wrong_verification_code::WrongVerificationCode,
 };
 
 /// Closed error contract (ERR-2): only the leaves this use case produces.
@@ -8,7 +8,7 @@ use super::super::super::errors::{
 pub enum VerifyAccountError {
     NotFound(NotFound<VerifyAccountResource>),
     Validation(Validation<VerifyAccountField>),
-    InvalidVerification(InvalidVerification),
+    WrongVerificationCode(WrongVerificationCode),
     CodeExpired(CodeExpired),
     AlreadyVerified(AlreadyVerified),
 }
@@ -37,9 +37,9 @@ impl From<Validation<VerifyAccountField>> for VerifyAccountError {
     }
 }
 
-impl From<InvalidVerification> for VerifyAccountError {
-    fn from(leaf: InvalidVerification) -> Self {
-        Self::InvalidVerification(leaf)
+impl From<WrongVerificationCode> for VerifyAccountError {
+    fn from(leaf: WrongVerificationCode) -> Self {
+        Self::WrongVerificationCode(leaf)
     }
 }
 

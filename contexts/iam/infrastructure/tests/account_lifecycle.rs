@@ -289,7 +289,7 @@ fn wrong_code_keeps_account_registered_and_unable_to_sign_in() {
     assert!(
         matches!(
             error,
-            Failure::Expected(VerifyAccountError::InvalidVerification(_))
+            Failure::Expected(VerifyAccountError::WrongVerificationCode(_))
         ),
         "{error:?}"
     );
@@ -298,7 +298,7 @@ fn wrong_code_keeps_account_registered_and_unable_to_sign_in() {
     assert!(
         matches!(
             sign_in,
-            Failure::Expected(AuthenticateAccountError::CannotAuthenticate(_))
+            Failure::Expected(AuthenticateAccountError::AuthenticationNotAllowed(_))
         ),
         "{sign_in:?}"
     );
@@ -307,7 +307,7 @@ fn wrong_code_keeps_account_registered_and_unable_to_sign_in() {
 }
 
 #[test]
-fn verified_account_with_wrong_password_fails_with_login_failed() {
+fn verified_account_with_wrong_password_fails_with_sign_in_failed() {
     let iam = iam();
     iam.register_ana();
     iam.verify_with(iam.delivered_code("ana@example.com"))
@@ -318,7 +318,7 @@ fn verified_account_with_wrong_password_fails_with_login_failed() {
     assert!(
         matches!(
             error,
-            Failure::Expected(AuthenticateAccountError::LoginFailed(_))
+            Failure::Expected(AuthenticateAccountError::SignInFailed(_))
         ),
         "{error:?}"
     );

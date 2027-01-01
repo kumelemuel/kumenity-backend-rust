@@ -16,8 +16,8 @@ use iam_application::{
         VerifyAccountResponse,
     },
     errors::{
-        already_verified::AlreadyVerified, code_expired::CodeExpired,
-        invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
+        already_verified::AlreadyVerified, code_expired::CodeExpired, not_found::NotFound,
+        validation::Validation, wrong_verification_code::WrongVerificationCode,
     },
     ports::inbound::verify_account_use_case::VerifyAccountUseCase,
 };
@@ -74,7 +74,7 @@ pub async fn verify(
         Err(Failure::Expected(error)) => match error {
             VerifyAccountError::NotFound(leaf) => not_found(leaf),
             VerifyAccountError::Validation(leaf) => validation(leaf),
-            VerifyAccountError::InvalidVerification(leaf) => invalid_verification(leaf),
+            VerifyAccountError::WrongVerificationCode(leaf) => wrong_verification_code(leaf),
             VerifyAccountError::CodeExpired(leaf) => code_expired(leaf),
             VerifyAccountError::AlreadyVerified(leaf) => already_verified(leaf),
         },
@@ -99,7 +99,7 @@ fn validation(leaf: Validation<VerifyAccountField>) -> Response {
     }
 }
 
-fn invalid_verification(_leaf: InvalidVerification) -> Response {
+fn wrong_verification_code(_leaf: WrongVerificationCode) -> Response {
     Problem::validation(codes::IAM_ACCOUNT_INVALID_VERIFICATION_MESSAGE)
         .with_code(codes::IAM_ACCOUNT_INVALID_VERIFICATION)
         .into_response()
@@ -330,9 +330,9 @@ mod tests {
     }
 
     #[test]
-    fn an_invalid_verification_returns_400_iam_account_invalid_verification() {
+    fn a_wrong_verification_code_returns_400_iam_account_invalid_verification() {
         assert_problem(
-            respond(|| Err(Failure::expected(InvalidVerification))),
+            respond(|| Err(Failure::expected(WrongVerificationCode))),
             StatusCode::BAD_REQUEST,
             "IAM_ACCOUNT_INVALID_VERIFICATION",
             "Verification process is invalid.",

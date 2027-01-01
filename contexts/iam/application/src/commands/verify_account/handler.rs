@@ -1,8 +1,8 @@
 use super::{
     super::super::{
         errors::{
-            already_verified::AlreadyVerified, code_expired::CodeExpired,
-            invalid_verification::InvalidVerification, not_found::NotFound, validation::Validation,
+            already_verified::AlreadyVerified, code_expired::CodeExpired, not_found::NotFound,
+            validation::Validation, wrong_verification_code::WrongVerificationCode,
         },
         ports::{
             inbound::verify_account_use_case::VerifyAccountUseCase,
@@ -34,7 +34,7 @@ const SAVE_ATTEMPTS: usize = 3;
 /// of the account (D25), and a lost one would give a sixth try.
 ///
 /// Deviation from ERR-2, accepted: ERR-2 keeps the leaves for aborts that
-/// leave no state, and here `InvalidVerification` and `CodeExpired` come
+/// leave no state, and here `WrongVerificationCode` and `CodeExpired` come
 /// after a save. The failed attempt is the change of state D25 asks for, not
 /// a side effect, and D21/D29 fix the 400: moving it to
 /// `VerifyAccountResponse` would make `api` turn a success into a 400.
@@ -118,7 +118,7 @@ impl VerifyAccountUseCase for VerifyAccountHandler {
                 let (account, answer) = match confirmation {
                     Confirmation::Confirmed(account) => (account, Ok(VerifyAccountResponse)),
                     Confirmation::WrongCode(account) => {
-                        (account, Err(Failure::expected(InvalidVerification)))
+                        (account, Err(Failure::expected(WrongVerificationCode)))
                     }
                     // D29: the attempt that spends the code answers as an
                     // expired one.
@@ -255,13 +255,13 @@ mod tests {
         );
     }
 
-    fn assert_invalid_verification(result: &Outcome) {
+    fn assert_wrong_verification_code(result: &Outcome) {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(VerifyAccountError::InvalidVerification(
-                    InvalidVerification
-                )))
+                Err(Failure::Expected(
+                    VerifyAccountError::WrongVerificationCode(WrongVerificationCode)
+                ))
             ),
             "{result:?}"
         );
@@ -375,16 +375,16 @@ mod tests {
 
     /// D25: the failed attempt is saved before answering.
     #[test]
-    fn a_wrong_code_is_invalid_verification_and_saves_the_attempt() {
+    fn a_wrong_code_is_wrong_verification_code_and_saves_the_attempt() {
         let repo = pending();
 
         let result = verify_with(repo.clone(), with("john@example.com", WRONG));
 
-        assert_invalid_verification(&result);
+        assert_wrong_verification_code(&result);
         assert_eq!(stored_failed_attempts(&repo), 1);
     }
 
-    /// D25, D29: attempts 1 to 4 are `InvalidVerification`; the fifth, the
+    /// D25, D29: attempts 1 to 4 are `WrongVerificationCode`; the fifth, the
     /// one that spends the code, is `CodeExpired`. Each one is saved.
     #[test]
     fn the_fifth_wrong_code_in_a_row_is_code_expired() {
@@ -393,7 +393,7 @@ mod tests {
         for attempt in 1..MAX_FAILED_ATTEMPTS {
             let result = verify_with(repo.clone(), with("john@example.com", WRONG));
 
-            assert_invalid_verification(&result);
+            assert_wrong_verification_code(&result);
             assert_eq!(stored_failed_attempts(&repo), attempt);
         }
         let fifth = verify_with(repo.clone(), with("john@example.com", WRONG));
@@ -439,7 +439,7 @@ mod tests {
     }
 
     /// D21: verifying an account already verified is `AlreadyVerified`,
-    /// not the `InvalidVerification` of a wrong code.
+    /// not the `WrongVerificationCode` of a wrong code.
     #[test]
     fn fails_with_already_verified_when_account_is_already_verified() {
         let repo = pending();
@@ -483,7 +483,7 @@ mod tests {
 
         let result = verify_with(repo.clone(), with("john@example.com", WRONG));
 
-        assert_invalid_verification(&result);
+        assert_wrong_verification_code(&result);
         assert_eq!(stored_failed_attempts(&repo), 1);
     }
 

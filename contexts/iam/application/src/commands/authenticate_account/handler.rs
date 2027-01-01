@@ -1,6 +1,8 @@
 use super::{
     super::super::{
-        errors::{cannot_authenticate::CannotAuthenticate, login_failed::LoginFailed},
+        errors::{
+            authentication_not_allowed::AuthenticationNotAllowed, sign_in_failed::SignInFailed,
+        },
         ports::{
             inbound::authenticate_account_use_case::AuthenticateAccountUseCase,
             outbound::{
@@ -12,7 +14,7 @@ use super::{
     AuthenticateAccountCommand, AuthenticateAccountError, AuthenticateAccountResponse,
 };
 use iam_domain::{
-    errors::{CannotAuthenticate as AccountCannotAuthenticate, UsernameError},
+    errors::{CannotAuthenticate, UsernameError},
     model::account::{hashed_password::HashedPassword, username::Username},
 };
 use kernel::{BoxFuture, Failure};
@@ -22,7 +24,7 @@ use std::sync::Arc;
 /// aggregate whether it can sign in and issues the token.
 ///
 /// An unknown or malformed username and a wrong password are the same answer,
-/// `LoginFailed`, and cost the same (D6).
+/// `SignInFailed`, and cost the same (D6).
 pub struct AuthenticateAccountHandler {
     account_repository: Arc<dyn AccountRepository>,
     password_hasher: Arc<dyn PasswordHashingService>,
@@ -69,7 +71,7 @@ impl AuthenticateAccountUseCase for AuthenticateAccountHandler {
                         .verify(cmd.password.as_str(), &self.decoy_hash)
                         .await?,
                 );
-                return Err(Failure::expected(LoginFailed));
+                return Err(Failure::expected(SignInFailed));
             };
 
             if !self
@@ -77,13 +79,13 @@ impl AuthenticateAccountUseCase for AuthenticateAccountHandler {
                 .verify(cmd.password.as_str(), account.password())
                 .await?
             {
-                return Err(Failure::expected(LoginFailed));
+                return Err(Failure::expected(SignInFailed));
             }
 
             // Domain error → flat leaf of the contract (ERR-2).
             account
                 .authenticate()
-                .map_err(|AccountCannotAuthenticate| Failure::expected(CannotAuthenticate))?;
+                .map_err(|CannotAuthenticate| Failure::expected(AuthenticationNotAllowed))?;
 
             let token = self.access_tokens.issue(account.id().as_str()).await?;
 
@@ -161,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn fails_with_login_failed_when_account_does_not_exist() {
+    fn fails_with_sign_in_failed_when_account_does_not_exist() {
         // The decoy is the hash of the password sent, so its verification
         // answers `true`: the handler has to discard the outcome.
         let use_case = AuthenticateAccountHandler::new(
@@ -176,8 +178,8 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(AuthenticateAccountError::LoginFailed(
-                    LoginFailed
+                Err(Failure::Expected(AuthenticateAccountError::SignInFailed(
+                    SignInFailed
                 )))
             ),
             "{result:?}"
@@ -211,7 +213,7 @@ mod tests {
     /// decoy is the hash of the password sent, so the handler has to discard
     /// its outcome.
     #[test]
-    fn fails_with_login_failed_when_identifier_is_malformed() {
+    fn fails_with_sign_in_failed_when_identifier_is_malformed() {
         let use_case = AuthenticateAccountHandler::new(
             Arc::new(FakeAccountAdapter::containing([dummy_account(
                 AccountStatus::Active,
@@ -226,8 +228,8 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(AuthenticateAccountError::LoginFailed(
-                    LoginFailed
+                Err(Failure::Expected(AuthenticateAccountError::SignInFailed(
+                    SignInFailed
                 )))
             ),
             "{result:?}"
@@ -349,8 +351,8 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(AuthenticateAccountError::LoginFailed(
-                    LoginFailed
+                Err(Failure::Expected(AuthenticateAccountError::SignInFailed(
+                    SignInFailed
                 )))
             ),
             "{result:?}"
@@ -358,10 +360,10 @@ mod tests {
     }
 
     /// The password before the status: an inactive account with a wrong
-    /// password is `LoginFailed`, so the answer does not reveal that the
+    /// password is `SignInFailed`, so the answer does not reveal that the
     /// account exists and is not active (D6).
     #[test]
-    fn fails_with_login_failed_when_an_inactive_account_gets_a_wrong_password() {
+    fn fails_with_sign_in_failed_when_an_inactive_account_gets_a_wrong_password() {
         let use_case = AuthenticateAccountHandler::new(
             Arc::new(FakeAccountAdapter::containing([dummy_account(
                 AccountFactory::pending(123_123),
@@ -376,8 +378,8 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(Failure::Expected(AuthenticateAccountError::LoginFailed(
-                    LoginFailed
+                Err(Failure::Expected(AuthenticateAccountError::SignInFailed(
+                    SignInFailed
                 )))
             ),
             "{result:?}"
@@ -385,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn fails_when_account_cannot_authenticate() {
+    fn fails_with_authentication_not_allowed_when_account_is_not_active() {
         let use_case = AuthenticateAccountHandler::new(
             Arc::new(FakeAccountAdapter::containing([dummy_account(
                 AccountFactory::pending(123_123),
@@ -401,7 +403,7 @@ mod tests {
             matches!(
                 result,
                 Err(Failure::Expected(
-                    AuthenticateAccountError::CannotAuthenticate(CannotAuthenticate)
+                    AuthenticateAccountError::AuthenticationNotAllowed(AuthenticationNotAllowed)
                 ))
             ),
             "{result:?}"
