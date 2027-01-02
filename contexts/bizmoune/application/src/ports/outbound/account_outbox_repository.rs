@@ -20,6 +20,8 @@ pub trait AccountOutboxRepository: Send + Sync {
     /// Un evento que el almacén ya no puede reconstituir (un dato corrupto)
     /// no hace fallar a los demás: vuelve en `unreadable`, con su id y la
     /// causa, sin el dato, y su turno también corre. Cuenta en el `limit`.
+    /// Un evento de un tipo que esta versión no conoce no se toma: es de una
+    /// versión más nueva.
     fn claim_due<'a>(
         &'a self,
         now: SystemTime,

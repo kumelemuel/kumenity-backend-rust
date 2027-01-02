@@ -64,26 +64,24 @@ fn a_row_saved_before_the_rename_is_a_village_entry_after_it() {
         .await
         .expect("invariante: la consulta del catálogo responde");
         assert_eq!(tables, (None, Some("village_entries".to_string())));
-        // Solo estas tres, por nombre: desde PostgreSQL 18, `pg_constraint`
-        // también lista los `NOT NULL` de cada columna, con nombres propios.
-        let renamed = [
-            "village_entries_pkey",
-            "village_entries_slug_key",
-            "village_entries_version_check",
-        ];
-        let constraints: Vec<String> = sqlx::query_scalar(
+        // Sin los `NOT NULL` (`contype = 'n'`): desde PostgreSQL 18,
+        // `pg_constraint` también los lista, uno por columna.
+        let mut constraints: Vec<String> = sqlx::query_scalar(
             "SELECT conname::text FROM pg_constraint \
-             WHERE conrelid = 'village_entries'::regclass",
+             WHERE conrelid = 'village_entries'::regclass AND contype <> 'n'",
         )
         .fetch_all(&mut connection)
         .await
         .expect("invariante: la consulta del catálogo responde");
-        for name in renamed {
-            assert!(
-                constraints.iter().any(|constraint| constraint == name),
-                "falta {name} en {constraints:?}"
-            );
-        }
+        constraints.sort();
+        assert_eq!(
+            constraints,
+            [
+                "village_entries_pkey",
+                "village_entries_slug_key",
+                "village_entries_version_check"
+            ]
+        );
         let found = adapter
             .find_by_slug("rust-chile")
             .await

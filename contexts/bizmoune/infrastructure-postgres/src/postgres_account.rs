@@ -435,14 +435,21 @@ fn outbox_id(id: u64) -> Result<i64, Fault> {
 /// Lo pendiente: ni procesado ni apartado.
 const PENDING: &str = "processed_at IS NULL AND set_aside_at IS NULL";
 
+/// Los tipos de evento que esta versión sabe leer: `claim_due` solo toma
+/// esos. Uno desconocido lo escribió una versión más nueva (un despliegue
+/// escalonado): se deja para ella, sin apartarlo ni borrar su secreto.
+const KNOWN_KINDS: &str = "kind IN ('verification_code_issued')";
+
 /// Una fila que `claim_due` tomó: el evento, o por qué no se lee, sin el
-/// dato (ERR-4).
+/// dato (ERR-4). Solo es ilegible lo que no pasa sus value objects: un
+/// error al decodificar la fila es del esquema (el código y la migración no
+/// coinciden), valdría para todas, y es `Fault` de todo el `claim_due`.
 fn claimed(row: &PgRow) -> Result<Result<AccountOutboxEntry, UnreadableAccountOutboxEntry>, Fault> {
-    let id: i64 = row.try_get("id").map_err(fault)?;
-    let id = u64::try_from(id).map_err(|_| Fault::new("dato corrupto: id de outbox negativo"))?;
-    Ok(OutboxRow::from_row(row)
-        .map_err(fault)
-        .and_then(OutboxRow::into_entry)
+    let row = OutboxRow::from_row(row).map_err(fault)?;
+    let id =
+        u64::try_from(row.id).map_err(|_| Fault::new("dato corrupto: id de outbox negativo"))?;
+    Ok(row
+        .into_entry()
         .map_err(|cause| UnreadableAccountOutboxEntry {
             id,
             cause: cause.detail().to_string(),
@@ -486,7 +493,7 @@ impl AccountOutboxRepository for PostgresAccountOutboxAdapter {
             let rows: Vec<PgRow> = sqlx::query(&format!(
                 "UPDATE account_outbox SET due_at = $2 \
                  WHERE id IN (SELECT id FROM account_outbox \
-                 WHERE {PENDING} AND (due_at IS NULL OR due_at <= $1) \
+                 WHERE {PENDING} AND {KNOWN_KINDS} AND (due_at IS NULL OR due_at <= $1) \
                  ORDER BY id LIMIT $3 FOR UPDATE SKIP LOCKED) \
                  RETURNING {OUTBOX_COLUMNS}"
             ))
@@ -586,6 +593,8 @@ impl AccountOutboxRepository for PostgresAccountOutboxAdapter {
 
     fn purge_processed<'a>(&'a self, before: SystemTime) -> BoxFuture<'a, Result<u64, Fault>> {
         Box::pin(async move {
+            // Un solo `DELETE`: con la purga cada hora, cada uno borra una
+            // hora de eventos (D49 anota cuándo pasar a lotes).
             Ok(
                 sqlx::query("DELETE FROM account_outbox WHERE processed_at < $1")
                     .bind(OffsetDateTime::from(before))

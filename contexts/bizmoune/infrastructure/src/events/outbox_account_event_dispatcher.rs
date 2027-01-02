@@ -122,7 +122,8 @@ impl OutboxAccountEventDispatcher {
     /// One pass over the events due now. Fails with the `Fault` of the outbox
     /// (to take, set aside, mark or schedule); the `Fault` of a subscriber is
     /// reported and the event scheduled again. An event the outbox cannot
-    /// read is set aside, and only then reported. Runs on tokio with its timers: each
+    /// read is set aside after the readable ones are handed, and only then
+    /// reported. Runs on tokio with its timers: each
     /// event has `EVENT_TIMEOUT`.
     pub async fn dispatch_due(&self) -> Result<Dispatched, Fault> {
         self.dispatch(|| false).await
@@ -138,16 +139,6 @@ impl OutboxAccountEventDispatcher {
             claimed: claim.len(),
             ..Dispatched::default()
         };
-        for unreadable in claim.unreadable {
-            self.outbox
-                .set_aside(unreadable.id, &unreadable.cause, now)
-                .await?;
-            self.faults.report(&Fault::new(format!(
-                "outbox: event {} is unreadable and was set aside: {}",
-                unreadable.id, unreadable.cause
-            )));
-            dispatched.set_aside += 1;
-        }
         for entry in claim.entries {
             if stopping() {
                 break;
@@ -176,6 +167,20 @@ impl OutboxAccountEventDispatcher {
                     dispatched.failed += 1;
                 }
             }
+        }
+        // After the readable ones: a `Fault` here does not hold them back.
+        for unreadable in claim.unreadable {
+            if stopping() {
+                break;
+            }
+            self.outbox
+                .set_aside(unreadable.id, &unreadable.cause, self.clock.now())
+                .await?;
+            self.faults.report(&Fault::new(format!(
+                "outbox: event {} is unreadable and was set aside: {}",
+                unreadable.id, unreadable.cause
+            )));
+            dispatched.set_aside += 1;
         }
         Ok(dispatched)
     }
@@ -749,7 +754,10 @@ mod tests {
         );
         assert_eq!(later, Dispatched::default());
         assert_eq!(subscriber.received(), ana.pending_events());
-        assert_eq!(accounts.set_aside_events(), [(1, CORRUPT.to_string())]);
+        assert_eq!(
+            accounts.set_aside_events(),
+            [(1, CORRUPT.to_string(), start())]
+        );
         assert_eq!(
             faults.reported(),
             [format!(
@@ -758,20 +766,25 @@ mod tests {
         );
     }
 
-    /// A `Fault` setting an unreadable event aside is the pass's, and nothing
-    /// is reported: it is reported once, when it is set aside.
+    /// A `Fault` setting an unreadable event aside is the pass's, and the
+    /// event is not reported as unreadable: that happens once, when it is set
+    /// aside. The readable events of the pass were handed before it.
     #[tokio::test]
-    async fn a_fault_setting_aside_is_returned_and_not_reported() {
+    async fn a_fault_setting_aside_is_returned_after_the_readable_events() {
         let accounts = FakeAccountAdapter::empty()
             .failing_on(AccountOperation::SetAside)
             .with_unreadable_event(CORRUPT);
-        let (_subscriber, faults, dispatcher) = over_fake(&accounts);
+        let ana = created("ana");
+        accounts.insert(&ana).await.expect("inserts");
+        let (subscriber, faults, dispatcher) = over_fake(&accounts);
 
         let result = dispatcher.dispatch_due().await;
 
         assert!(result.is_err(), "{result:?}");
         assert!(faults.reported().is_empty(), "{:?}", faults.reported());
         assert!(accounts.set_aside_events().is_empty());
+        assert_eq!(subscriber.received(), ana.pending_events());
+        assert_eq!(accounts.processed_events(), 1);
     }
 
     /// Waits, on tokio's paused clock, until `subscriber` got `count` events,
@@ -853,47 +866,74 @@ mod tests {
         assert_eq!(pending.len(), 1);
     }
 
+    /// Waits, on tokio's paused clock, while the loop makes a few passes.
+    async fn a_few_passes() {
+        tokio::time::sleep(POLL * 3).await;
+    }
+
     /// The loop purges when it starts, and again only once `PURGE_EVERY`
-    /// went by on the clock; a `Fault` of the purge is reported, and the
-    /// loop goes on delivering.
+    /// went by on the clock, with the retention it was given.
     #[tokio::test(start_paused = true)]
     async fn run_purges_when_it_starts_and_then_every_purge_interval() {
-        let accounts = FakeAccountAdapter::empty().failing_on(AccountOperation::PurgeProcessed);
+        let retention = Duration::from_secs(60);
+        let accounts = FakeAccountAdapter::empty();
         let subscriber = Arc::new(SpyAccountEventSubscriber::new());
         let clock = Arc::new(FakeClockAdapter::at(start()));
-        let faults = Arc::new(SpyFaultReporterAdapter::new());
         let dispatcher = Arc::new(OutboxAccountEventDispatcher::new(
             Arc::new(accounts.outbox_adapter()),
             vec![subscriber.clone()],
             clock.clone(),
-            faults.clone(),
-            DEFAULT_RETENTION,
+            Arc::new(SpyFaultReporterAdapter::new()),
+            retention,
         ));
+        accounts.insert(&created("ana")).await.expect("inserts");
+        dispatcher.dispatch_due().await.expect("dispatches");
+        clock.advance(retention * 2);
+        accounts.insert(&created("bea")).await.expect("inserts");
+        dispatcher.dispatch_due().await.expect("dispatches");
         let (stop, stopped) = watch::channel(false);
 
         let running = tokio::spawn({
             let dispatcher = dispatcher.clone();
             async move { dispatcher.run(stopped).await }
         });
-        tokio::time::sleep(POLL * 3).await;
+        a_few_passes().await;
+        // "ana" went when it started; "bea" was processed just now.
+        let when_it_started = accounts.processed_events();
         clock.advance(PURGE_EVERY - Duration::from_secs(1));
-        tokio::time::sleep(POLL * 3).await;
-        let before_the_interval = accounts.purges();
+        a_few_passes().await;
+        // "bea" is old enough, but the next purge is not due yet.
+        let before_the_interval = accounts.processed_events();
         clock.advance(Duration::from_secs(1));
-        tokio::time::sleep(POLL * 3).await;
+        a_few_passes().await;
+        let after_the_interval = accounts.processed_events();
+        stop.send(true).expect("the loop listens");
+        running.await.expect("does not panic");
+
+        assert_eq!(
+            (when_it_started, before_the_interval, after_the_interval),
+            (1, 1, 0)
+        );
+    }
+
+    /// A `Fault` of the purge is reported, and the loop goes on delivering.
+    #[tokio::test(start_paused = true)]
+    async fn run_reports_a_fault_of_the_purge_and_goes_on_delivering() {
+        let accounts = FakeAccountAdapter::empty().failing_on(AccountOperation::PurgeProcessed);
+        let (subscriber, faults, dispatcher) = over_fake(&accounts);
+        let dispatcher = Arc::new(dispatcher);
+        let (stop, stopped) = watch::channel(false);
+
+        let running = tokio::spawn({
+            let dispatcher = dispatcher.clone();
+            async move { dispatcher.run(stopped).await }
+        });
+        a_few_passes().await;
         accounts.insert(&created("ana")).await.expect("inserts");
         until_received(&subscriber, 1).await;
         stop.send(true).expect("the loop listens");
         running.await.expect("does not panic");
 
-        assert_eq!(before_the_interval, [start() - DEFAULT_RETENTION]);
-        assert_eq!(
-            accounts.purges(),
-            [
-                start() - DEFAULT_RETENTION,
-                start() + PURGE_EVERY - DEFAULT_RETENTION
-            ]
-        );
-        assert_eq!(faults.reported(), ["fake repository outage"; 2]);
+        assert_eq!(faults.reported(), ["fake repository outage"]);
     }
 }

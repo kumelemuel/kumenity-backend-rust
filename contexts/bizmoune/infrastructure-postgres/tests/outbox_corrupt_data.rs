@@ -111,17 +111,107 @@ fn an_event_with_an_invalid_email_is_unreadable_and_the_next_one_is_claimed() {
     });
 }
 
+/// D49: un tipo que esta versión no conoce lo escribió una más nueva (un
+/// despliegue escalonado). No se toma ni se aparta: queda pendiente, con su
+/// código sellado, para la versión que lo sabe leer.
 #[test]
 #[ignore = "necesita Postgres: TEST_DATABASE_URL (tests/common/mod.rs)"]
-fn an_event_of_an_unknown_kind_is_unreadable_and_the_next_one_is_claimed() {
+fn an_event_of_an_unknown_kind_is_left_for_a_newer_version() {
     on_runtime(async {
-        let (adapter, _connection) = with_the_first_event_corrupted(
-            "kind = 'tipo-inventado'",
-            &["account_outbox_kind_check"],
-        )
-        .await;
+        let (adapter, mut connection) =
+            with_the_first_event_corrupted("kind = 'tipo-nuevo'", &["account_outbox_kind_check"])
+                .await;
 
-        only_bea_is_readable(&adapter, "tipo-inventado").await;
+        let claim = adapter
+            .outbox()
+            .claim_due(now(), now() + Duration::from_secs(60), 10)
+            .await
+            .expect("claim_due responde");
+
+        assert!(claim.unreadable.is_empty(), "{claim:?}");
+        assert_eq!(
+            claim
+                .entries
+                .iter()
+                .map(|entry| entry.id)
+                .collect::<Vec<_>>(),
+            [2]
+        );
+        let untouched: (bool, bool, bool) = sqlx::query_as(
+            "SELECT due_at IS NULL, sealed_code IS NOT NULL, set_aside_at IS NULL \
+             FROM account_outbox WHERE id = 1",
+        )
+        .fetch_one(&mut connection)
+        .await
+        .expect("invariante: la fila de ana existe");
+        assert_eq!(untouched, (true, true, true));
+    });
+}
+
+/// Un ilegible cuenta en el `limit` y su turno corre como el de cualquier
+/// otro: no vuelve hasta que vence.
+#[test]
+#[ignore = "necesita Postgres: TEST_DATABASE_URL (tests/common/mod.rs)"]
+fn an_unreadable_event_counts_in_the_limit_and_keeps_its_lease() {
+    on_runtime(async {
+        let (adapter, _connection) =
+            with_the_first_event_corrupted("email = 'no-es-un-email'", &[]).await;
+        let outbox = adapter.outbox();
+        let lease = Duration::from_secs(60);
+
+        let first = outbox
+            .claim_due(now(), now() + lease, 1)
+            .await
+            .expect("claims");
+        let during = outbox
+            .claim_due(
+                now() + lease - Duration::from_secs(1),
+                now() + lease * 2,
+                10,
+            )
+            .await
+            .expect("claims");
+        let after = outbox
+            .claim_due(now() + lease, now() + lease * 3, 10)
+            .await
+            .expect("claims");
+
+        assert_eq!((first.unreadable.len(), first.entries.len()), (1, 0));
+        assert_eq!((during.unreadable.len(), during.entries.len()), (0, 1));
+        assert_eq!((after.unreadable.len(), after.entries.len()), (1, 0));
+    });
+}
+
+/// Procesado o apartado, no los dos; y una causa va siempre con su momento.
+#[test]
+#[ignore = "necesita Postgres: TEST_DATABASE_URL (tests/common/mod.rs)"]
+fn the_table_refuses_an_event_both_processed_and_set_aside_or_a_cause_without_time() {
+    on_runtime(async {
+        let (adapter, mut connection) = with_the_first_event_corrupted("email = email", &[]).await;
+        adapter
+            .outbox()
+            .mark_processed(1, now())
+            .await
+            .expect("mark_processed responde");
+
+        assert_eq!(
+            refused(
+                &mut connection,
+                "UPDATE account_outbox SET set_aside_at = now(), set_aside_cause = 'x' WHERE id = 1"
+            )
+            .await
+            .as_deref(),
+            Some("account_outbox_settled_check")
+        );
+        assert_eq!(
+            refused(
+                &mut connection,
+                "UPDATE account_outbox SET set_aside_at = now(), sealed_code = NULL WHERE id = 2"
+            )
+            .await
+            .as_deref(),
+            Some("account_outbox_set_aside_check")
+        );
     });
 }
 
@@ -164,4 +254,14 @@ fn a_set_aside_unreadable_event_keeps_its_cause_and_is_not_claimed_again() {
         .expect("invariante: la fila de ana existe");
         assert_eq!(row, (Some(cause), true));
     });
+}
+
+/// La restricción que rechaza `update`, o `None` si el error no trae una.
+async fn refused(connection: &mut PgConnection, update: &str) -> Option<String> {
+    sqlx::query(update)
+        .execute(connection)
+        .await
+        .expect_err("la restricción lo rechaza")
+        .into_database_error()
+        .and_then(|error| error.constraint().map(str::to_owned))
 }

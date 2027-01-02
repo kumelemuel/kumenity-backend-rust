@@ -1,4 +1,4 @@
--- Un evento del outbox que no se puede leer se aparta (D48, pendientes):
+-- Un evento del outbox que no se puede leer se aparta (D49, pendientes de D48):
 -- `set_aside_at` dice cuándo, y `set_aside_cause`, por qué, sin el dato. No
 -- se vuelve a tomar, su código sellado se borra y la purga no lo borra: queda
 -- para una persona.

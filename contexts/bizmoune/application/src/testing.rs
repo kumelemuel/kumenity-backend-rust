@@ -109,8 +109,6 @@ struct FakeStore {
     last_outbox_id: u64,
     /// `failing_claims(n)`: cuántos `claim_due` más responden `Fault`.
     failing_claims: usize,
-    /// El corte de cada `purge_processed`, también de las que fallan.
-    purges: Vec<SystemTime>,
 }
 
 impl FakeStore {
@@ -156,9 +154,10 @@ enum OutboxState {
     Unreadable(String),
     /// Procesado en ese instante; lo secreto ya se borró (D48).
     Processed(SystemTime),
-    /// Apartado, con su causa; lo secreto ya se borró.
+    /// Apartado en `at`, con su causa; lo secreto ya se borró.
     SetAside {
         cause: String,
+        at: SystemTime,
     },
 }
 
@@ -267,16 +266,27 @@ impl FakeAccountAdapter {
             .collect()
     }
 
-    /// Los eventos apartados del outbox, con su causa, en orden de escritura.
-    pub fn set_aside_events(&self) -> Vec<(u64, String)> {
+    /// Los eventos apartados del outbox, con su causa y cuándo se
+    /// apartaron, en orden de escritura.
+    pub fn set_aside_events(&self) -> Vec<(u64, String, SystemTime)> {
         self.lock()
             .outbox
             .iter()
             .filter_map(|record| match &record.state {
-                OutboxState::SetAside { cause } => Some((record.id, cause.clone())),
+                OutboxState::SetAside { cause, at } => Some((record.id, cause.clone(), *at)),
                 _ => None,
             })
             .collect()
+    }
+
+    /// Cuántos eventos procesados quedan en el outbox (los que la purga no
+    /// borró todavía).
+    pub fn processed_events(&self) -> usize {
+        self.lock()
+            .outbox
+            .iter()
+            .filter(|record| matches!(record.state, OutboxState::Processed(_)))
+            .count()
     }
 
     /// Además, un evento pendiente que el almacén ya no reconstituye (un dato
@@ -285,12 +295,6 @@ impl FakeAccountAdapter {
     pub fn with_unreadable_event(self, cause: &str) -> Self {
         self.lock().push(OutboxState::Unreadable(cause.to_string()));
         self
-    }
-
-    /// El corte de cada `purge_processed` pedido, en orden, también de los
-    /// que fallaron.
-    pub fn purges(&self) -> Vec<SystemTime> {
-        self.lock().purges.clone()
     }
 
     /// Desde ahora, los próximos `times` `claim_due` responden `Fault` (una
@@ -530,7 +534,7 @@ impl AccountOutboxRepository for FakeAccountOutboxAdapter {
         &'a self,
         id: u64,
         cause: &'a str,
-        _at: SystemTime,
+        at: SystemTime,
     ) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
             let mut store = self.store(AccountOperation::SetAside)?;
@@ -539,6 +543,7 @@ impl AccountOutboxRepository for FakeAccountOutboxAdapter {
             if record.state.is_pending() {
                 record.state = OutboxState::SetAside {
                     cause: cause.to_string(),
+                    at,
                 };
             }
             Ok(())
@@ -547,11 +552,6 @@ impl AccountOutboxRepository for FakeAccountOutboxAdapter {
 
     fn purge_processed<'a>(&'a self, before: SystemTime) -> BoxFuture<'a, Result<u64, Fault>> {
         Box::pin(async move {
-            self.store
-                .lock()
-                .expect("invariante: mutex sin envenenar")
-                .purges
-                .push(before);
             let mut store = self.store(AccountOperation::PurgeProcessed)?;
             let kept = store.outbox.len();
             store.outbox.retain(
@@ -1197,6 +1197,42 @@ mod tests {
         }
 
         use bizmoune_domain::model::account::account_factory::AccountFactory;
+
+        /// Un evento ilegible vuelve aparte, cuenta en el `limit` y su turno
+        /// corre como el de cualquier otro (contrato de `claim_due`). En
+        /// memoria no hay ilegibles, así que esto lo prueban el doble y
+        /// Postgres (`outbox_corrupt_data.rs`), no la batería.
+        #[test]
+        fn an_unreadable_event_counts_in_the_limit_and_keeps_its_lease() {
+            let at = |seconds| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            let accounts = FakeAccountAdapter::empty().with_unreadable_event("dato corrupto");
+            let ana = Account::create(
+                AccountId::new("id-ana".into()),
+                AccountFactory::draft("ana".into(), "ana@example.com".into(), "password123")
+                    .expect("a valid draft"),
+                HashedPassword::new(FIXED_HASH_PREFIX.to_string() + "ana").expect("a valid hash"),
+                CodeDigest::new([1; CodeDigest::LEN]),
+                SealedCode::new(vec![1; 34]),
+                at(0),
+            );
+            block_on(accounts.insert(&ana)).expect("inserts");
+            let outbox = accounts.outbox_adapter();
+
+            let first = block_on(outbox.claim_due(at(1), at(61), 1)).expect("claims");
+            let during = block_on(outbox.claim_due(at(60), at(120), 10)).expect("claims");
+            let after = block_on(outbox.claim_due(at(61), at(121), 10)).expect("claims");
+
+            assert_eq!(
+                first.unreadable,
+                [UnreadableAccountOutboxEntry {
+                    id: 1,
+                    cause: "dato corrupto".into()
+                }]
+            );
+            assert!(first.entries.is_empty());
+            assert_eq!((during.unreadable.len(), during.entries.len()), (0, 1));
+            assert_eq!((after.unreadable.len(), after.entries.len()), (1, 0));
+        }
 
         /// D26: the rival only overtakes the save of its own account; a save
         /// of another one follows the contract and leaves the rival queued.

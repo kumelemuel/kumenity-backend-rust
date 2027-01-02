@@ -149,14 +149,24 @@ fn a_set_aside_event_no_longer_keeps_the_sealed_code_and_keeps_its_cause() {
             .expect("set_aside responde");
 
         assert_eq!(sealed_codes(&mut connection).await, [None]);
-        let set_aside: Vec<(Option<String>, bool)> =
-            sqlx::query_as("SELECT set_aside_cause, processed_at IS NULL FROM account_outbox")
-                .fetch_all(&mut connection)
-                .await
-                .expect("invariante: el outbox se lee");
+        let set_aside: Vec<(Option<String>, bool, Option<i64>)> = sqlx::query_as(
+            "SELECT set_aside_cause, processed_at IS NULL, \
+             EXTRACT(EPOCH FROM set_aside_at)::BIGINT FROM account_outbox",
+        )
+        .fetch_all(&mut connection)
+        .await
+        .expect("invariante: el outbox se lee");
+        let at = now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("invariante: después de 1970")
+            .as_secs();
         assert_eq!(
             set_aside,
-            [(Some("dato corrupto: prueba".to_string()), true)]
+            [(
+                Some("dato corrupto: prueba".to_string()),
+                true,
+                Some(i64::try_from(at).expect("invariante: cabe en i64"))
+            )]
         );
     });
 }
