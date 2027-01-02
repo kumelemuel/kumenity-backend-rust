@@ -24,7 +24,7 @@
 > nunca en claro, y lo borra al procesar el evento. Las filas procesadas
 > todavía no se purgan: es un pendiente de D48, y si crecen sin control, el
 > disparador de *bloat* de la tabla de sesiones vale también para esta.
-> *(2027-01-02)* **Ya se purgan** (D49, #PR): las procesadas se borran
+> *(2027-01-02)* **Ya se purgan** (D49, #123): las procesadas se borran
 > después de `IDENTITY_OUTBOX_RETENTION_DAYS` (7 días por defecto). Una fila
 > que no se lee se aparta con su causa y queda. La decisión no cambia.
 
