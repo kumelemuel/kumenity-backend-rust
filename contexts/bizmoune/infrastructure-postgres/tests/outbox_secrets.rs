@@ -112,10 +112,11 @@ fn a_processed_event_no_longer_keeps_the_sealed_code() {
         let claimed = outbox
             .claim_due(now(), now() + Duration::from_secs(60), 10)
             .await
-            .expect("claim_due responde");
+            .expect("claim_due responde")
+            .entries;
 
         outbox
-            .mark_processed(claimed[0].id)
+            .mark_processed(claimed[0].id, now())
             .await
             .expect("mark_processed responde");
 
@@ -126,6 +127,47 @@ fn a_processed_event_no_longer_keeps_the_sealed_code() {
                 .await
                 .expect("invariante: el outbox se lee");
         assert_eq!(processed, [true]);
+    });
+}
+
+#[test]
+#[ignore = "necesita Postgres: TEST_DATABASE_URL (tests/common/mod.rs)"]
+fn a_set_aside_event_no_longer_keeps_the_sealed_code_and_keeps_its_cause() {
+    on_runtime(async {
+        let (adapter, mut connection) = adapter_and_connection().await;
+        adapter.insert(&created()).await.expect("el alta se guarda");
+        let outbox = adapter.outbox();
+        let claimed = outbox
+            .claim_due(now(), now() + Duration::from_secs(60), 10)
+            .await
+            .expect("claim_due responde")
+            .entries;
+
+        outbox
+            .set_aside(claimed[0].id, "dato corrupto: prueba", now())
+            .await
+            .expect("set_aside responde");
+
+        assert_eq!(sealed_codes(&mut connection).await, [None]);
+        let set_aside: Vec<(Option<String>, bool, Option<i64>)> = sqlx::query_as(
+            "SELECT set_aside_cause, processed_at IS NULL, \
+             EXTRACT(EPOCH FROM set_aside_at)::BIGINT FROM account_outbox",
+        )
+        .fetch_all(&mut connection)
+        .await
+        .expect("invariante: el outbox se lee");
+        let at = now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("invariante: después de 1970")
+            .as_secs();
+        assert_eq!(
+            set_aside,
+            [(
+                Some("dato corrupto: prueba".to_string()),
+                true,
+                Some(i64::try_from(at).expect("invariante: cabe en i64"))
+            )]
+        );
     });
 }
 

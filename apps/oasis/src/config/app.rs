@@ -1,6 +1,7 @@
 use crate::config::{
     access_token::AccessTokenConfig, error::ConfigError, outbox_key::OutboxKey,
-    rate_limit::RateLimitConfig, smtp, store::Store, verification_code::VerificationCodeKey,
+    outbox_retention::OutboxRetention, rate_limit::RateLimitConfig, smtp, store::Store,
+    verification_code::VerificationCodeKey,
 };
 use bizmoune_infrastructure_smtp::SmtpSettings;
 
@@ -17,6 +18,9 @@ pub struct AppConfig {
     /// (`IDENTITY_OUTBOX_KEY`, D48), distinta de `VERIFICATION_CODE_KEY`.
     /// Su `Debug` no la muestra.
     pub outbox_key: OutboxKey,
+    /// Cuánto queda en el outbox de `bizmoune` un evento procesado antes de
+    /// que la purga lo borre (`IDENTITY_OUTBOX_RETENTION_DAYS`, D48).
+    pub outbox_retention: OutboxRetention,
     /// Dónde persiste `bizmoune` (`IDENTITY_STORE`, `IDENTITY_DATABASE_URL`).
     pub identity_store: Store,
     /// Dónde persiste `amenope` (`DIRECTORY_STORE`,
@@ -40,6 +44,7 @@ impl AppConfig {
         let access_tokens = AccessTokenConfig::from_vars(&var)?;
         let verification_code_key = VerificationCodeKey::from_vars(&var)?;
         let outbox_key = OutboxKey::from_vars(&var, &verification_code_key)?;
+        let outbox_retention = OutboxRetention::from_vars(&var)?;
         let identity_store = Store::from_vars(&var, "IDENTITY_STORE", "IDENTITY_DATABASE_URL")?;
         let directory_store = Store::from_vars(&var, "DIRECTORY_STORE", "DIRECTORY_DATABASE_URL")?;
         let smtp = smtp::from_vars(&var)?;
@@ -48,6 +53,7 @@ impl AppConfig {
             access_tokens,
             verification_code_key,
             outbox_key,
+            outbox_retention,
             identity_store,
             directory_store,
             smtp,
@@ -160,6 +166,24 @@ mod tests {
         assert!(matches!(
             result,
             Err(ConfigError::Missing("IDENTITY_OUTBOX_KEY"))
+        ));
+    }
+
+    /// D48: la retención del outbox es opcional (7 días), y una inválida
+    /// no deja arrancar.
+    #[test]
+    fn reads_the_outbox_retention() {
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        let default = AppConfig::from_vars(with_stores(&[])).expect("configuración válida");
+        let given = AppConfig::from_vars(with_stores(&[("IDENTITY_OUTBOX_RETENTION_DAYS", "30")]))
+            .expect("configuración válida");
+        let zero = AppConfig::from_vars(with_stores(&[("IDENTITY_OUTBOX_RETENTION_DAYS", "0")]));
+
+        assert_eq!(default.outbox_retention.duration(), day * 7);
+        assert_eq!(given.outbox_retention.duration(), day * 30);
+        assert!(matches!(
+            zero,
+            Err(ConfigError::Invalid("IDENTITY_OUTBOX_RETENTION_DAYS"))
         ));
     }
 

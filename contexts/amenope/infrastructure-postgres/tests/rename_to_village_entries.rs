@@ -64,9 +64,11 @@ fn a_row_saved_before_the_rename_is_a_village_entry_after_it() {
         .await
         .expect("invariante: la consulta del catálogo responde");
         assert_eq!(tables, (None, Some("village_entries".to_string())));
+        // Sin los `NOT NULL` (`contype = 'n'`): desde PostgreSQL 18,
+        // `pg_constraint` también los lista, uno por columna.
         let mut constraints: Vec<String> = sqlx::query_scalar(
             "SELECT conname::text FROM pg_constraint \
-             WHERE conrelid = 'village_entries'::regclass",
+             WHERE conrelid = 'village_entries'::regclass AND contype <> 'n'",
         )
         .fetch_all(&mut connection)
         .await

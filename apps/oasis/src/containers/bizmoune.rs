@@ -1,6 +1,6 @@
 use crate::config::{
-    access_token::AccessTokenConfig, outbox_key::OutboxKey, rate_limit::RateLimitConfig,
-    store::Store, verification_code::VerificationCodeKey,
+    access_token::AccessTokenConfig, outbox_key::OutboxKey, outbox_retention::OutboxRetention,
+    rate_limit::RateLimitConfig, store::Store, verification_code::VerificationCodeKey,
 };
 use bizmoune_api::{BizmouneApi, rate_limits::RateLimiting};
 use bizmoune_application::{
@@ -195,8 +195,8 @@ pub struct Bizmoune {
 /// Wires the use cases of `bizmoune` on `adapters` and hands them to its api,
 /// with the rate limits of `rate_limits` (D31) on counters in memory, one
 /// set per instance, capped at `rate_limits.max_entries` keys, on the
-/// adapters' clock; and the dispatcher of its outbox, with its subscribers
-/// (D48).
+/// adapters' clock; and the dispatcher of its outbox, with its subscribers,
+/// purging what was processed more than `outbox_retention` ago (D48).
 ///
 /// Fails if the decoy hash cannot be generated: without it, sign-in would
 /// reveal which usernames exist (D6), so the server does not start.
@@ -204,6 +204,7 @@ pub async fn wire(
     adapters: BizmouneAdapters,
     faults: Arc<dyn FaultReporter>,
     rate_limits: RateLimitConfig,
+    outbox_retention: OutboxRetention,
 ) -> Result<Bizmoune, Fault> {
     let BizmouneAdapters {
         accounts,
@@ -231,6 +232,7 @@ pub async fn wire(
         subscribers(code_sealing, code_delivery, clock.clone()),
         clock.clone(),
         faults.clone(),
+        outbox_retention.duration(),
     ));
 
     // Hashed once, with the same adapter and parameters as real

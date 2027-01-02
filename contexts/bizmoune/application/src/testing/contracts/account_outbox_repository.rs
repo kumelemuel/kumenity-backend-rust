@@ -104,21 +104,35 @@ async fn loaded(adapter: &impl AccountRepository, email: &str) -> Account {
 }
 
 /// Lo que se puede tomar en `now`, con un plazo de un minuto, hasta 100.
+/// Con datos que escribió el adaptador, todo se lee.
 async fn claim(outbox: &impl AccountOutboxRepository, now: SystemTime) -> Vec<AccountOutboxEntry> {
-    outbox
+    let claim = outbox
         .claim_due(now, now + Duration::from_secs(60), 100)
         .await
-        .expect("contrato: claim_due no falla con el adaptador sano")
+        .expect("contrato: claim_due no falla con el adaptador sano");
+    assert_eq!(claim.unreadable, Vec::new());
+    claim.entries
+}
+
+async fn mark_processed(outbox: &impl AccountOutboxRepository, id: u64, when: SystemTime) {
+    outbox
+        .mark_processed(id, when)
+        .await
+        .expect("contrato: mark_processed no falla con un id tomado");
+}
+
+async fn purge(outbox: &impl AccountOutboxRepository, before: SystemTime) -> u64 {
+    outbox
+        .purge_processed(before)
+        .await
+        .expect("contrato: purge_processed no falla con el adaptador sano")
 }
 
 /// Toma lo que hay en `now` y lo da por procesado: el outbox queda sin
 /// pendientes.
 async fn drain(adapter: &impl AccountOutboxRepository, now: SystemTime) {
     for entry in claim(adapter, now).await {
-        adapter
-            .mark_processed(entry.id)
-            .await
-            .expect("contrato: mark_processed no falla con un id tomado");
+        mark_processed(adapter, entry.id, now).await;
     }
 }
 
@@ -326,7 +340,8 @@ pub async fn claim_due_answers_in_order_up_to_the_limit<
     let first = outbox
         .claim_due(at(1), at(61), 2)
         .await
-        .expect("contrato: claim_due no falla con el adaptador sano");
+        .expect("contrato: claim_due no falla con el adaptador sano")
+        .entries;
     let rest = claim(&outbox, at(2)).await;
 
     assert_eq!(
@@ -375,10 +390,7 @@ pub async fn a_processed_event_is_never_claimed_again<
     insert(&adapter, &created("ana", 7)).await;
     let claimed = claim(&outbox, at(1)).await;
 
-    outbox
-        .mark_processed(claimed[0].id)
-        .await
-        .expect("contrato: mark_processed no falla con un id tomado");
+    mark_processed(&outbox, claimed[0].id, at(2)).await;
 
     assert_eq!(claim(&outbox, at(3600)).await, Vec::new());
 }
@@ -396,17 +408,105 @@ pub async fn a_processed_event_ignores_a_second_mark_and_a_retry<
     let (adapter, outbox) = new_adapters().await;
     insert(&adapter, &created("ana", 7)).await;
     let claimed = claim(&outbox, at(1)).await;
-    outbox
-        .mark_processed(claimed[0].id)
-        .await
-        .expect("contrato: mark_processed no falla con un id tomado");
+    mark_processed(&outbox, claimed[0].id, at(2)).await;
 
-    let marked_again = outbox.mark_processed(claimed[0].id).await;
+    let marked_again = outbox.mark_processed(claimed[0].id, at(3)).await;
     let retried = outbox.schedule_retry(claimed[0].id, 1, at(2)).await;
+    let set_aside = outbox.set_aside(claimed[0].id, "causa", at(3)).await;
 
     assert!(marked_again.is_ok(), "{marked_again:?}");
     assert!(retried.is_ok(), "{retried:?}");
+    assert!(set_aside.is_ok(), "{set_aside:?}");
     assert_eq!(claim(&outbox, at(3600)).await, Vec::new());
+    // Sigue procesado en `at(2)`: no lo cambió el segundo `mark_processed`,
+    // y el `set_aside` no lo apartó (la purga no borraría uno apartado).
+    assert_eq!(purge(&outbox, at(3)).await, 1);
+}
+
+/// Un evento apartado no se vuelve a tomar nunca, y procesarlo, reintentarlo
+/// o apartarlo otra vez no falla ni lo cambia: otra instancia pudo
+/// adelantarse. La purga no lo borra: queda para una persona.
+pub async fn a_set_aside_event_is_never_claimed_again<
+    R: AccountRepository,
+    O: AccountOutboxRepository,
+    F: Future<Output = (R, O)>,
+>(
+    new_adapters: impl Fn() -> F,
+) {
+    let (adapter, outbox) = new_adapters().await;
+    insert(&adapter, &created("ana", 7)).await;
+    let claimed = claim(&outbox, at(1)).await;
+
+    outbox
+        .set_aside(claimed[0].id, "dato corrupto: prueba", at(2))
+        .await
+        .expect("contrato: set_aside no falla con un id tomado");
+    let marked = outbox.mark_processed(claimed[0].id, at(3)).await;
+    let retried = outbox.schedule_retry(claimed[0].id, 1, at(3)).await;
+    let set_aside_again = outbox.set_aside(claimed[0].id, "otra causa", at(3)).await;
+
+    assert!(marked.is_ok(), "{marked:?}");
+    assert!(retried.is_ok(), "{retried:?}");
+    assert!(set_aside_again.is_ok(), "{set_aside_again:?}");
+    assert_eq!(claim(&outbox, at(3600)).await, Vec::new());
+    assert_eq!(purge(&outbox, at(1_000_000)).await, 0);
+}
+
+/// La purga borra los eventos procesados antes del corte, y solo esos: uno
+/// procesado justo en el corte, y los pendientes, quedan.
+pub async fn the_purge_deletes_only_the_events_processed_before_the_cutoff<
+    R: AccountRepository,
+    O: AccountOutboxRepository,
+    F: Future<Output = (R, O)>,
+>(
+    new_adapters: impl Fn() -> F,
+) {
+    let (adapter, outbox) = new_adapters().await;
+    let cai = created("cai", 3);
+    for account in [created("ana", 1), created("bea", 2), cai.clone()] {
+        insert(&adapter, &account).await;
+    }
+    let claimed = claim(&outbox, at(1)).await;
+    mark_processed(&outbox, claimed[0].id, at(10)).await;
+    mark_processed(&outbox, claimed[1].id, at(20)).await;
+
+    let at_the_cutoff = purge(&outbox, at(20)).await;
+    let again = purge(&outbox, at(20)).await;
+    let after = purge(&outbox, at(21)).await;
+
+    assert_eq!((at_the_cutoff, again, after), (1, 0, 1));
+    assert_eq!(
+        events(&claim(&outbox, at(3600)).await),
+        vec![issued(&cai, 3, at(0))]
+    );
+}
+
+/// Los números no se repiten después de una purga: uno nuevo es mayor que
+/// cualquiera anterior, también que los borrados.
+pub async fn ids_are_not_reused_after_a_purge<
+    R: AccountRepository,
+    O: AccountOutboxRepository,
+    F: Future<Output = (R, O)>,
+>(
+    new_adapters: impl Fn() -> F,
+) {
+    let (adapter, outbox) = new_adapters().await;
+    insert(&adapter, &created("ana", 1)).await;
+    insert(&adapter, &created("bea", 2)).await;
+    let claimed = claim(&outbox, at(1)).await;
+    for entry in &claimed {
+        mark_processed(&outbox, entry.id, at(2)).await;
+    }
+    assert_eq!(purge(&outbox, at(3)).await, 2);
+
+    insert(&adapter, &created("cai", 3)).await;
+
+    let after = claim(&outbox, at(4)).await;
+    assert_eq!(after.len(), 1);
+    assert!(
+        claimed.iter().all(|entry| entry.id < after[0].id),
+        "{claimed:?} {after:?}"
+    );
 }
 
 /// Un evento que falló vuelve en su turno, con sus intentos, y no antes.
@@ -434,7 +534,7 @@ pub async fn a_retried_event_is_due_at_its_retry_time<
     assert_eq!(again[0].attempts, 3);
 }
 
-/// Un id que el outbox no tiene es `Fault`, en las dos operaciones.
+/// Un id que el outbox no tiene es `Fault`, en las tres operaciones.
 pub async fn an_unknown_id_is_a_fault<
     R: AccountRepository,
     O: AccountOutboxRepository,
@@ -444,8 +544,9 @@ pub async fn an_unknown_id_is_a_fault<
 ) {
     let (_accounts, outbox) = new_adapters().await;
 
-    assert!(outbox.mark_processed(4_242).await.is_err());
+    assert!(outbox.mark_processed(4_242, at(10)).await.is_err());
     assert!(outbox.schedule_retry(4_242, 1, at(10)).await.is_err());
+    assert!(outbox.set_aside(4_242, "causa", at(10)).await.is_err());
 }
 
 /// Genera un `#[test]` por caso del contrato de `AccountOutboxRepository`,
@@ -546,6 +647,24 @@ macro_rules! account_outbox_repository_contract {
             $(#[$attribute])*
             fn a_retried_event_is_due_at_its_retry_time() {
                 ($run)(contract::a_retried_event_is_due_at_its_retry_time(|| async { $new_adapters }));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn a_set_aside_event_is_never_claimed_again() {
+                ($run)(contract::a_set_aside_event_is_never_claimed_again(|| async { $new_adapters }));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn the_purge_deletes_only_the_events_processed_before_the_cutoff() {
+                ($run)(contract::the_purge_deletes_only_the_events_processed_before_the_cutoff(|| async { $new_adapters }));
+            }
+
+            #[test]
+            $(#[$attribute])*
+            fn ids_are_not_reused_after_a_purge() {
+                ($run)(contract::ids_are_not_reused_after_a_purge(|| async { $new_adapters }));
             }
 
             #[test]
