@@ -2,7 +2,7 @@ use bizmoune_application::ports::outbound::{
     account_outbox_repository::AccountOutboxRepository,
     account_repository::AccountRepository,
     dtos::{
-        account_outbox_payloads::AccountOutboxEntry,
+        account_outbox_payloads::{AccountOutboxClaim, AccountOutboxEntry},
         account_payloads::{AccountInsertion, AccountSave},
     },
 };
@@ -40,26 +40,39 @@ pub struct InMemoryAccountOutboxAdapter {
 struct Store {
     accounts: HashMap<AccountId, Account>,
     outbox: Vec<OutboxRecord>,
+    /// El número del último evento escrito: no se repite aunque la purga
+    /// borre.
+    last_outbox_id: u64,
 }
 
 /// Un evento del outbox.
 struct OutboxRecord {
     id: u64,
-    /// `None` cuando ya se procesó: lo secreto se borra (D48).
-    event: Option<AccountEvent>,
+    state: OutboxState,
     attempts: u32,
     /// Su turno; `None`, ya.
     due: Option<SystemTime>,
+}
+
+/// En qué está un evento del outbox. Lo que sale de la memoria siempre se
+/// lee: aquí no hay eventos ilegibles.
+enum OutboxState {
+    Pending(AccountEvent),
+    /// Procesado en ese instante; lo secreto ya se borró (D48).
+    Processed(SystemTime),
+    /// Apartado; lo secreto ya se borró. La causa se descarta: un proceso en
+    /// memoria no la conserva para nadie.
+    SetAside,
 }
 
 impl Store {
     /// Escribe en el outbox los eventos pendientes de `account` (D48).
     fn record_events(&mut self, account: &Account) {
         for event in account.pending_events() {
-            let id = u64::try_from(self.outbox.len()).expect("invariante: cabe en u64") + 1;
+            self.last_outbox_id += 1;
             self.outbox.push(OutboxRecord {
-                id,
-                event: Some(event.clone()),
+                id: self.last_outbox_id,
+                state: OutboxState::Pending(event.clone()),
                 attempts: 0,
                 due: None,
             });
@@ -71,6 +84,13 @@ impl Store {
             .iter_mut()
             .find(|record| record.id == id)
             .ok_or_else(|| Fault::new("in-memory repository: id de outbox desconocido"))
+    }
+
+    /// El evento `id` pendiente, para cambiarlo; `None` si ya se procesó o
+    /// se apartó (contrato: queda como está).
+    fn pending(&mut self, id: u64) -> Result<Option<&mut OutboxRecord>, Fault> {
+        let record = self.record(id)?;
+        Ok(matches!(record.state, OutboxState::Pending(_)).then_some(record))
     }
 }
 
@@ -205,35 +225,37 @@ impl AccountOutboxRepository for InMemoryAccountOutboxAdapter {
         now: SystemTime,
         lease_until: SystemTime,
         limit: usize,
-    ) -> BoxFuture<'a, Result<Vec<AccountOutboxEntry>, Fault>> {
+    ) -> BoxFuture<'a, Result<AccountOutboxClaim, Fault>> {
         Box::pin(async move {
             // Tomar y correr el turno bajo el mismo bloqueo: atómico.
             let mut store = self.store();
-            let mut claimed = Vec::new();
+            let mut claim = AccountOutboxClaim::default();
             for record in store.outbox.iter_mut() {
-                if claimed.len() == limit {
+                if claim.len() == limit {
                     break;
                 }
-                let Some(event) = &record.event else {
+                let OutboxState::Pending(event) = &record.state else {
                     continue;
                 };
                 if record.due.is_some_and(|due| due > now) {
                     continue;
                 }
-                claimed.push(AccountOutboxEntry {
+                claim.entries.push(AccountOutboxEntry {
                     id: record.id,
                     event: event.clone(),
                     attempts: record.attempts,
                 });
                 record.due = Some(lease_until);
             }
-            Ok(claimed)
+            Ok(claim)
         })
     }
 
-    fn mark_processed<'a>(&'a self, id: u64) -> BoxFuture<'a, Result<(), Fault>> {
+    fn mark_processed<'a>(&'a self, id: u64, at: SystemTime) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
-            self.store().record(id)?.event = None;
+            if let Some(record) = self.store().pending(id)? {
+                record.state = OutboxState::Processed(at);
+            }
             Ok(())
         })
     }
@@ -245,14 +267,36 @@ impl AccountOutboxRepository for InMemoryAccountOutboxAdapter {
         retry_at: SystemTime,
     ) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
-            let mut store = self.store();
-            let record = store.record(id)?;
-            // Uno ya procesado queda como está (contrato).
-            if record.event.is_some() {
+            if let Some(record) = self.store().pending(id)? {
                 record.attempts = attempts;
                 record.due = Some(retry_at);
             }
             Ok(())
+        })
+    }
+
+    fn set_aside<'a>(
+        &'a self,
+        id: u64,
+        _cause: &'a str,
+        _at: SystemTime,
+    ) -> BoxFuture<'a, Result<(), Fault>> {
+        Box::pin(async move {
+            if let Some(record) = self.store().pending(id)? {
+                record.state = OutboxState::SetAside;
+            }
+            Ok(())
+        })
+    }
+
+    fn purge_processed<'a>(&'a self, before: SystemTime) -> BoxFuture<'a, Result<u64, Fault>> {
+        Box::pin(async move {
+            let mut store = self.store();
+            let kept = store.outbox.len();
+            store.outbox.retain(
+                |record| !matches!(record.state, OutboxState::Processed(at) if at < before),
+            );
+            Ok(u64::try_from(kept - store.outbox.len()).expect("invariante: cabe en u64"))
         })
     }
 }

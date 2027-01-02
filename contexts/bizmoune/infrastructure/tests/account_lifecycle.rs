@@ -45,7 +45,7 @@ use bizmoune_domain::model::account::{
     code_validation::CodeValidation,
 };
 use bizmoune_infrastructure::{
-    events::outbox_account_event_dispatcher::OutboxAccountEventDispatcher,
+    events::outbox_account_event_dispatcher::{DEFAULT_RETENTION, OutboxAccountEventDispatcher},
     persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
     security::{
         aes_gcm_verification_code_sealing::AesGcmVerificationCodeSealingAdapter,
@@ -132,6 +132,7 @@ fn bizmoune() -> Bizmoune {
         ))],
         clock.clone(),
         Arc::new(SpyFaultReporterAdapter::new()),
+        DEFAULT_RETENTION,
     );
     Bizmoune {
         register: RegisterAccountHandler::new(

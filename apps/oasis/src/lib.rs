@@ -5,7 +5,7 @@ mod server;
 
 pub use crate::containers::bizmoune::{AccountStore, BizmouneAdapters};
 use crate::{
-    config::{app::AppConfig, rate_limit::RateLimitConfig},
+    config::{app::AppConfig, outbox_retention::OutboxRetention, rate_limit::RateLimitConfig},
     containers::app::AppContainer,
     server::Server,
 };
@@ -68,8 +68,13 @@ pub async fn build_app(config: &AppConfig) -> Result<Oasis, Fault> {
         code_delivery,
     );
     let village_entry_repository = containers::amenope::repository(&config.directory_store).await?;
-    let container =
-        AppContainer::build(bizmoune, village_entry_repository, config.rate_limits).await?;
+    let container = AppContainer::build(
+        bizmoune,
+        village_entry_repository,
+        config.rate_limits,
+        config.outbox_retention,
+    )
+    .await?;
     Ok(Oasis::of(container))
 }
 
@@ -83,8 +88,13 @@ pub async fn build_app_with(
     bizmoune: BizmouneAdapters,
     rate_limits: RateLimitConfig,
 ) -> Result<Oasis, Fault> {
-    let container =
-        AppContainer::build(bizmoune, containers::amenope::in_memory(), rate_limits).await?;
+    let container = AppContainer::build(
+        bizmoune,
+        containers::amenope::in_memory(),
+        rate_limits,
+        OutboxRetention::default(),
+    )
+    .await?;
     Ok(Oasis::of(container))
 }
 

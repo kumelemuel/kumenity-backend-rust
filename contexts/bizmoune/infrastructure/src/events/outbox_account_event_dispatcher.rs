@@ -6,7 +6,10 @@ use bizmoune_application::ports::{
     },
 };
 use kernel::{Clock, Fault, FaultReporter};
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 use tokio::sync::watch;
 
 /// How many events one pass takes at most.
@@ -22,6 +25,14 @@ pub const EVENT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const LEASE: Duration = Duration::from_secs(6 * 60);
 /// How long the loop waits when there was nothing to do.
 pub const POLL: Duration = Duration::from_secs(1);
+/// The longest wait of the loop after a `Fault` of the outbox in a row (the
+/// database is down): it starts at `POLL` and doubles up to here.
+pub const MAX_FAULT_WAIT: Duration = Duration::from_secs(60);
+/// How often the loop purges the processed events.
+pub const PURGE_EVERY: Duration = Duration::from_secs(60 * 60);
+/// How long a processed event stays in the outbox when nothing else is said
+/// (`IDENTITY_OUTBOX_RETENTION_DAYS`): 7 days.
+pub const DEFAULT_RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// The first wait after a failed delivery; it doubles with each failure.
 pub const FIRST_RETRY: Duration = Duration::from_secs(1);
 /// The longest wait between two attempts.
@@ -36,15 +47,26 @@ pub fn retry_delay(attempts: u32) -> Duration {
         .map_or(MAX_RETRY, |delay| delay.min(MAX_RETRY))
 }
 
+/// How long the loop waits after `faults` passes in a row that failed with a
+/// `Fault` of the outbox: `POLL`, doubled with each one, and never more than
+/// `MAX_FAULT_WAIT`.
+pub fn fault_wait(faults: u32) -> Duration {
+    let doublings = faults.saturating_sub(1).min(31);
+    POLL.checked_mul(1 << doublings)
+        .map_or(MAX_FAULT_WAIT, |wait| wait.min(MAX_FAULT_WAIT))
+}
+
 /// What one pass did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Dispatched {
-    /// Events taken from the outbox.
+    /// Events taken from the outbox, readable or not.
     pub claimed: usize,
     /// Of those, the ones every subscriber took: processed.
     pub delivered: usize,
     /// Of those, the ones a subscriber failed: scheduled again.
     pub failed: usize,
+    /// Of those, the ones the outbox could not read: set aside.
+    pub set_aside: usize,
 }
 
 /// The dispatcher of the outbox of `Account` (D48): it takes the events that
@@ -61,14 +83,23 @@ pub struct Dispatched {
 /// D48). `apps/oasis` runs its loop (`run`) next to the server and stops it
 /// with the orderly shutdown.
 ///
+/// An event the outbox cannot read (corrupt data) is set aside, with its
+/// cause and without the data, and reported once: it does not hold the
+/// others back. A person looks at it; the purge leaves it.
+///
 /// It is the global handler of tree B for the events (ERR-4.7): the `Fault`
 /// of a subscriber or of the outbox goes to the `FaultReporter`, and the
-/// loop goes on.
+/// loop goes on. After a `Fault` of the outbox it waits longer each time, up
+/// to `MAX_FAULT_WAIT`, and back to `POLL` once a pass works.
+///
+/// Every `PURGE_EVERY` the loop deletes the events processed more than
+/// `retention` ago.
 pub struct OutboxAccountEventDispatcher {
     outbox: Arc<dyn AccountOutboxRepository>,
     subscribers: Vec<Arc<dyn AccountEventSubscriber>>,
     clock: Arc<dyn Clock>,
     faults: Arc<dyn FaultReporter>,
+    retention: Duration,
 }
 
 impl OutboxAccountEventDispatcher {
@@ -77,18 +108,21 @@ impl OutboxAccountEventDispatcher {
         subscribers: Vec<Arc<dyn AccountEventSubscriber>>,
         clock: Arc<dyn Clock>,
         faults: Arc<dyn FaultReporter>,
+        retention: Duration,
     ) -> Self {
         Self {
             outbox,
             subscribers,
             clock,
             faults,
+            retention,
         }
     }
 
     /// One pass over the events due now. Fails with the `Fault` of the outbox
-    /// (to take, mark or schedule); the `Fault` of a subscriber is reported
-    /// and the event scheduled again. Runs on tokio with its timers: each
+    /// (to take, set aside, mark or schedule); the `Fault` of a subscriber is
+    /// reported and the event scheduled again. An event the outbox cannot
+    /// read is set aside, and only then reported. Runs on tokio with its timers: each
     /// event has `EVENT_TIMEOUT`.
     pub async fn dispatch_due(&self) -> Result<Dispatched, Fault> {
         self.dispatch(|| false).await
@@ -99,12 +133,22 @@ impl OutboxAccountEventDispatcher {
     /// come back after their lease.
     async fn dispatch(&self, stopping: impl Fn() -> bool) -> Result<Dispatched, Fault> {
         let now = self.clock.now();
-        let entries = self.outbox.claim_due(now, now + LEASE, BATCH).await?;
+        let claim = self.outbox.claim_due(now, now + LEASE, BATCH).await?;
         let mut dispatched = Dispatched {
-            claimed: entries.len(),
+            claimed: claim.len(),
             ..Dispatched::default()
         };
-        for entry in entries {
+        for unreadable in claim.unreadable {
+            self.outbox
+                .set_aside(unreadable.id, &unreadable.cause, now)
+                .await?;
+            self.faults.report(&Fault::new(format!(
+                "outbox: event {} is unreadable and was set aside: {}",
+                unreadable.id, unreadable.cause
+            )));
+            dispatched.set_aside += 1;
+        }
+        for entry in claim.entries {
             if stopping() {
                 break;
             }
@@ -117,7 +161,9 @@ impl OutboxAccountEventDispatcher {
                 });
             match handed {
                 Ok(()) => {
-                    self.outbox.mark_processed(entry.id).await?;
+                    self.outbox
+                        .mark_processed(entry.id, self.clock.now())
+                        .await?;
                     dispatched.delivered += 1;
                 }
                 Err(fault) => {
@@ -142,27 +188,54 @@ impl OutboxAccountEventDispatcher {
         Ok(())
     }
 
+    /// Deletes the events processed more than `retention` ago, and answers
+    /// how many.
+    pub async fn purge(&self) -> Result<u64, Fault> {
+        let before = self
+            .clock
+            .now()
+            .checked_sub(self.retention)
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        self.outbox.purge_processed(before).await
+    }
+
     /// Dispatches until `stop` says `true` (or its sender is gone): a full
-    /// batch goes on at once, anything else waits `POLL`. It checks `stop`
-    /// between two events, so the stop waits for the event in course, and
-    /// never for a wait.
+    /// batch goes on at once, anything else waits `POLL`, and a `Fault` of
+    /// the outbox waits `fault_wait` of the ones in a row. It purges when it
+    /// starts and then every `PURGE_EVERY` on the clock; a `Fault` of the
+    /// purge is reported and it tries again in `PURGE_EVERY`. It checks
+    /// `stop` between two events, so the stop waits for the event in course,
+    /// and never for a wait.
     pub async fn run(&self, mut stop: watch::Receiver<bool>) {
+        let mut faults_in_a_row: u32 = 0;
+        let mut next_purge = None;
         loop {
             if *stop.borrow() {
                 return;
             }
-            let full = match self.dispatch(|| *stop.borrow()).await {
-                Ok(dispatched) => dispatched.claimed == BATCH,
+            let now = self.clock.now();
+            if next_purge.is_none_or(|at| now >= at) {
+                if let Err(fault) = self.purge().await {
+                    self.faults.report(&fault);
+                }
+                next_purge = Some(now + PURGE_EVERY);
+            }
+            let wait = match self.dispatch(|| *stop.borrow()).await {
+                Ok(dispatched) => {
+                    faults_in_a_row = 0;
+                    if dispatched.claimed == BATCH {
+                        continue;
+                    }
+                    POLL
+                }
                 Err(fault) => {
                     self.faults.report(&fault);
-                    false
+                    faults_in_a_row = faults_in_a_row.saturating_add(1);
+                    fault_wait(faults_in_a_row)
                 }
             };
-            if full {
-                continue;
-            }
             tokio::select! {
-                _ = tokio::time::sleep(POLL) => {}
+                _ = tokio::time::sleep(wait) => {}
                 changed = stop.changed() => {
                     if changed.is_err() {
                         return;
@@ -300,6 +373,7 @@ mod tests {
                 .collect(),
             clock.clone(),
             faults.clone(),
+            DEFAULT_RETENTION,
         );
         Setup {
             accounts,
@@ -367,6 +441,7 @@ mod tests {
             vec![subscriber],
             Arc::new(FakeClockAdapter::at(start())),
             Arc::new(SpyFaultReporterAdapter::new()),
+            DEFAULT_RETENTION,
         );
         (accounts, dispatcher)
     }
@@ -388,7 +463,8 @@ mod tests {
             .outbox_adapter()
             .claim_due(start() + LEASE, start() + LEASE + LEASE, BATCH)
             .await
-            .expect("claims");
+            .expect("claims")
+            .entries;
         assert_eq!(pending.len(), 1);
     }
 
@@ -407,7 +483,8 @@ mod tests {
             .outbox_adapter()
             .claim_due(start() + LEASE, start() + LEASE + LEASE, BATCH)
             .await
-            .expect("claims");
+            .expect("claims")
+            .entries;
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].attempts, 0);
     }
@@ -430,7 +507,7 @@ mod tests {
             Dispatched {
                 claimed: 1,
                 delivered: 1,
-                failed: 0
+                ..Dispatched::default()
             }
         );
         assert_eq!(again, Dispatched::default());
@@ -511,6 +588,7 @@ mod tests {
             vec![subscriber.clone()],
             Arc::new(FakeClockAdapter::at(start())),
             Arc::new(SpyFaultReporterAdapter::new()),
+            DEFAULT_RETENTION,
         );
 
         let result = dispatcher.dispatch_due().await;
@@ -556,6 +634,7 @@ mod tests {
             Vec::new(),
             Arc::new(FakeClockAdapter::at(start())),
             faults.clone(),
+            DEFAULT_RETENTION,
         );
         let (stop, stopped) = watch::channel(false);
         let dispatcher = Arc::new(dispatcher);
@@ -604,5 +683,217 @@ mod tests {
         assert_eq!(dispatched.delivered, 1);
         assert_eq!(rest.delivered, 1);
         assert_eq!(subscriber.received().len(), 2);
+    }
+
+    #[test]
+    fn the_fault_wait_doubles_and_stops_at_a_minute() {
+        let waits: Vec<u64> = [1, 2, 3, 6, 7, 8, u32::MAX]
+            .map(|faults| fault_wait(faults).as_secs())
+            .to_vec();
+
+        assert_eq!(waits, [1, 2, 4, 32, 60, 60, 60]);
+    }
+
+    /// The dispatcher over `accounts` (a `FakeAccountAdapter`), with one
+    /// spy subscriber, on a clock at `start()`.
+    fn over_fake(
+        accounts: &FakeAccountAdapter,
+    ) -> (
+        Arc<SpyAccountEventSubscriber>,
+        Arc<SpyFaultReporterAdapter>,
+        OutboxAccountEventDispatcher,
+    ) {
+        let subscriber = Arc::new(SpyAccountEventSubscriber::new());
+        let faults = Arc::new(SpyFaultReporterAdapter::new());
+        let dispatcher = OutboxAccountEventDispatcher::new(
+            Arc::new(accounts.outbox_adapter()),
+            vec![subscriber.clone()],
+            Arc::new(FakeClockAdapter::at(start())),
+            faults.clone(),
+            DEFAULT_RETENTION,
+        );
+        (subscriber, faults, dispatcher)
+    }
+
+    const CORRUPT: &str = "dato corrupto: email de outbox inválido";
+
+    /// An event the outbox cannot read does not stop the ones after it: it
+    /// is set aside with its cause, reported once, and never taken again.
+    #[tokio::test]
+    async fn an_unreadable_event_is_set_aside_and_the_next_ones_are_delivered() {
+        let accounts = FakeAccountAdapter::empty().with_unreadable_event(CORRUPT);
+        let ana = created("ana");
+        accounts.insert(&ana).await.expect("inserts");
+        let (subscriber, faults, dispatcher) = over_fake(&accounts);
+
+        let dispatched = dispatcher.dispatch_due().await.expect("dispatches");
+        let later = OutboxAccountEventDispatcher::new(
+            Arc::new(accounts.outbox_adapter()),
+            vec![subscriber.clone()],
+            Arc::new(FakeClockAdapter::at(start() + LEASE + LEASE)),
+            faults.clone(),
+            DEFAULT_RETENTION,
+        )
+        .dispatch_due()
+        .await
+        .expect("dispatches");
+
+        assert_eq!(
+            dispatched,
+            Dispatched {
+                claimed: 2,
+                delivered: 1,
+                set_aside: 1,
+                ..Dispatched::default()
+            }
+        );
+        assert_eq!(later, Dispatched::default());
+        assert_eq!(subscriber.received(), ana.pending_events());
+        assert_eq!(accounts.set_aside_events(), [(1, CORRUPT.to_string())]);
+        assert_eq!(
+            faults.reported(),
+            [format!(
+                "outbox: event 1 is unreadable and was set aside: {CORRUPT}"
+            )]
+        );
+    }
+
+    /// A `Fault` setting an unreadable event aside is the pass's, and nothing
+    /// is reported: it is reported once, when it is set aside.
+    #[tokio::test]
+    async fn a_fault_setting_aside_is_returned_and_not_reported() {
+        let accounts = FakeAccountAdapter::empty()
+            .failing_on(AccountOperation::SetAside)
+            .with_unreadable_event(CORRUPT);
+        let (_subscriber, faults, dispatcher) = over_fake(&accounts);
+
+        let result = dispatcher.dispatch_due().await;
+
+        assert!(result.is_err(), "{result:?}");
+        assert!(faults.reported().is_empty(), "{:?}", faults.reported());
+        assert!(accounts.set_aside_events().is_empty());
+    }
+
+    /// Waits, on tokio's paused clock, until `subscriber` got `count` events,
+    /// and answers how long it took, to the 100 ms.
+    async fn until_received(subscriber: &SpyAccountEventSubscriber, count: usize) -> Duration {
+        let started = tokio::time::Instant::now();
+        while subscriber.received().len() < count {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        started.elapsed()
+    }
+
+    /// With the database down, the loop waits longer after each `Fault`, up
+    /// to `MAX_FAULT_WAIT`, instead of one report a second; once the outbox
+    /// answers, it goes back to `POLL`, and the next outage starts again
+    /// from the first wait.
+    #[tokio::test(start_paused = true)]
+    async fn run_waits_longer_after_each_fault_and_goes_back_once_the_outbox_answers() {
+        let accounts = FakeAccountAdapter::empty();
+        accounts.fail_next_claims(10);
+        accounts.insert(&created("ana")).await.expect("inserts");
+        let (subscriber, faults, dispatcher) = over_fake(&accounts);
+        let (stop, stopped) = watch::channel(false);
+        let dispatcher = Arc::new(dispatcher);
+
+        let running = tokio::spawn({
+            let dispatcher = dispatcher.clone();
+            async move { dispatcher.run(stopped).await }
+        });
+        let down = until_received(&subscriber, 1).await;
+        accounts.insert(&created("bea")).await.expect("inserts");
+        let back = until_received(&subscriber, 2).await;
+        accounts.fail_next_claims(1);
+        accounts.insert(&created("cai")).await.expect("inserts");
+        let again = until_received(&subscriber, 3).await;
+        stop.send(true).expect("the loop listens");
+        running.await.expect("does not panic");
+
+        // 1 + 2 + 4 + 8 + 16 + 32 + 60 + 60 + 60 + 60 seconds.
+        let waited: Duration = (1..=10).map(fault_wait).sum();
+        assert_eq!(waited, Duration::from_secs(303));
+        assert!(
+            down >= waited && down < waited + Duration::from_millis(200),
+            "{down:?}"
+        );
+        assert!(back <= POLL + Duration::from_millis(100), "{back:?}");
+        // At most a `POLL` until the next pass fails, then the first wait.
+        let first_again = POLL + fault_wait(1) + Duration::from_millis(100);
+        assert!(again <= first_again, "{again:?}");
+        assert_eq!(faults.reported(), ["fake repository outage"; 11]);
+    }
+
+    /// The purge deletes the events processed more than `retention` ago, and
+    /// only those.
+    #[tokio::test]
+    async fn the_purge_deletes_the_events_processed_more_than_the_retention_ago() {
+        let setup = setup(vec![Arc::new(SpyAccountEventSubscriber::new())]);
+        register(&setup, "ana").await;
+        setup.dispatcher.dispatch_due().await.expect("dispatches");
+        setup.clock.advance(Duration::from_secs(60));
+        register(&setup, "bea").await;
+        setup.dispatcher.dispatch_due().await.expect("dispatches");
+        register(&setup, "cai").await;
+        setup.clock.advance(DEFAULT_RETENTION);
+
+        let purged = setup.dispatcher.purge().await.expect("purges");
+        setup.clock.advance(Duration::from_secs(1));
+        let then = setup.dispatcher.purge().await.expect("purges");
+
+        // "ana", processed a minute before "bea", goes; "bea", processed
+        // exactly the retention ago, goes a second later; "cai" is pending.
+        assert_eq!((purged, then), (1, 1));
+        let pending = setup
+            .accounts
+            .outbox()
+            .claim_due(setup.clock.now(), setup.clock.now() + LEASE, BATCH)
+            .await
+            .expect("claims");
+        assert_eq!(pending.len(), 1);
+    }
+
+    /// The loop purges when it starts, and again only once `PURGE_EVERY`
+    /// went by on the clock; a `Fault` of the purge is reported, and the
+    /// loop goes on delivering.
+    #[tokio::test(start_paused = true)]
+    async fn run_purges_when_it_starts_and_then_every_purge_interval() {
+        let accounts = FakeAccountAdapter::empty().failing_on(AccountOperation::PurgeProcessed);
+        let subscriber = Arc::new(SpyAccountEventSubscriber::new());
+        let clock = Arc::new(FakeClockAdapter::at(start()));
+        let faults = Arc::new(SpyFaultReporterAdapter::new());
+        let dispatcher = Arc::new(OutboxAccountEventDispatcher::new(
+            Arc::new(accounts.outbox_adapter()),
+            vec![subscriber.clone()],
+            clock.clone(),
+            faults.clone(),
+            DEFAULT_RETENTION,
+        ));
+        let (stop, stopped) = watch::channel(false);
+
+        let running = tokio::spawn({
+            let dispatcher = dispatcher.clone();
+            async move { dispatcher.run(stopped).await }
+        });
+        tokio::time::sleep(POLL * 3).await;
+        clock.advance(PURGE_EVERY - Duration::from_secs(1));
+        tokio::time::sleep(POLL * 3).await;
+        let before_the_interval = accounts.purges();
+        clock.advance(Duration::from_secs(1));
+        tokio::time::sleep(POLL * 3).await;
+        accounts.insert(&created("ana")).await.expect("inserts");
+        until_received(&subscriber, 1).await;
+        stop.send(true).expect("the loop listens");
+        running.await.expect("does not panic");
+
+        assert_eq!(before_the_interval, [start() - DEFAULT_RETENTION]);
+        assert_eq!(
+            accounts.purges(),
+            [
+                start() - DEFAULT_RETENTION,
+                start() + PURGE_EVERY - DEFAULT_RETENTION
+            ]
+        );
+        assert_eq!(faults.reported(), ["fake repository outage"; 2]);
     }
 }

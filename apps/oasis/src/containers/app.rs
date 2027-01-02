@@ -1,5 +1,5 @@
 use crate::{
-    config::rate_limit::RateLimitConfig,
+    config::{outbox_retention::OutboxRetention, rate_limit::RateLimitConfig},
     containers::{
         amenope,
         bizmoune::{self, BizmouneAdapters},
@@ -29,12 +29,14 @@ impl AppContainer {
         bizmoune_adapters: BizmouneAdapters,
         village_entry_repository: Arc<dyn VillageEntryRepository>,
         rate_limits: RateLimitConfig,
+        outbox_retention: OutboxRetention,
     ) -> Result<Self, Fault> {
         Self::compose(
             bizmoune_adapters,
             village_entry_repository,
             Arc::new(StderrFaultReporterAdapter),
             rate_limits,
+            outbox_retention,
         )
         .await
     }
@@ -51,6 +53,7 @@ impl AppContainer {
             amenope::in_memory(),
             faults,
             RateLimitConfig::default(),
+            OutboxRetention::default(),
         )
         .await
     }
@@ -60,8 +63,15 @@ impl AppContainer {
         village_entry_repository: Arc<dyn VillageEntryRepository>,
         faults: Arc<dyn FaultReporter>,
         rate_limits: RateLimitConfig,
+        outbox_retention: OutboxRetention,
     ) -> Result<Self, Fault> {
-        let bizmoune = bizmoune::wire(bizmoune_adapters, faults.clone(), rate_limits).await?;
+        let bizmoune = bizmoune::wire(
+            bizmoune_adapters,
+            faults.clone(),
+            rate_limits,
+            outbox_retention,
+        )
+        .await?;
         let amenope = amenope::api(village_entry_repository, faults.clone());
 
         Ok(Self {

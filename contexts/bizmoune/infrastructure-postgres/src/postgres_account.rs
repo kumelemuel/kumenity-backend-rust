@@ -3,7 +3,9 @@ use bizmoune_application::ports::outbound::{
     account_outbox_repository::AccountOutboxRepository,
     account_repository::AccountRepository,
     dtos::{
-        account_outbox_payloads::AccountOutboxEntry,
+        account_outbox_payloads::{
+            AccountOutboxClaim, AccountOutboxEntry, UnreadableAccountOutboxEntry,
+        },
         account_payloads::{AccountInsertion, AccountSave},
     },
 };
@@ -430,18 +432,36 @@ fn outbox_id(id: u64) -> Result<i64, Fault> {
     i64::try_from(id).map_err(|_| Fault::new("id de outbox fuera de rango"))
 }
 
+/// Lo pendiente: ni procesado ni apartado.
+const PENDING: &str = "processed_at IS NULL AND set_aside_at IS NULL";
+
+/// Una fila que `claim_due` tomó: el evento, o por qué no se lee, sin el
+/// dato (ERR-4).
+fn claimed(row: &PgRow) -> Result<Result<AccountOutboxEntry, UnreadableAccountOutboxEntry>, Fault> {
+    let id: i64 = row.try_get("id").map_err(fault)?;
+    let id = u64::try_from(id).map_err(|_| Fault::new("dato corrupto: id de outbox negativo"))?;
+    Ok(OutboxRow::from_row(row)
+        .map_err(fault)
+        .and_then(OutboxRow::into_entry)
+        .map_err(|cause| UnreadableAccountOutboxEntry {
+            id,
+            cause: cause.detail().to_string(),
+        }))
+}
+
 impl PostgresAccountOutboxAdapter {
     /// Después de un `UPDATE` que no tocó ninguna fila pendiente: `Ok` si el
-    /// evento existe y ya se procesó (otra instancia se adelantó, contrato),
-    /// `Fault` si el id no existe.
-    async fn already_processed(&self, id: u64, operation: &str) -> Result<(), Fault> {
-        let processed: Option<bool> =
-            sqlx::query_scalar("SELECT processed_at IS NOT NULL FROM account_outbox WHERE id = $1")
-                .bind(outbox_id(id)?)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(fault)?;
-        match processed {
+    /// evento existe y ya se procesó o se apartó (otra instancia se
+    /// adelantó, contrato), `Fault` si el id no existe.
+    async fn already_settled(&self, id: u64, operation: &str) -> Result<(), Fault> {
+        let settled: Option<bool> = sqlx::query_scalar(&format!(
+            "SELECT NOT ({PENDING}) FROM account_outbox WHERE id = $1"
+        ))
+        .bind(outbox_id(id)?)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(fault)?;
+        match settled {
             Some(true) => Ok(()),
             _ => Err(Fault::new(format!(
                 "{operation} de un id de outbox desconocido"
@@ -452,19 +472,21 @@ impl PostgresAccountOutboxAdapter {
 
 impl AccountOutboxRepository for PostgresAccountOutboxAdapter {
     /// Toma y corre el turno en un solo `UPDATE`, con `FOR UPDATE SKIP
-    /// LOCKED`: dos despachadores a la vez no toman el mismo evento.
+    /// LOCKED`: dos despachadores a la vez no toman el mismo evento. Cada
+    /// fila se reconstituye por su cuenta: una corrupta vuelve en
+    /// `unreadable` y no hace fallar a las demás.
     fn claim_due<'a>(
         &'a self,
         now: SystemTime,
         lease_until: SystemTime,
         limit: usize,
-    ) -> BoxFuture<'a, Result<Vec<AccountOutboxEntry>, Fault>> {
+    ) -> BoxFuture<'a, Result<AccountOutboxClaim, Fault>> {
         Box::pin(async move {
             let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-            let rows: Vec<OutboxRow> = sqlx::query_as(&format!(
+            let rows: Vec<PgRow> = sqlx::query(&format!(
                 "UPDATE account_outbox SET due_at = $2 \
                  WHERE id IN (SELECT id FROM account_outbox \
-                 WHERE processed_at IS NULL AND (due_at IS NULL OR due_at <= $1) \
+                 WHERE {PENDING} AND (due_at IS NULL OR due_at <= $1) \
                  ORDER BY id LIMIT $3 FOR UPDATE SKIP LOCKED) \
                  RETURNING {OUTBOX_COLUMNS}"
             ))
@@ -474,30 +496,35 @@ impl AccountOutboxRepository for PostgresAccountOutboxAdapter {
             .fetch_all(&self.pool)
             .await
             .map_err(fault)?;
-            let mut entries = rows
-                .into_iter()
-                .map(OutboxRow::into_entry)
-                .collect::<Result<Vec<_>, _>>()?;
-            entries.sort_by_key(|entry| entry.id);
-            Ok(entries)
+            let mut claim = AccountOutboxClaim::default();
+            for row in &rows {
+                match claimed(row)? {
+                    Ok(entry) => claim.entries.push(entry),
+                    Err(unreadable) => claim.unreadable.push(unreadable),
+                }
+            }
+            claim.entries.sort_by_key(|entry| entry.id);
+            claim.unreadable.sort_by_key(|unreadable| unreadable.id);
+            Ok(claim)
         })
     }
 
-    /// Marca el evento y borra su código sellado (D48). Uno ya procesado
-    /// queda como está (contrato).
-    fn mark_processed<'a>(&'a self, id: u64) -> BoxFuture<'a, Result<(), Fault>> {
+    /// Marca el evento y borra su código sellado (D48). Uno ya procesado o
+    /// apartado queda como está (contrato).
+    fn mark_processed<'a>(&'a self, id: u64, at: SystemTime) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
-            let updated = sqlx::query(
-                "UPDATE account_outbox SET processed_at = now(), sealed_code = NULL \
-                 WHERE id = $1 AND processed_at IS NULL",
-            )
+            let updated = sqlx::query(&format!(
+                "UPDATE account_outbox SET processed_at = $2, sealed_code = NULL \
+                 WHERE id = $1 AND {PENDING}"
+            ))
             .bind(outbox_id(id)?)
+            .bind(OffsetDateTime::from(at))
             .execute(&self.pool)
             .await
             .map_err(fault)?
             .rows_affected();
             if updated == 0 {
-                return self.already_processed(id, "mark_processed").await;
+                return self.already_settled(id, "mark_processed").await;
             }
             Ok(())
         })
@@ -511,10 +538,10 @@ impl AccountOutboxRepository for PostgresAccountOutboxAdapter {
     ) -> BoxFuture<'a, Result<(), Fault>> {
         Box::pin(async move {
             let attempts = i32::try_from(attempts).unwrap_or(i32::MAX);
-            let updated = sqlx::query(
+            let updated = sqlx::query(&format!(
                 "UPDATE account_outbox SET attempts = $2, due_at = $3 \
-                 WHERE id = $1 AND processed_at IS NULL",
-            )
+                 WHERE id = $1 AND {PENDING}"
+            ))
             .bind(outbox_id(id)?)
             .bind(attempts)
             .bind(OffsetDateTime::from(retry_at))
@@ -523,9 +550,50 @@ impl AccountOutboxRepository for PostgresAccountOutboxAdapter {
             .map_err(fault)?
             .rows_affected();
             if updated == 0 {
-                return self.already_processed(id, "schedule_retry").await;
+                return self.already_settled(id, "schedule_retry").await;
             }
             Ok(())
+        })
+    }
+
+    /// Aparta el evento con su causa y borra su código sellado. Uno ya
+    /// procesado o apartado queda como está (contrato).
+    fn set_aside<'a>(
+        &'a self,
+        id: u64,
+        cause: &'a str,
+        at: SystemTime,
+    ) -> BoxFuture<'a, Result<(), Fault>> {
+        Box::pin(async move {
+            let updated = sqlx::query(&format!(
+                "UPDATE account_outbox \
+                 SET set_aside_at = $2, set_aside_cause = $3, sealed_code = NULL \
+                 WHERE id = $1 AND {PENDING}"
+            ))
+            .bind(outbox_id(id)?)
+            .bind(OffsetDateTime::from(at))
+            .bind(cause)
+            .execute(&self.pool)
+            .await
+            .map_err(fault)?
+            .rows_affected();
+            if updated == 0 {
+                return self.already_settled(id, "set_aside").await;
+            }
+            Ok(())
+        })
+    }
+
+    fn purge_processed<'a>(&'a self, before: SystemTime) -> BoxFuture<'a, Result<u64, Fault>> {
+        Box::pin(async move {
+            Ok(
+                sqlx::query("DELETE FROM account_outbox WHERE processed_at < $1")
+                    .bind(OffsetDateTime::from(before))
+                    .execute(&self.pool)
+                    .await
+                    .map_err(fault)?
+                    .rows_affected(),
+            )
         })
     }
 }
