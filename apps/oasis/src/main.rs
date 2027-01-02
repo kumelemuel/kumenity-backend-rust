@@ -1,6 +1,6 @@
 use infrastructure_stderr::StderrFaultReporterAdapter;
 use kernel::FaultReporter;
-use oasis::{PORT, build_app, config::app::AppConfig, healthcheck, serve};
+use oasis::{PORT, build_app, config::app::AppConfig, healthcheck, serve, shutdown_signal};
 use std::{
     net::{Ipv4Addr, SocketAddr},
     time::Duration,
@@ -38,7 +38,9 @@ async fn main() {
             std::process::exit(1);
         });
 
-    if let Err(e) = serve(listener, app).await {
+    // SIGTERM or SIGINT: the server and the dispatcher of the outbox stop
+    // in order, and the process exits with 0.
+    if let Err(e) = serve(listener, app, shutdown_signal()).await {
         eprintln!("Server error: {e}");
         std::process::exit(1);
     }

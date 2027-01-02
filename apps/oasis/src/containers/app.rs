@@ -8,15 +8,18 @@ use crate::{
 use amenope_api::AmenopeApi;
 use amenope_application::ports::outbound::village_entry_repository::VillageEntryRepository;
 use bizmoune_api::BizmouneApi;
+use bizmoune_infrastructure::events::outbox_account_event_dispatcher::OutboxAccountEventDispatcher;
 use infrastructure_stderr::StderrFaultReporterAdapter;
 use kernel::{Fault, FaultReporter};
 use std::sync::Arc;
 
-/// The apis of every context and the `FaultReporter` of tree B, built by the
-/// composition root (HEX-2): the only place that knows implementations.
+/// The apis of every context, the dispatcher of the outbox of `bizmoune`
+/// (D48) and the `FaultReporter` of tree B, built by the composition root
+/// (HEX-2): the only place that knows implementations.
 #[derive(Clone)]
 pub struct AppContainer {
     pub bizmoune: BizmouneApi,
+    pub bizmoune_events: Arc<OutboxAccountEventDispatcher>,
     pub amenope: AmenopeApi,
     pub faults: Arc<dyn FaultReporter>,
 }
@@ -58,11 +61,12 @@ impl AppContainer {
         faults: Arc<dyn FaultReporter>,
         rate_limits: RateLimitConfig,
     ) -> Result<Self, Fault> {
-        let bizmoune = bizmoune::api(bizmoune_adapters, faults.clone(), rate_limits).await?;
+        let bizmoune = bizmoune::wire(bizmoune_adapters, faults.clone(), rate_limits).await?;
         let amenope = amenope::api(village_entry_repository, faults.clone());
 
         Ok(Self {
-            bizmoune,
+            bizmoune: bizmoune.api,
+            bizmoune_events: bizmoune.events,
             amenope,
             faults,
         })

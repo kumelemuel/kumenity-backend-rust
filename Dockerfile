@@ -10,8 +10,8 @@
 #
 # Configuración solo por variables de entorno (OASIS_SIGNING_KEYS_DIR,
 # OASIS_ACTIVE_SIGNING_KEY_ID, OASIS_ISSUER_URL, JWT_EXPIRATION_TIME,
-# VERIFICATION_CODE_KEY, IDENTITY_STORE, DIRECTORY_STORE y, con `postgres`,
-# sus *_DATABASE_URL; SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_TLS y, si el
+# VERIFICATION_CODE_KEY, IDENTITY_OUTBOX_KEY, IDENTITY_STORE, DIRECTORY_STORE
+# y, con `postgres`, sus *_DATABASE_URL; SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_TLS y, si el
 # servidor las pide, SMTP_USERNAME y SMTP_PASSWORD; opcionales, los
 # RATE_LIMIT_*) y las claves de firma, que se montan en el directorio de
 # OASIS_SIGNING_KEYS_DIR y tiene que poder leer el usuario nonroot (65532):

@@ -4,12 +4,14 @@
 
 mod common;
 
+use bizmoune_application::testing::SpyVerificationCodeDeliveryAdapter;
 use common::*;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
-    time::timeout,
+    sync::oneshot,
+    time::{sleep, timeout},
 };
 
 /// The status line of a raw HTTP/1.1 `POST` to `path` with `body`.
@@ -35,7 +37,11 @@ async fn post_over_tcp(address: std::net::SocketAddr, path: &str, body: &str) ->
 async fn serve_records_the_connection_address_for_the_rate_limits() {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("binds");
     let address = listener.local_addr().expect("has an address");
-    tokio::spawn(oasis::serve(listener, app().await));
+    tokio::spawn(oasis::serve(
+        listener,
+        oasis().await,
+        std::future::pending(),
+    ));
 
     let status = post_over_tcp(
         address,
@@ -45,4 +51,48 @@ async fn serve_records_the_connection_address_for_the_rate_limits() {
     .await;
 
     assert_eq!(status, "HTTP/1.1 404 Not Found");
+}
+
+/// D48: `serve` runs the dispatcher of the outbox next to the server, so a
+/// registration's code arrives without anyone calling it. Once `shutdown`
+/// resolves, the server and the dispatcher stop, and `serve` returns.
+#[tokio::test]
+async fn serve_delivers_the_outbox_and_stops_in_order_on_shutdown() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("binds");
+    let address = listener.local_addr().expect("has an address");
+    let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
+    let (shut_down, shutdown) = oneshot::channel::<()>();
+    let served = tokio::spawn(oasis::serve(
+        listener,
+        oasis_delivering_to(delivery.clone()).await,
+        async move {
+            let _ = shutdown.await;
+        },
+    ));
+
+    let status = post_over_tcp(
+        address,
+        "/auth/register",
+        r#"{"username":"ana","email":"ana@example.com","password":"s3cret-password"}"#,
+    )
+    .await;
+    timeout(Duration::from_secs(5), async {
+        while delivery.deliveries().is_empty() {
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the dispatcher delivers the code");
+    shut_down.send(()).expect("serve is waiting");
+    let stopped = timeout(Duration::from_secs(5), served)
+        .await
+        .expect("serve stops in time")
+        .expect("serve does not panic");
+
+    assert_eq!(status, "HTTP/1.1 201 Created");
+    assert_eq!(
+        delivery.deliveries(),
+        vec![("ana@example.com".to_string(), VERIFICATION_CODE)]
+    );
+    assert!(stopped.is_ok(), "{stopped:?}");
 }

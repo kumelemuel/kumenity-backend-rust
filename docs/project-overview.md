@@ -15,7 +15,7 @@
 > desde el punto 5 (D47 de [`docs/roadmap.md`](roadmap.md)): ya no es HS256
 > con `JWT_SECRET`, sino RS256 con el perfil de RFC 9068, las claves de
 > `OASIS_SIGNING_KEYS_DIR` y el JWKS en `GET /.well-known/jwks.json`. Lo que
-> esta instantánea dice de `JWT_SECRET` (§4, §6 y §7) quedó superado. No es válida para el producto: es anterior a ADR 0003
+> esta instantánea dice de `JWT_SECRET` (§4, §6 y §7) quedó superado. *(2027-01-01)* Tampoco es válida para la entrega del código desde el outbox de `bizmoune` (D48 de [`docs/roadmap.md`](roadmap.md)): el alta y el reenvío dejan el código sellado en `account_outbox` y no entregan dentro de la petición; un despachador dentro del `oasis` lo entrega con reintentos, el reenvío responde 202 aunque falle el SMTP, la desviación de D32 se cerró, `IDENTITY_OUTBOX_KEY` es obligatoria y el binario se apaga en orden con SIGTERM. Lo que esta instantánea dice de la entrega dentro de la petición, de D32 y de la falta de eventos (§3, §4, §6 y §7) quedó superado. No es válida para el producto: es anterior a ADR 0003
 > a 0006, que rediseñaron la federación, los pillars, la comunicación entre
 > villages y los nombres (el producto se llama Meseret). Lo vigente está en
 > [`docs/vision.md`](vision.md), [`docs/roadmap.md`](roadmap.md) y

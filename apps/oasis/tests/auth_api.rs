@@ -38,6 +38,34 @@ async fn register_returns_201_with_uuid_username_and_email() {
     assert_eq!(uuid.matches('-').count(), 4, "uuid: {uuid}");
 }
 
+/// D48, closing D32: the registration queues the code in the outbox and
+/// delivers nothing within the request; the dispatcher delivers it.
+#[tokio::test]
+async fn register_queues_the_code_and_delivers_nothing_within_the_request() {
+    let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
+    let oasis = oasis_resending(
+        delivery.clone(),
+        Arc::new(FakeClockAdapter::at(SystemTime::now())),
+    )
+    .await;
+
+    let response = register(&oasis.router, "ana", "ana@example.com", PASSWORD).await;
+    let delivered_within_the_request = delivery.deliveries();
+    oasis.events.dispatch_due().await.expect("a healthy outbox");
+
+    assert_eq!(
+        response.status,
+        StatusCode::CREATED,
+        "{}",
+        response.raw_body
+    );
+    assert!(delivered_within_the_request.is_empty());
+    assert_eq!(
+        delivery.deliveries(),
+        vec![("ana@example.com".to_string(), RESENT_CODES[0])]
+    );
+}
+
 #[tokio::test]
 async fn register_normalizes_email_to_lowercase_and_trims_username() {
     let app = app().await;
@@ -1140,14 +1168,22 @@ fn assert_rate_limited(response: &TestResponse, retry_after: &str) {
     );
 }
 
-/// D23: 202 without a body, and the new code goes to the account's email.
+/// D23, D48: 202 without a body. The new code is queued in the outbox, not
+/// delivered within the request: it goes to the account's email when the
+/// dispatcher runs.
 #[tokio::test]
-async fn resend_for_an_unverified_account_returns_202_and_delivers_a_new_code() {
+async fn resend_for_an_unverified_account_returns_202_and_queues_a_new_code() {
     let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
-    let app = app_resending(delivery.clone()).await;
-    register(&app, "ana", "Ana@Example.com", PASSWORD).await;
+    let oasis = oasis_resending(
+        delivery.clone(),
+        Arc::new(FakeClockAdapter::at(SystemTime::now())),
+    )
+    .await;
+    register(&oasis.router, "ana", "Ana@Example.com", PASSWORD).await;
 
-    let response = resend(&app, "  ana@example.COM ").await;
+    let response = resend(&oasis.router, "  ana@example.COM ").await;
+    let delivered_within_the_requests = delivery.deliveries();
+    oasis.events.dispatch_due().await.expect("a healthy outbox");
 
     assert_eq!(
         response.status,
@@ -1156,6 +1192,7 @@ async fn resend_for_an_unverified_account_returns_202_and_delivers_a_new_code() 
         response.raw_body
     );
     assert_eq!(response.raw_body, "");
+    assert!(delivered_within_the_requests.is_empty());
     assert_eq!(
         delivery.deliveries(),
         vec![
@@ -1198,25 +1235,70 @@ async fn resend_for_a_verified_account_returns_409_already_verified() {
     );
 }
 
-/// Unlike the registration (D32), a failed delivery is a 500: delivering is
-/// the purpose of resend, and the client has to retry.
+/// D48, replacing the 500 of 2b: resend queues the code, so a mail server
+/// that is down changes no answer. The dispatcher tries again, later each
+/// time, and the code arrives once the server is back.
 #[tokio::test]
-async fn resend_returns_500_when_the_delivery_fails() {
-    let app = app_resending(Arc::new(SpyVerificationCodeDeliveryAdapter::failing())).await;
-    let registered = register(&app, "ana", "ana@example.com", PASSWORD).await;
+async fn resend_returns_202_while_the_smtp_is_down_and_the_code_arrives_when_it_is_back() {
+    let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::failing());
+    let clock = Arc::new(FakeClockAdapter::at(SystemTime::now()));
+    let oasis = oasis_resending(delivery.clone(), clock.clone()).await;
+    let registered = register(&oasis.router, "ana", "ana@example.com", PASSWORD).await;
 
-    let response = resend(&app, "ana@example.com").await;
+    let response = resend(&oasis.router, "ana@example.com").await;
+    let while_down = oasis.events.dispatch_due().await.expect("a healthy outbox");
+    delivery.set_failing(false);
+    let before_the_retry = oasis.events.dispatch_due().await.expect("a healthy outbox");
+    clock.advance(Duration::from_secs(1));
+    let after_the_retry = oasis.events.dispatch_due().await.expect("a healthy outbox");
 
     assert_eq!(registered.status, StatusCode::CREATED);
-    assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(
-        response.body,
-        json!({
-            "type": "/problems/unexpected",
-            "title": "Unexpected error",
-            "status": 500,
-            "code": "INTERNAL_ERROR",
-        })
+        response.status,
+        StatusCode::ACCEPTED,
+        "{}",
+        response.raw_body
+    );
+    assert_eq!((while_down.claimed, while_down.failed), (2, 2));
+    assert_eq!(before_the_retry.claimed, 0);
+    assert_eq!(after_the_retry.delivered, 2);
+    // Two failed attempts while down, then the same two codes once back.
+    let [code_of_register, code_of_resend] =
+        RESENT_CODES.map(|code| ("ana@example.com".to_string(), code));
+    assert_eq!(
+        delivery.deliveries(),
+        vec![
+            code_of_register.clone(),
+            code_of_resend.clone(),
+            code_of_register,
+            code_of_resend,
+        ]
+    );
+}
+
+/// D24, D48: a code that expired while the SMTP was down is not delivered
+/// when it comes back: it no longer confirms. The event is done and never
+/// taken again.
+#[tokio::test]
+async fn a_code_that_expired_while_the_smtp_was_down_is_not_delivered() {
+    let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::failing());
+    let clock = Arc::new(FakeClockAdapter::at(SystemTime::now()));
+    let oasis = oasis_resending(delivery.clone(), clock.clone()).await;
+    register(&oasis.router, "ana", "ana@example.com", PASSWORD).await;
+
+    oasis.events.dispatch_due().await.expect("a healthy outbox");
+    delivery.set_failing(false);
+    clock.advance(Duration::from_secs(31 * 60));
+    let once_back = oasis.events.dispatch_due().await.expect("a healthy outbox");
+    clock.advance(Duration::from_secs(3600));
+    let later = oasis.events.dispatch_due().await.expect("a healthy outbox");
+
+    assert_eq!((once_back.claimed, once_back.failed), (1, 0));
+    assert_eq!(later.claimed, 0);
+    // Only the failed attempt, while the code was alive.
+    assert_eq!(
+        delivery.deliveries(),
+        vec![("ana@example.com".to_string(), RESENT_CODES[0])]
     );
 }
 

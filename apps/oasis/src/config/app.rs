@@ -1,6 +1,6 @@
 use crate::config::{
-    access_token::AccessTokenConfig, error::ConfigError, rate_limit::RateLimitConfig, smtp,
-    store::Store, verification_code::VerificationCodeKey,
+    access_token::AccessTokenConfig, error::ConfigError, outbox_key::OutboxKey,
+    rate_limit::RateLimitConfig, smtp, store::Store, verification_code::VerificationCodeKey,
 };
 use bizmoune_infrastructure_smtp::SmtpSettings;
 
@@ -13,6 +13,10 @@ pub struct AppConfig {
     /// La clave HMAC de los códigos de verificación (`VERIFICATION_CODE_KEY`,
     /// D24). Su `Debug` no la muestra.
     pub verification_code_key: VerificationCodeKey,
+    /// La clave que sella los códigos en el outbox de `bizmoune`
+    /// (`IDENTITY_OUTBOX_KEY`, D48), distinta de `VERIFICATION_CODE_KEY`.
+    /// Su `Debug` no la muestra.
+    pub outbox_key: OutboxKey,
     /// Dónde persiste `bizmoune` (`IDENTITY_STORE`, `IDENTITY_DATABASE_URL`).
     pub identity_store: Store,
     /// Dónde persiste `amenope` (`DIRECTORY_STORE`,
@@ -35,6 +39,7 @@ impl AppConfig {
     pub(crate) fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let access_tokens = AccessTokenConfig::from_vars(&var)?;
         let verification_code_key = VerificationCodeKey::from_vars(&var)?;
+        let outbox_key = OutboxKey::from_vars(&var, &verification_code_key)?;
         let identity_store = Store::from_vars(&var, "IDENTITY_STORE", "IDENTITY_DATABASE_URL")?;
         let directory_store = Store::from_vars(&var, "DIRECTORY_STORE", "DIRECTORY_DATABASE_URL")?;
         let smtp = smtp::from_vars(&var)?;
@@ -42,6 +47,7 @@ impl AppConfig {
         Ok(Self {
             access_tokens,
             verification_code_key,
+            outbox_key,
             identity_store,
             directory_store,
             smtp,
@@ -71,6 +77,10 @@ mod tests {
             (
                 "VERIFICATION_CODE_KEY",
                 "a-verification-code-key-of-32-bytes-or-more",
+            ),
+            (
+                "IDENTITY_OUTBOX_KEY",
+                "an-outbox-key-of-32-bytes-or-more-too",
             ),
             ("SMTP_HOST", "mailpit"),
             ("SMTP_PORT", "1025"),
@@ -136,6 +146,21 @@ mod tests {
         });
 
         assert!(matches!(result, Err(ConfigError::Missing("SMTP_HOST"))));
+    }
+
+    /// D48: sin la clave del outbox, el servidor no arranca.
+    #[test]
+    fn requires_the_outbox_key() {
+        let result = AppConfig::from_vars(|name| {
+            (name != "IDENTITY_OUTBOX_KEY")
+                .then(|| with_stores(&[])(name))
+                .flatten()
+        });
+
+        assert!(matches!(
+            result,
+            Err(ConfigError::Missing("IDENTITY_OUTBOX_KEY"))
+        ));
     }
 
     /// D24: sin la clave de los códigos, el servidor no arranca.
@@ -239,6 +264,10 @@ mod tests {
                 "VERIFICATION_CODE_KEY",
                 "s3cret-verification-code-key-never-logged",
             ),
+            (
+                "IDENTITY_OUTBOX_KEY",
+                "s3cret-outbox-key-never-logged-either",
+            ),
             ("SMTP_USERNAME", "mailer"),
             ("SMTP_PASSWORD", "s3cret-smtp-password"),
         ]))
@@ -249,6 +278,7 @@ mod tests {
         assert!(!shown.contains("PRIVATE"), "{shown}");
         assert!(!shown.contains("s3cret-smtp-password"), "{shown}");
         assert!(!shown.contains("s3cret-verification-code-key"), "{shown}");
+        assert!(!shown.contains("s3cret-outbox-key"), "{shown}");
         assert!(shown.contains(KID_A), "{shown}");
     }
 }

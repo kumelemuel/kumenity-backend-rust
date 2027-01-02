@@ -1,6 +1,9 @@
 //! Characterization of the account lifecycle through the inbound use-case
-//! ports, wired with the real production adapters (in-memory repository,
-//! Argon2 hasher, JWT service), the same way the composition root does it.
+//! ports, wired with the real production adapters (in-memory repository and
+//! outbox, Argon2 hasher, AES-GCM sealing, JWT service) and the dispatcher of
+//! the outbox with its subscriber, the same way the composition root does it.
+//! The code reaches the delivery from the outbox (D48), once the dispatcher
+//! runs.
 //!
 //! The HTTP API cannot reach the happy path because the verification code is
 //! random and only delivered out of band. Here the repository stands in for
@@ -33,6 +36,7 @@ use bizmoune_application::{
         },
     },
     queries::identify_account::{IdentifyAccountHandler, IdentifyAccountQuery},
+    subscribers::deliver_verification_code::DeliverVerificationCodeSubscriber,
     testing::{FakeClockAdapter, SpyFaultReporterAdapter, SpyVerificationCodeDeliveryAdapter},
     workflows::issue_verification_code::IssueVerificationCodeWorkflow,
 };
@@ -41,8 +45,10 @@ use bizmoune_domain::model::account::{
     code_validation::CodeValidation,
 };
 use bizmoune_infrastructure::{
+    events::outbox_account_event_dispatcher::OutboxAccountEventDispatcher,
     persistence::in_memory::in_memory_account::InMemoryAccountAdapter,
     security::{
+        aes_gcm_verification_code_sealing::AesGcmVerificationCodeSealingAdapter,
         argon2_password_hashing::Argon2PasswordHashingAdapter,
         hmac_verification_code_hashing::HmacVerificationCodeHashingAdapter,
         rand_verification_code::RandVerificationCodeAdapter,
@@ -53,9 +59,11 @@ use kernel::{Failure, IdGenerator};
 use std::{future::Future, sync::Arc, time::SystemTime};
 
 /// Runs a future on a real, single-threaded tokio runtime, like the Argon2
-/// battery: the hasher works on tokio's blocking pool, which needs one.
+/// battery: the hasher works on tokio's blocking pool, which needs one, and
+/// the dispatcher bounds each event with a tokio timer (`EVENT_TIMEOUT`).
 fn on_tokio<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
+        .enable_time()
         .build()
         .expect("invariante: el runtime de tokio de los tests arranca")
         .block_on(future)
@@ -76,6 +84,7 @@ impl IdGenerator for FixedIdGeneratorAdapter {
 struct Bizmoune {
     repository: Arc<InMemoryAccountAdapter>,
     delivery: Arc<SpyVerificationCodeDeliveryAdapter>,
+    events: OutboxAccountEventDispatcher,
     code_hasher: Arc<HmacVerificationCodeHashingAdapter>,
     jwt: Arc<JwtAccessTokenAdapter>,
     register: RegisterAccountHandler,
@@ -103,26 +112,35 @@ fn bizmoune() -> Bizmoune {
         HmacVerificationCodeHashingAdapter::new(b"lifecycle-verification-code-key-32b")
             .expect("a key of 32 bytes or more"),
     );
+    let code_sealing = Arc::new(
+        AesGcmVerificationCodeSealingAdapter::new(b"lifecycle-outbox-key-of-32-bytes-or-more")
+            .expect("a key of 32 bytes or more"),
+    );
     let clock = Arc::new(FakeClockAdapter::at(SystemTime::now()));
     let code_issuance = Arc::new(IssueVerificationCodeWorkflow::new(
         Arc::new(RandVerificationCodeAdapter),
         code_hasher.clone(),
+        code_sealing.clone(),
         clock.clone(),
     ));
+    let events = OutboxAccountEventDispatcher::new(
+        Arc::new(repository.outbox()),
+        vec![Arc::new(DeliverVerificationCodeSubscriber::new(
+            code_sealing,
+            delivery.clone(),
+            clock.clone(),
+        ))],
+        clock.clone(),
+        Arc::new(SpyFaultReporterAdapter::new()),
+    );
     Bizmoune {
         register: RegisterAccountHandler::new(
             repository.clone(),
             hasher.clone(),
             Arc::new(FixedIdGeneratorAdapter),
             code_issuance.clone(),
-            delivery.clone(),
-            Arc::new(SpyFaultReporterAdapter::new()),
         ),
-        resend: ResendVerificationCodeHandler::new(
-            repository.clone(),
-            code_issuance,
-            delivery.clone(),
-        ),
+        resend: ResendVerificationCodeHandler::new(repository.clone(), code_issuance),
         verify: VerifyAccountHandler::new(repository.clone(), code_hasher.clone(), clock),
         authenticate: AuthenticateAccountHandler::new(
             repository.clone(),
@@ -133,6 +151,7 @@ fn bizmoune() -> Bizmoune {
         identify: IdentifyAccountHandler::new(repository.clone()),
         repository,
         delivery,
+        events,
         code_hasher,
         jwt,
     }
@@ -152,6 +171,7 @@ impl Bizmoune {
     /// The last verification code delivered to `email`: what the user
     /// reads in the email. The repository only keeps its digest (D24).
     fn delivered_code(&self, email: &str) -> u32 {
+        on_tokio(self.events.dispatch_due()).expect("the outbox answers");
         self.delivery
             .deliveries()
             .into_iter()

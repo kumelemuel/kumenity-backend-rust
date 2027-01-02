@@ -4,8 +4,8 @@
 # arrancar. Los correos se leen en http://localhost:8025 (MAILPIT_UI_PORT).
 #
 # Las variables salen del entorno o de `.env` (copia de `.env.example`),
-# que compose lee para la interpolación. VERIFICATION_CODE_KEY y
-# OASIS_ACTIVE_SIGNING_KEY_ID no tienen valor por defecto: sin ellas el
+# que compose lee para la interpolación. VERIFICATION_CODE_KEY,
+# IDENTITY_OUTBOX_KEY y OASIS_ACTIVE_SIGNING_KEY_ID no tienen valor por defecto: sin ellas el
 # servidor no arranca. Las claves de firma (D45) son los `.pem` de
 # `docker/signing-keys/`, que no se versionan y se montan en solo lectura:
 # `.env.example` dice cómo generar una. Los almacenes van fijos a PostgreSQL:
@@ -60,6 +60,7 @@ services:
       OASIS_ISSUER_URL: ${OASIS_ISSUER_URL:-http://localhost:3000}
       JWT_EXPIRATION_TIME: ${JWT_EXPIRATION_TIME:-3600}
       VERIFICATION_CODE_KEY: ${VERIFICATION_CODE_KEY:-}
+      IDENTITY_OUTBOX_KEY: ${IDENTITY_OUTBOX_KEY:-}
       IDENTITY_STORE: postgres
       IDENTITY_DATABASE_URL: postgres://bizmoune:bizmoune@db:5432/bizmoune
       DIRECTORY_STORE: postgres

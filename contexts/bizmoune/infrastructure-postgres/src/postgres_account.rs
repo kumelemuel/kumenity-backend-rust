@@ -1,18 +1,26 @@
 use crate::sql_fault::{fault, migration_fault};
 use bizmoune_application::ports::outbound::{
+    account_outbox_repository::AccountOutboxRepository,
     account_repository::AccountRepository,
-    dtos::account_payloads::{AccountInsertion, AccountSave},
+    dtos::{
+        account_outbox_payloads::AccountOutboxEntry,
+        account_payloads::{AccountInsertion, AccountSave},
+    },
 };
-use bizmoune_domain::model::account::{
-    Account, account_id::AccountId, account_status::AccountStatus, code_digest::CodeDigest,
-    email::Email, hashed_password::HashedPassword, pending_code::PendingCode, username::Username,
+use bizmoune_domain::{
+    events::{AccountEvent, VerificationCodeIssued},
+    model::account::{
+        Account, account_id::AccountId, account_status::AccountStatus, code_digest::CodeDigest,
+        email::Email, hashed_password::HashedPassword, pending_code::PendingCode,
+        sealed_code::SealedCode, username::Username,
+    },
 };
 use kernel::{BoxFuture, Fault};
 use sqlx::{
-    FromRow, Row,
+    FromRow, PgConnection, Row,
     postgres::{PgPool, PgPoolOptions, PgRow},
 };
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use time::OffsetDateTime;
 
 /// Nombres de los índices únicos (migración `create_accounts`): su violación
@@ -30,8 +38,20 @@ const COLUMNS: &str = "id, username, username_key, email, password_hash, status,
                        (EXTRACT(EPOCH FROM code_issued_at) * 1000000)::BIGINT \
                        AS code_issued_at_micros, code_failed_attempts, version";
 
-/// Adaptador de `AccountRepository` sobre PostgreSQL.
+/// `kind` de `VerificationCodeIssued` en `account_outbox`.
+const VERIFICATION_CODE_ISSUED: &str = "verification_code_issued";
+
+/// Adaptador de `AccountRepository` sobre PostgreSQL. Cada alta y cada
+/// `save` escriben la cuenta y sus eventos pendientes en `account_outbox` en
+/// la misma transacción (D48): se guardan juntos o no se guarda ninguno.
 pub struct PostgresAccountAdapter {
+    pool: PgPool,
+}
+
+/// Adaptador de `AccountOutboxRepository` sobre PostgreSQL (D48): la tabla
+/// `account_outbox` de la misma base, con el pool de su
+/// `PostgresAccountAdapter` (`outbox()`).
+pub struct PostgresAccountOutboxAdapter {
     pool: PgPool,
 }
 
@@ -42,6 +62,13 @@ impl PostgresAccountAdapter {
         let pool = PgPoolOptions::new().connect(url).await.map_err(fault)?;
         sqlx::migrate!().run(&pool).await.map_err(migration_fault)?;
         Ok(Self { pool })
+    }
+
+    /// El outbox de estas cuentas, con el mismo pool.
+    pub fn outbox(&self) -> PostgresAccountOutboxAdapter {
+        PostgresAccountOutboxAdapter {
+            pool: self.pool.clone(),
+        }
     }
 
     async fn find_where(&self, column: &str, value: &str) -> Result<Option<Account>, Fault> {
@@ -191,6 +218,30 @@ fn status_columns(status: &AccountStatus) -> (&'static str, Option<PendingColumn
     }
 }
 
+/// Escribe en `account_outbox` los eventos pendientes de `account`, en
+/// `connection` (la transacción de la cuenta, D48).
+async fn record_events(connection: &mut PgConnection, account: &Account) -> Result<(), Fault> {
+    for event in account.pending_events() {
+        match event {
+            AccountEvent::VerificationCodeIssued(issued) => {
+                sqlx::query(
+                    "INSERT INTO account_outbox (account_id, kind, email, sealed_code, issued_at) \
+                     VALUES ($1, $2, $3, $4, $5)",
+                )
+                .bind(issued.account_id.as_str())
+                .bind(VERIFICATION_CODE_ISSUED)
+                .bind(issued.email.value())
+                .bind(issued.sealed_code.as_bytes())
+                .bind(OffsetDateTime::from(issued.issued_at))
+                .execute(&mut *connection)
+                .await
+                .map_err(fault)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// La versión en su columna `BIGINT`.
 fn stored_version(version: u64) -> i64 {
     i64::try_from(version).expect("invariante: una versión cabe en BIGINT")
@@ -211,11 +262,14 @@ impl AccountRepository for PostgresAccountAdapter {
         Box::pin(async move { self.find_where("email", email).await })
     }
 
+    /// La cuenta y sus eventos, en una transacción (D48): si un índice único
+    /// responde, la transacción se descarta sin guardar nada.
     fn insert<'a>(
         &'a self,
         account: &'a Account,
     ) -> BoxFuture<'a, Result<AccountInsertion, Fault>> {
         Box::pin(async move {
+            let mut transaction = self.pool.begin().await.map_err(fault)?;
             let (status, pending) = status_columns(account.status());
             let pending = pending.as_ref();
             let outcome = sqlx::query(
@@ -234,10 +288,14 @@ impl AccountRepository for PostgresAccountAdapter {
             .bind(pending.map(|p| p.issued_at))
             .bind(pending.map(|p| p.failed_attempts))
             .bind(stored_version(account.version()))
-            .execute(&self.pool)
+            .execute(&mut *transaction)
             .await;
             match outcome {
-                Ok(_) => Ok(AccountInsertion::Inserted),
+                Ok(_) => {
+                    record_events(&mut transaction, account).await?;
+                    transaction.commit().await.map_err(fault)?;
+                    Ok(AccountInsertion::Inserted)
+                }
                 // Un índice único respondió: éxito del puerto (ERR-3).
                 Err(sqlx::Error::Database(error)) if error.constraint() == Some(EMAIL_KEY) => {
                     Ok(AccountInsertion::EmailTaken)
@@ -256,9 +314,11 @@ impl AccountRepository for PostgresAccountAdapter {
     /// no pueden ganar los dos (D26). Si no cambió ninguna fila, la fila dice
     /// por qué: sin fila, un id desconocido (`Fault`); con otro email o
     /// username, una clave inmutable cambiada (`Fault`); si no, otra versión
-    /// (`Stale`), porque la versión solo sube.
+    /// (`Stale`), porque la versión solo sube. Con sus eventos, en la misma
+    /// transacción (D48): sin fila cambiada, no se escribe ninguno.
     fn save<'a>(&'a self, account: &'a Account) -> BoxFuture<'a, Result<AccountSave, Fault>> {
         Box::pin(async move {
+            let mut transaction = self.pool.begin().await.map_err(fault)?;
             let (status, pending) = status_columns(account.status());
             let pending = pending.as_ref();
             let updated = sqlx::query(
@@ -275,13 +335,16 @@ impl AccountRepository for PostgresAccountAdapter {
             .bind(account.email().value())
             .bind(account.username().value())
             .bind(stored_version(account.version()))
-            .execute(&self.pool)
+            .execute(&mut *transaction)
             .await
             .map_err(fault)?
             .rows_affected();
             if updated > 0 {
+                record_events(&mut transaction, account).await?;
+                transaction.commit().await.map_err(fault)?;
                 return Ok(AccountSave::Saved);
             }
+            drop(transaction);
             match self.stored_keys(account.id()).await? {
                 None => Err(Fault::new("save de una cuenta que no existe")),
                 Some((email, username))
@@ -292,6 +355,177 @@ impl AccountRepository for PostgresAccountAdapter {
                 }
                 Some(_) => Ok(AccountSave::Stale),
             }
+        })
+    }
+}
+
+/// Un evento del outbox, como lo devuelve `claim_due`.
+const OUTBOX_COLUMNS: &str = "id, account_id, kind, email, sealed_code, \
+                              (EXTRACT(EPOCH FROM issued_at) * 1000000)::BIGINT \
+                              AS issued_at_micros, attempts";
+
+/// La fila del outbox, privada del adaptador.
+struct OutboxRow {
+    id: i64,
+    account_id: String,
+    kind: String,
+    email: String,
+    sealed_code: Option<Vec<u8>>,
+    issued_at_micros: i64,
+    attempts: i32,
+}
+
+impl FromRow<'_, PgRow> for OutboxRow {
+    fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            account_id: row.try_get("account_id")?,
+            kind: row.try_get("kind")?,
+            email: row.try_get("email")?,
+            sealed_code: row.try_get("sealed_code")?,
+            issued_at_micros: row.try_get("issued_at_micros")?,
+            attempts: row.try_get("attempts")?,
+        })
+    }
+}
+
+impl OutboxRow {
+    /// Reconstituye el evento. Un dato que ya no pasa sus value objects es
+    /// corrupto: árbol B, sin el valor en el mensaje (ERR-4).
+    fn into_entry(self) -> Result<AccountOutboxEntry, Fault> {
+        let id = u64::try_from(self.id)
+            .map_err(|_| Fault::new("dato corrupto: id de outbox negativo"))?;
+        let attempts = u32::try_from(self.attempts)
+            .map_err(|_| Fault::new("dato corrupto: intentos de outbox negativos"))?;
+        if self.kind != VERIFICATION_CODE_ISSUED {
+            return Err(Fault::new("dato corrupto: tipo de evento desconocido"));
+        }
+        let email = Email::new(self.email)
+            .map_err(|_| Fault::new("dato corrupto: email de outbox inválido"))?;
+        let sealed_code = self
+            .sealed_code
+            .ok_or_else(|| Fault::new("dato corrupto: evento pendiente sin código sellado"))?;
+        let since_epoch = Duration::from_micros(self.issued_at_micros.unsigned_abs());
+        let issued_at = if self.issued_at_micros >= 0 {
+            UNIX_EPOCH.checked_add(since_epoch)
+        } else {
+            UNIX_EPOCH.checked_sub(since_epoch)
+        }
+        .ok_or_else(|| Fault::new("dato corrupto: emisión de outbox fuera de rango"))?;
+        Ok(AccountOutboxEntry {
+            id,
+            event: AccountEvent::VerificationCodeIssued(VerificationCodeIssued {
+                account_id: AccountId::new(self.account_id),
+                email,
+                sealed_code: SealedCode::new(sealed_code),
+                issued_at,
+            }),
+            attempts,
+        })
+    }
+}
+
+/// El id en su columna `BIGINT`: uno que no cabe no existe.
+fn outbox_id(id: u64) -> Result<i64, Fault> {
+    i64::try_from(id).map_err(|_| Fault::new("id de outbox fuera de rango"))
+}
+
+impl PostgresAccountOutboxAdapter {
+    /// Después de un `UPDATE` que no tocó ninguna fila pendiente: `Ok` si el
+    /// evento existe y ya se procesó (otra instancia se adelantó, contrato),
+    /// `Fault` si el id no existe.
+    async fn already_processed(&self, id: u64, operation: &str) -> Result<(), Fault> {
+        let processed: Option<bool> =
+            sqlx::query_scalar("SELECT processed_at IS NOT NULL FROM account_outbox WHERE id = $1")
+                .bind(outbox_id(id)?)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(fault)?;
+        match processed {
+            Some(true) => Ok(()),
+            _ => Err(Fault::new(format!(
+                "{operation} de un id de outbox desconocido"
+            ))),
+        }
+    }
+}
+
+impl AccountOutboxRepository for PostgresAccountOutboxAdapter {
+    /// Toma y corre el turno en un solo `UPDATE`, con `FOR UPDATE SKIP
+    /// LOCKED`: dos despachadores a la vez no toman el mismo evento.
+    fn claim_due<'a>(
+        &'a self,
+        now: SystemTime,
+        lease_until: SystemTime,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<AccountOutboxEntry>, Fault>> {
+        Box::pin(async move {
+            let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+            let rows: Vec<OutboxRow> = sqlx::query_as(&format!(
+                "UPDATE account_outbox SET due_at = $2 \
+                 WHERE id IN (SELECT id FROM account_outbox \
+                 WHERE processed_at IS NULL AND (due_at IS NULL OR due_at <= $1) \
+                 ORDER BY id LIMIT $3 FOR UPDATE SKIP LOCKED) \
+                 RETURNING {OUTBOX_COLUMNS}"
+            ))
+            .bind(OffsetDateTime::from(now))
+            .bind(OffsetDateTime::from(lease_until))
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(fault)?;
+            let mut entries = rows
+                .into_iter()
+                .map(OutboxRow::into_entry)
+                .collect::<Result<Vec<_>, _>>()?;
+            entries.sort_by_key(|entry| entry.id);
+            Ok(entries)
+        })
+    }
+
+    /// Marca el evento y borra su código sellado (D48). Uno ya procesado
+    /// queda como está (contrato).
+    fn mark_processed<'a>(&'a self, id: u64) -> BoxFuture<'a, Result<(), Fault>> {
+        Box::pin(async move {
+            let updated = sqlx::query(
+                "UPDATE account_outbox SET processed_at = now(), sealed_code = NULL \
+                 WHERE id = $1 AND processed_at IS NULL",
+            )
+            .bind(outbox_id(id)?)
+            .execute(&self.pool)
+            .await
+            .map_err(fault)?
+            .rows_affected();
+            if updated == 0 {
+                return self.already_processed(id, "mark_processed").await;
+            }
+            Ok(())
+        })
+    }
+
+    fn schedule_retry<'a>(
+        &'a self,
+        id: u64,
+        attempts: u32,
+        retry_at: SystemTime,
+    ) -> BoxFuture<'a, Result<(), Fault>> {
+        Box::pin(async move {
+            let attempts = i32::try_from(attempts).unwrap_or(i32::MAX);
+            let updated = sqlx::query(
+                "UPDATE account_outbox SET attempts = $2, due_at = $3 \
+                 WHERE id = $1 AND processed_at IS NULL",
+            )
+            .bind(outbox_id(id)?)
+            .bind(attempts)
+            .bind(OffsetDateTime::from(retry_at))
+            .execute(&self.pool)
+            .await
+            .map_err(fault)?
+            .rows_affected();
+            if updated == 0 {
+                return self.already_processed(id, "schedule_retry").await;
+            }
+            Ok(())
         })
     }
 }

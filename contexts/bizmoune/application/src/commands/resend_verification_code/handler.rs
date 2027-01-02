@@ -5,7 +5,6 @@ use super::{
             inbound::resend_verification_code_use_case::ResendVerificationCodeUseCase,
             outbound::{
                 account_repository::AccountRepository, dtos::account_payloads::AccountSave,
-                verification_code_delivery_gateway::VerificationCodeDeliveryGateway,
             },
         },
         workflows::issue_verification_code::IssueVerificationCodeWorkflow,
@@ -26,8 +25,11 @@ const SAVE_ATTEMPTS: usize = 3;
 
 /// Orchestrates (HEX-7): loads the account, issues a new code with
 /// `IssueVerificationCodeWorkflow`, asks the aggregate to renew its code
-/// with the new digest (D24: a new expiry, and every attempt again, D25),
-/// saves it and delivers the code. If
+/// with the new digest and its sealed code (D24: a new expiry, and every
+/// attempt again, D25), and saves it with the event of the new code (D48).
+/// It does not deliver: `DeliverVerificationCodeSubscriber` does, from the
+/// outbox, so a mail server that is down does not change the answer (D48,
+/// which replaces the 500 of 2b). If
 /// another save won in between, starts over from the load (D26).
 ///
 /// The rate limits (D31) are not here: the HTTP adapter applies them before
@@ -35,19 +37,16 @@ const SAVE_ATTEMPTS: usize = 3;
 pub struct ResendVerificationCodeHandler {
     account_repository: Arc<dyn AccountRepository>,
     code_issuance: Arc<IssueVerificationCodeWorkflow>,
-    code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
 }
 
 impl ResendVerificationCodeHandler {
     pub fn new(
         account_repository: Arc<dyn AccountRepository>,
         code_issuance: Arc<IssueVerificationCodeWorkflow>,
-        code_delivery: Arc<dyn VerificationCodeDeliveryGateway>,
     ) -> Self {
         Self {
             account_repository,
             code_issuance,
-            code_delivery,
         }
     }
 }
@@ -88,25 +87,17 @@ impl ResendVerificationCodeUseCase for ResendVerificationCodeHandler {
 
                 // Domain error → flat leaf of the contract, by variant (ERR-2).
                 let account = account
-                    .renew_code(issued.digest, issued.issued_at)
+                    .renew_code(issued.digest, issued.sealed, issued.issued_at)
                     .map_err(|error| match error {
                         AccountCodeRenewalError::AlreadyVerified => {
                             Failure::expected(AlreadyVerified)
                         }
                     })?;
 
+                // D48: the account and the event of its new code are saved
+                // together, so only a saved code is delivered (D23).
                 match self.account_repository.save(&account).await? {
-                    // D23: only a saved code is delivered. Delivering is the
-                    // purpose of this use case, so a failure is its `Fault`
-                    // (a 500: the client retries), unlike the registration
-                    // (D32). The `Fault` never carries the code (port
-                    // contract).
-                    AccountSave::Saved => {
-                        self.code_delivery
-                            .deliver(account.email(), &issued.code)
-                            .await?;
-                        return Ok(ResendVerificationCodeResponse);
-                    }
+                    AccountSave::Saved => return Ok(ResendVerificationCodeResponse),
                     AccountSave::Stale => continue,
                 }
             }
@@ -123,15 +114,19 @@ mod tests {
     use super::{
         super::super::super::testing::{
             AccountOperation, FakeAccountAdapter, FakeClockAdapter, FixedVerificationCodeAdapter,
-            SpyVerificationCodeDeliveryAdapter, SpyVerificationCodeHashingAdapter, block_on,
+            FixedVerificationCodeSealingAdapter, SpyVerificationCodeHashingAdapter, block_on,
         },
         *,
     };
-    use bizmoune_domain::model::account::{
-        account_factory::AccountFactory,
-        account_status::AccountStatus,
-        confirmation::Confirmation,
-        pending_code::{CODE_LIFETIME, MAX_FAILED_ATTEMPTS},
+    use crate::ports::outbound::verification_code_sealing_service::VerificationCodeSealingService;
+    use bizmoune_domain::{
+        events::AccountEvent,
+        model::account::{
+            account_factory::AccountFactory,
+            account_status::AccountStatus,
+            confirmation::Confirmation,
+            pending_code::{CODE_LIFETIME, MAX_FAILED_ATTEMPTS},
+        },
     };
     use std::time::{Duration, SystemTime};
 
@@ -165,39 +160,44 @@ mod tests {
         ]))
     }
 
-    fn resend_with(
-        repo: Arc<FakeAccountAdapter>,
-        delivery: Arc<SpyVerificationCodeDeliveryAdapter>,
-        command: ResendVerificationCodeCommand,
-    ) -> Outcome {
-        resend_drawing(
-            repo,
-            Arc::new(FixedVerificationCodeAdapter::new(NEW_CODE)),
-            delivery,
-            command,
-        )
-    }
-
     fn resend_drawing(
         repo: Arc<FakeAccountAdapter>,
         codes: Arc<FixedVerificationCodeAdapter>,
-        delivery: Arc<SpyVerificationCodeDeliveryAdapter>,
         command: ResendVerificationCodeCommand,
     ) -> Outcome {
         let issuance = Arc::new(IssueVerificationCodeWorkflow::new(
             codes,
             Arc::new(SpyVerificationCodeHashingAdapter::new()),
+            Arc::new(FixedVerificationCodeSealingAdapter::new()),
             Arc::new(FakeClockAdapter::at(now())),
         ));
-        block_on(ResendVerificationCodeHandler::new(repo, issuance, delivery).execute(command))
+        block_on(ResendVerificationCodeHandler::new(repo, issuance).execute(command))
     }
 
     fn resend(repo: Arc<FakeAccountAdapter>, command: ResendVerificationCodeCommand) -> Outcome {
-        resend_with(
+        resend_drawing(
             repo,
-            Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
+            Arc::new(FixedVerificationCodeAdapter::new(NEW_CODE)),
             command,
         )
+    }
+
+    /// `(email, code)` of each code waiting in the outbox, opened with the
+    /// sealing double (D48).
+    fn queued(repo: &FakeAccountAdapter) -> Vec<(String, u32)> {
+        repo.outbox()
+            .iter()
+            .map(|event| match event {
+                AccountEvent::VerificationCodeIssued(issued) => {
+                    let code = block_on(
+                        FixedVerificationCodeSealingAdapter::new()
+                            .open(&issued.account_id, &issued.sealed_code),
+                    )
+                    .expect("invariante: lo selló el doble");
+                    (issued.email.value().clone(), *code.value())
+                }
+            })
+            .collect()
     }
 
     fn stored_status(repo: &FakeAccountAdapter) -> AccountStatus {
@@ -221,19 +221,18 @@ mod tests {
         );
     }
 
-    /// D23: the new code replaces the pending one in the store and goes to
-    /// the account's email.
+    /// D23: the new code replaces the pending one in the store, and D48: it
+    /// waits in the outbox for the account's email, sealed.
     #[test]
-    fn saves_the_new_code_and_delivers_it() {
+    fn saves_the_new_code_and_queues_it() {
         let repo = pending();
-        let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
 
-        let result = resend_with(repo.clone(), delivery.clone(), with("john@example.com"));
+        let result = resend(repo.clone(), with("john@example.com"));
 
         assert!(result.is_ok(), "{result:?}");
         assert_eq!(stored_status(&repo), renewed());
         assert_eq!(
-            delivery.deliveries(),
+            queued(&repo),
             vec![("john@example.com".to_string(), NEW_CODE)]
         );
     }
@@ -245,16 +244,13 @@ mod tests {
         let issuance = Arc::new(IssueVerificationCodeWorkflow::new(
             Arc::new(FixedVerificationCodeAdapter::new(NEW_CODE)),
             hasher.clone(),
+            Arc::new(FixedVerificationCodeSealingAdapter::new()),
             Arc::new(FakeClockAdapter::at(now())),
         ));
 
         block_on(
-            ResendVerificationCodeHandler::new(
-                pending(),
-                issuance,
-                Arc::new(SpyVerificationCodeDeliveryAdapter::new()),
-            )
-            .execute(with("john@example.com")),
+            ResendVerificationCodeHandler::new(pending(), issuance)
+                .execute(with("john@example.com")),
         )
         .expect("resend");
 
@@ -307,13 +303,13 @@ mod tests {
     #[test]
     fn resends_with_an_email_that_differs_only_in_case_or_surrounding_spaces() {
         for email in ["John@Example.COM", "  john@example.com  "] {
-            let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
+            let repo = pending();
 
-            let result = resend_with(pending(), delivery.clone(), with(email));
+            let result = resend(repo.clone(), with(email));
 
             assert!(result.is_ok(), "{email:?}: {result:?}");
             assert_eq!(
-                delivery.deliveries(),
+                queued(&repo),
                 vec![("john@example.com".to_string(), NEW_CODE)],
                 "{email:?}"
             );
@@ -323,16 +319,12 @@ mod tests {
     /// D27: an unknown account is `NotFound`, as in verify.
     #[test]
     fn fails_with_not_found_when_email_is_unknown() {
-        let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
+        let repo = Arc::new(FakeAccountAdapter::empty());
 
-        let result = resend_with(
-            Arc::new(FakeAccountAdapter::empty()),
-            delivery.clone(),
-            with("not-exists@example.com"),
-        );
+        let result = resend(repo.clone(), with("not-exists@example.com"));
 
         assert_not_found(&result);
-        assert!(delivery.deliveries().is_empty());
+        assert!(queued(&repo).is_empty());
     }
 
     /// A malformed email cannot belong to any account: `NotFound`, as in
@@ -349,9 +341,8 @@ mod tests {
     fn fails_with_already_verified_when_account_is_already_verified() {
         let verified = AccountFactory::dummy_account().with_status(AccountStatus::Active);
         let repo = Arc::new(FakeAccountAdapter::containing([verified]));
-        let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
 
-        let result = resend_with(repo.clone(), delivery.clone(), with("john@example.com"));
+        let result = resend(repo.clone(), with("john@example.com"));
 
         assert!(
             matches!(
@@ -363,7 +354,7 @@ mod tests {
             "{result:?}"
         );
         assert_eq!(stored_status(&repo), AccountStatus::Active);
-        assert!(delivery.deliveries().is_empty());
+        assert!(queued(&repo).is_empty());
     }
 
     /// D26: another save won twice; the third attempt saves and delivers
@@ -373,13 +364,12 @@ mod tests {
         let repo = Arc::new(
             FakeAccountAdapter::containing([AccountFactory::dummy_account()]).stale_saves(2),
         );
-        let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
 
-        let result = resend_with(repo.clone(), delivery.clone(), with("john@example.com"));
+        let result = resend(repo.clone(), with("john@example.com"));
 
         assert!(result.is_ok(), "{result:?}");
         assert_eq!(stored_status(&repo), renewed());
-        assert_eq!(delivery.deliveries().len(), 1);
+        assert_eq!(queued(&repo).len(), 1);
     }
 
     /// D26: three attempts at most; still colliding is a `Fault`, and no
@@ -389,13 +379,12 @@ mod tests {
         let repo = Arc::new(
             FakeAccountAdapter::containing([AccountFactory::dummy_account()]).stale_saves(3),
         );
-        let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
 
-        let result = resend_with(repo.clone(), delivery.clone(), with("john@example.com"));
+        let result = resend(repo.clone(), with("john@example.com"));
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
         assert_eq!(stored_status(&repo), AccountFactory::pending(123_123));
-        assert!(delivery.deliveries().is_empty());
+        assert!(queued(&repo).is_empty());
     }
 
     /// D26: the retry reloads the account and renews it again. Another save
@@ -408,9 +397,8 @@ mod tests {
         let repo = Arc::new(
             FakeAccountAdapter::containing([pending]).overtaken_on_save_by(verified_by_another),
         );
-        let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
 
-        let result = resend_with(repo.clone(), delivery.clone(), with("john@example.com"));
+        let result = resend(repo.clone(), with("john@example.com"));
 
         assert!(
             matches!(
@@ -422,22 +410,7 @@ mod tests {
             "{result:?}"
         );
         assert_eq!(stored_status(&repo), AccountStatus::Active);
-        assert!(delivery.deliveries().is_empty());
-    }
-
-    /// Unlike the registration (D32), delivering is the purpose of resend:
-    /// a failed delivery is a `Fault` (a 500), so the client retries. The
-    /// new code is already saved.
-    #[test]
-    fn fails_with_unexpected_when_deliver_fails() {
-        let repo = pending();
-        let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::failing());
-
-        let result = resend_with(repo.clone(), delivery.clone(), with("john@example.com"));
-
-        assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
-        assert_eq!(delivery.deliveries().len(), 1);
-        assert_eq!(stored_status(&repo), renewed());
+        assert!(queued(&repo).is_empty());
     }
 
     #[test]
@@ -453,18 +426,16 @@ mod tests {
     #[test]
     fn fails_with_unexpected_when_generate_fails() {
         let repo = pending();
-        let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
 
         let result = resend_drawing(
             repo.clone(),
             Arc::new(FixedVerificationCodeAdapter::failing()),
-            delivery.clone(),
             with("john@example.com"),
         );
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
         assert_eq!(stored_status(&repo), AccountFactory::pending(123_123));
-        assert!(delivery.deliveries().is_empty());
+        assert!(queued(&repo).is_empty());
     }
 
     #[test]
@@ -473,11 +444,10 @@ mod tests {
             FakeAccountAdapter::containing([AccountFactory::dummy_account()])
                 .failing_on(AccountOperation::Save),
         );
-        let delivery = Arc::new(SpyVerificationCodeDeliveryAdapter::new());
 
-        let result = resend_with(repo, delivery.clone(), with("john@example.com"));
+        let result = resend(repo.clone(), with("john@example.com"));
 
         assert!(matches!(result, Err(Failure::Unexpected(_))), "{result:?}");
-        assert!(delivery.deliveries().is_empty());
+        assert!(queued(&repo).is_empty());
     }
 }
